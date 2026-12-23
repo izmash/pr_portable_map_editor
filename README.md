@@ -199,3 +199,8 @@ Overpass tylko granice mapy.
     .venv\Scripts\python -m pytest tests
 
 Pliki `tests/gui_*.py` przechodzą przez okno programu. Podawaj im zawsze kopię mapy.
+
+## Licencja
+
+Kod edytora jest na licencji [MIT](LICENSE). Nie obejmuje ona plików Battlefield 2 i Project Reality ani danych map
+(Geoportal, OpenStreetMap i inne źródła), które mają własne warunki.
