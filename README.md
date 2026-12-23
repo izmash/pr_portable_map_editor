@@ -121,7 +121,21 @@ Kod: `bf2map/walk.py`.
 - **Postaw**: modele z całego PR z obrazkiem i wyszukiwarką, która rozumie też polskie słowa (dom, płot, kamień).
 - **Wzdłuż linii**: płoty, mury, słupy. **Pędzel**: losowo rozrzucone kamienie i gruz. **Grupa**: zapisany zestaw obiektów.
 - **Obiekty > Postaw budynki z OpenStreetMap**: domy podobnej wielkości w prawdziwych miejscach. Odznacz modele, których nie chcesz.
+- **Okop z obiektów**: gotowe moduły okopów układane wzdłuż narysowanej linii (opis niżej).
 - F7 włącza i wyłącza obiekty w podglądzie. Dym i ogień są w kategorii „Efekty (dym, ogień…)”.
+
+### Okop z obiektów
+
+Potrzebuje zestawu `izmash_pack` w modzie: foldery `trenches` i `textures` w `objects/staticobjects/izmash_pack`.
+
+- Klikaj kolejne punkty, Enter stawia. Żółty obrys pokazuje moduły, zanim cokolwiek się zmieni. Ctrl+Z cofa obiekty razem z terenem.
+- Ziemia pod dnem się obniża, a po bokach podchodzi na nasyp, więc pod okopem nie ma szpar. **Szerokość skarpy** mówi, na ilu metrach
+  teren wraca do dawnej wysokości.
+- Linia zaczęta albo skończona na istniejącym okopie robi odnogę (T), a druga w tym samym miejscu skrzyżowanie (X). Linia od otwartego
+  końca ciągnie okop dalej. Gdy oba końce dochodzą do okopu, łączy się tylko początek.
+- **Nieprzyjaciel** to strona, w którą patrzą wnęki strzeleckie i worki.
+- Najlepiej działa na siatce terenu 1–2 m. Na 4 m (mapy 4 km) wykop bywa szerszy od nasypu.
+- Po zmianie modeli odśwież dane: `python -m bf2map.trench_data <folder trenches> <folder okopy_src>`. Kod: `bf2map/trenches.py`.
 
 ## Rozgrywka
 

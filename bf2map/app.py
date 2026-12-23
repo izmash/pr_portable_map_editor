@@ -28,6 +28,7 @@ from .ui_objects import ObjectTools
 from .ui_sky import SkyTools
 from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPage, bold_keys, fit, group, icon
 from .ui_sound import SoundTools
+from .ui_trench import TrenchTools
 from .view3d import LAYER_COLORS, View3D
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +74,7 @@ WORDS = {"raise": _t("góra dół wzgórze rzeźba"), "smooth": _t("gładki"), "
          "trench": _t("transzeja"), "crater": _t("lej wybuch dziura"), "layer": _t("tekstura malowanie detail"), "color": _t("barwa colormap"),
          "road": _t("ulica ścieżka spline"), "roadedit": _t("ulica punkty usuń"), "junction": _t("rondo zjazd"), "poly": _t("zboże pszenica kukurydza"),
          "field": _t("zboże pszenica kukurydza kępy"), "over": _t("las krzaki"), "under": _t("krzaki"), "obj": _t("statics budynek dom usuń obróć"),
-         "objadd": _t("statics budynek dom biblioteka model dym ogień efekt"), "objline": _t("płot mur słupy żywopłot"), "objbrush": _t("kamienie gruz śmieci"),
+         "objadd": _t("statics budynek dom biblioteka model dym ogień efekt"), "objline": _t("płot mur słupy żywopłot"), "objbrush": _t("kamienie gruz śmieci"), "objtrench": _t("transzeja bunkier ziemianka"),
          "objgroup": _t("gospodarstwo zestaw"), "gp": _t("flaga pojazd spawn usuń"), "gpflag": _t("aas insurgency cp cap baza main"), "gpcar": _t("czołg skrzynia ciężarówka"),
          "gpspawn": "spawn respawn", "gparea": _t("combat area zakaz dome"), "snd": "ambient", "sndadd": _t("ambient las rzeka"), "mech": _t("winda brama"),
          "mechadd": _t("winda brama drzwi szlaban most"), "mechbtn": _t("winda brama włącznik trigger"), "finish": _t("bf2editor lightmapy kompilacja")}
@@ -657,7 +658,7 @@ class MainWindow(QMainWindow):
         self.view.road_loader = self._road_images
         self.ext, self.owner = [], {}
         self.setCentralWidget(self.view)
-        self.ext = [ObjectTools(self), GameTools(self), SkyTools(self), MapTools(self), SoundTools(self), MechTools(self)]
+        self.ext = [ObjectTools(self), GameTools(self), SkyTools(self), MapTools(self), SoundTools(self), MechTools(self), TrenchTools(self)]
         self.ext.append(FinishTools(self))
         self.owner = {t[0]: e for e in self.ext for t in e.TOOLS}
         self._build_menu()

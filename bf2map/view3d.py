@@ -1020,10 +1020,10 @@ class View3D(QOpenGLWidget):
         self._draw_grass(mvp)
         if self._ready:
             self._take_models()
-        if self._wait:
-            QTimer.singleShot(30, self.update)
         if self.objects_on:
             self._draw_objects(mvp)
+        if self._wait:                                     # dopiero teraz, bo nowe modele zamawia _draw_objects()
+            QTimer.singleShot(30, self.update)
         self.lprog["mvp"].write(mvp)
         self._light(self.lprog)
         c.enable(moderngl.BLEND)

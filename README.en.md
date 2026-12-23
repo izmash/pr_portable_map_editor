@@ -129,7 +129,21 @@ Code: `bf2map/walk.py`.
 - **Place object**: models from all of PR with a picture and a search box.
 - **Row of objects**: fences, walls, poles. **Scatter with brush**: random rocks and rubble. **Insert group**: a saved set of objects.
 - **Objects > Place buildings from OpenStreetMap**: houses of similar size in their real places. Untick models you do not want.
+- **Trench from objects**: ready-made trench modules laid along a drawn line (see below).
 - F7 shows and hides objects. Smoke and fire are in the category “Effects (smoke, fire…)”.
+
+### Trench from objects
+
+Needs the `izmash_pack` set in the mod: folders `trenches` and `textures` in `objects/staticobjects/izmash_pack`.
+
+- Click point after point, Enter places. A yellow outline shows the modules before anything changes. Ctrl+Z undoes objects and terrain together.
+- The ground under the floor goes down and at the sides it climbs onto the bank, so there are no gaps under the trench. **Slope width** is
+  the distance over which the terrain returns to its old height.
+- A line that starts or ends on an existing trench makes a branch (T), and a second one at the same place a crossing (X). A line from an open
+  end continues the trench. If both ends touch a trench, only the start is connected.
+- **Enemy** is the side that firing bays and sandbags face.
+- Works best on a 1–2 m terrain grid. On 4 m (4 km maps) the dug area can be wider than the bank.
+- After changing the models refresh the data: `python -m bf2map.trench_data <trenches folder> <okopy_src folder>`. Code: `bf2map/trenches.py`.
 
 ## Gameplay
 
