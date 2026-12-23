@@ -21,7 +21,7 @@ A.SETTINGS.unlink(missing_ok=True)
 q = QApplication([])
 q.setStyle("Fusion")
 q.setStyleSheet(A.STYLE)
-POLISH = re.compile(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|\b(nie|jest|oraz|mapa|mapy|drogi|drogami|pole|pola|teren|terenu|obiekt\w*|kolor|usuń|dodaj|wybierz|klik\w*|brak|"
+POLISH = re.compile(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]|\b(nie|jest|oraz|mapa|mapy|drogi|drogami|pola|teren|terenu|obiekt\w*|kolor|usuń|dodaj|wybierz|klik\w*|brak|"
                     r"rodzaj|zapis\w*|dla|lub|albo|od|po|przy|na|ze)\b", re.I)
 SKIP = {"Język / Language", "Polski"}
 seen, bad = set(), {}

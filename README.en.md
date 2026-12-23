@@ -161,7 +161,29 @@ Code: `bf2map/walk.py`.
 - **Row of objects**: fences, walls, poles. **Scatter with brush**: random rocks and rubble. **Insert group**: a saved set of objects.
 - **Objects > Place buildings from OpenStreetMap**: houses of similar size in their real places. Untick models you do not want.
 - **Trench from objects**: ready-made trench modules laid along a drawn line (see below).
+- **Power line** and **Pipeline**: poles with cables and pipes laid along a drawn line (see below).
 - F7 shows and hides objects. Smoke and fire are in the category “Effects (smoke, fire…)”.
+
+### Smoke and fire
+
+`ambStat_…` effects are animated in the 3D view: smoke, fire, mist, dust, snow and water. The program reads the particle emitters from the
+mod files and computes them like `Particles.fx`. View > Smoke and fire (Shift+F7) turns them off. Colours and sizes are approximate, and
+water sheets in waterfalls (mesh particles), lights and effect sounds are not shown. Code: `bf2map/effects.py`.
+
+### Power line
+
+- Click the corners, Enter places poles and cables. Green points are the insulators the cable ends will reach.
+- A cable model cannot be stretched, so poles stand at distances for which a cable exists. A corner may therefore move by a few metres.
+- A click near an existing pole connects the line to it. If no cable fits, a pole without other cables can be moved closer.
+- On straight sections one triple model replaces three cables. `powerline` gets `cable100m_powerline` bundles, so its spacing is always 100 m.
+- Mounts of the PR poles were checked against PR maps. In other poles the program looks for insulators in the mesh. Code: `bf2map/wires.py`.
+
+### Pipeline
+
+- Three kinds: thin `wpipe_…`, large `pipeline_…` and ventilation `vent_pipe_…`. Click the corners, Enter places.
+- Only turns that have a bend piece are possible: 90°, and also 45° for the large pipeline. Section lengths depend on the pieces too.
+- The pipe follows the terrain and bends slightly at the joints. Supports are placed where they reach the ground.
+- Start at a green point, the open end of an existing pipe, to extend it. Code: `bf2map/pipes.py`.
 
 ### Trench from objects
 

@@ -2,18 +2,20 @@
 from __future__ import annotations
 
 import math
+import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 import moderngl
 import numpy as np
+from PIL import Image
 from PySide6.QtCore import QElapsedTimer, QEvent, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
 from .i18n import _t
-from . import dds, objects as ob, walk
+from . import dds, effects, objects as ob, walk
 from .level import SEC_COLOR_ORDER, SECONDARY, Level
 
 LAYER_COLORS = np.array([[150, 150, 160], [80, 160, 60], [220, 180, 90], [60, 60, 70], [190, 110, 90],
@@ -180,6 +182,29 @@ void main(){
   if (sel > 0.5) e = mix(e, sel > 1.5 ? vec3(0.35, 0.8, 1.0) : vec3(1.0, 0.75, 0.2), 0.45);
   frag = vec4(mix(e, fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, dist) : 0.55 * smoothstep(1500.0, 9000.0, dist)), k);
 }"""
+# Cząstki jak w Particles.fx: kwadrat zwrócony do oka, dwie klatki animacji zmieszane ze sobą. Kolor jest pomnożony przez alfę,
+# więc dym (przykrywa) i ogień (dodaje światło) rysują się razem, od najdalszych.
+_PVS = """#version 330
+uniform mat4 mvp; uniform vec3 right, up;
+in vec3 pos, col; in vec4 uv; in vec2 cell; in float size, alpha, mix_, turn, layer, add, flat_;
+out vec2 a, b; out vec4 c; out vec3 wp; out float m; flat out float l, plus;
+void main(){
+  vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = (q - 0.5) * size; float k = cos(turn), s = sin(turn);
+  p = vec2(p.x * k - p.y * s, p.x * s + p.y * k);
+  wp = pos + (flat_ > 0.5 ? vec3(p.x, 0.05, p.y) : right * p.x + up * p.y); gl_Position = mvp * vec4(wp, 1);
+  q.y = 1.0 - q.y; a = uv.xy + q * cell; b = uv.zw + q * cell; c = vec4(col, alpha); m = mix_; l = layer; plus = add;
+}"""
+_PFS = """#version 330
+uniform sampler2DArray tex; uniform vec3 sun_col, fog_col, fog, eye; in vec2 a, b; in vec4 c; in vec3 wp; in float m; flat in float l, plus; out vec4 frag;
+void main(){
+  vec4 t = mix(texture(tex, vec3(a, l)), texture(tex, vec3(b, l)), m);
+  float k = t.a * c.a, f = fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0;
+  if (plus > 0.5) k *= 1.0 - f;
+  if (k < 0.004) discard;
+  vec3 e = pow(t.rgb, vec3(2.2)) * c.rgb * (plus > 0.5 ? vec3(1.0) : 0.35 + 0.65 * sun_col);
+  e = pow(e / (1.0 + 0.25 * e), vec3(1.0 / 2.2));
+  frag = vec4((plus > 0.5 ? e : mix(e, fog_col, f)) * k, k * (1.0 - plus));
+}"""
 _LVS = "#version 330\nuniform mat4 mvp; in vec3 pos; out vec3 wp; void main(){ wp = pos; gl_Position = mvp * vec4(pos, 1); }"
 _LFS = """#version 330
 uniform vec4 col; uniform vec3 fog_col, fog, eye; in vec3 wp; out vec4 frag;
@@ -328,6 +353,8 @@ class View3D(QOpenGLWidget):
         self._last, self._drag, self._painting = QPoint(), None, False
         self._clock = QElapsedTimer()
         self._clock.start()
+        self._clock_fx = QElapsedTimer()
+        self._clock_fx.start()
         self._timer = QTimer(self, interval=16, timeout=self._tick)
         self._timer.start()
         self.labels: list[tuple] = []                                # (punkt, tekst, kolor)
@@ -339,6 +366,8 @@ class View3D(QOpenGLWidget):
         self.sun_mark, self._sky_tex = False, {}                     # znacznik słońca i wczytane tekstury nieba
         self.objects_on = True
         self._obj = np.zeros((0, 6)), np.zeros(0, int), [], np.zeros(0, np.float32)
+        self.effects_on, self._fx_source, self._fx, self._fx_dirty = True, None, None, True      # dym i ogień
+        self._fx_tex, self._fx_names, self._fx_seen, self._fx_t0 = None, [], False, time.perf_counter()
         self._ghost = self._extra = self._always = np.zeros((0, 6)), np.zeros(0, int), []
         self._all_near = False
         self._models, self._kinds, self._otex = None, {}, {}
@@ -360,12 +389,12 @@ class View3D(QOpenGLWidget):
 
     def set_objects(self, pose: np.ndarray, kind: np.ndarray, names: list[str], tint: np.ndarray) -> None:
         """pose: (n, 6) x, y, z, yaw, pitch, roll; kind: numer nazwy w names; tint: 1 = zaznaczony."""
-        self._obj, self._obj_dirty = (pose, kind, names, tint), True
+        self._obj, self._obj_dirty, self._fx_dirty = (pose, kind, names, tint), True, True
         self.update()
 
     def set_ghost(self, objs) -> None:
         """Podgląd obiektów, które dopiero mają stanąć."""
-        self._ghost, self._obj_dirty = self._packed(objs), True
+        self._ghost, self._obj_dirty, self._fx_dirty = self._packed(objs), True, True
         self.update()
 
     def set_extra(self, objs) -> None:
@@ -375,7 +404,7 @@ class View3D(QOpenGLWidget):
 
     def set_always(self, objs) -> None:
         """Obiekty rysowane niezależnie od narzędzia, np. windy i bramy."""
-        self._always, self._obj_dirty = self._packed(objs), True
+        self._always, self._obj_dirty, self._fx_dirty = self._packed(objs), True, True
         self.update()
 
     @staticmethod
@@ -401,6 +430,98 @@ class View3D(QOpenGLWidget):
                 r = [[], []]
             ready.append((m, name, r))
         self._pool.submit(job)
+
+    # ---- efekty ----
+    def set_effects(self, source) -> None:
+        self._fx_source, self._fx_dirty = source, True
+        self.update()
+
+    def _fx_field(self, sets):
+        """Emitery i ich tekstury. Tekstury zostają na karcie, dopóki nie dojdzie nowa."""
+        f = effects.Field(self._fx_source, sets)
+        if any(t not in self._fx_names for t in f.textures):
+            self._fx_names = sorted({*self._fx_names, *f.textures})
+            n, L = 512, []
+            for t in self._fx_names:
+                img = self._models.image(t + ".dds", 1024) if self._models else None
+                L.append(np.zeros((n, n, 4), np.uint8) if img is None else np.asarray(Image.fromarray(img).resize((n, n), Image.BILINEAR)))
+            if self._fx_tex:
+                self._fx_tex.release()
+            self._fx_tex = self.ctx.texture_array((n, n, len(L)), 4, np.stack(L).tobytes())
+            self._fx_tex.build_mipmaps()
+            self._fx_tex.filter = moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR
+            self._fx_tex.repeat_x = self._fx_tex.repeat_y = False
+        if f.n:
+            f.c["layer"] = np.array([self._fx_names.index(d["texture"]) for d in f.defs], np.float32)
+        return f
+
+    def _draw_effects(self, mvp: bytes, right, up, field=None, t=None, cut=None, eye=None) -> int:
+        """Rysuje cząstki i zwraca ich liczbę."""
+        a = field.frame(time.perf_counter() - self._fx_t0 + 500 if t is None else t, self.eye if eye is None else eye, cut)
+        if not len(a):
+            return 0
+        c, P = self.ctx, self.pprog
+        if self._fx_buf.size < a.nbytes:
+            self._fx_buf.orphan(a.nbytes * 2)
+        self._fx_buf.write(a.tobytes())
+        P["mvp"].write(mvp)
+        P["right"].value, P["up"].value, P["tex"].value = tuple(map(float, right)), tuple(map(float, up)), 0
+        self._light(P)
+        self._fx_tex.use(0)
+        c.enable(moderngl.BLEND | moderngl.DEPTH_TEST)
+        c.disable(moderngl.CULL_FACE)
+        c.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
+        c.fbo.depth_mask = False
+        self._fx_vao.render(moderngl.TRIANGLE_STRIP, vertices=4, instances=len(a))
+        c.fbo.depth_mask = True
+        c.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        c.disable(moderngl.BLEND)
+        return len(a)
+
+    def _effects(self, m: np.ndarray) -> None:
+        self._fx_seen = False
+        if not (self.effects_on and self.objects_on and self._fx_source and self._models) or self._all_near:
+            return
+        if self._fx_dirty:
+            self._fx, self._fx_dirty = self._fx_field([self._obj[:3], self._always, self._ghost]), False
+        if self._fx.n:
+            r, u, _ = self._axes()
+            self._fx_seen = self._draw_effects(m.T.astype("f4").tobytes(), r, u, self._fx, cut=effects.planes(m)) > 0
+
+    def effect_picture(self, name: str, w: int, h: int):
+        """Obrazek samego efektu (dym, ogień) albo None, gdy obiekt nie ma cząstek."""
+        from PySide6.QtGui import QImage
+        if self.ctx is None or self._fx_source is None or not self._fx_source.emitters(name):
+            return None
+        self.makeCurrent()
+        old = self.ctx.detect_framebuffer(self.defaultFramebufferObject())
+        f = self._fx_field([(np.zeros((1, 6)), np.zeros(1, int), [name])])
+        t, a = max(((t, f.frame(t, np.array([0.0, 0.0, -1e-3]))) for t in 500 + np.arange(8) * 0.13), key=lambda q: float((q[1]["alpha"] * q[1]["size"] ** 2).sum()))      # migające też mają być widać
+        if len(a):                                         # kadr obejmuje prawie wszystkie cząstki
+            s = a["size"][:, None] / 2
+            lo, hi = np.percentile(a["pos"] - s, 8, axis=0), np.percentile(a["pos"] + s, 92, axis=0)
+        else:
+            lo, hi = np.full(3, -1.0), np.full(3, 1.0)
+        mid, R = (lo + hi) / 2, max(float((hi - lo).max()) * 0.56, 0.2)
+        d = np.array([-0.5, -0.12, 0.86])
+        d /= np.linalg.norm(d)
+        r = np.cross([0, 1, 0], d)
+        r /= np.linalg.norm(r)
+        u = np.cross(d, r)
+        M = np.eye(4)
+        M[0, :3], M[1, :3], M[2, :3] = r / (R * w / h), u / R, d / 5000
+        M[:3, 3] = -M[:3, :3] @ mid
+        fb, env = self.ctx.simple_framebuffer((w, h)), self.env
+        fb.use()
+        self.ctx.clear(0.36, 0.45, 0.52, 1.0, 1.0)
+        self.env = {**env, "fog_on": False, "sun": (0.9, 0.87, 0.8)}
+        self._draw_effects(M.T.astype("f4").tobytes(), r, u, f, t, eye=mid - d * R * 4)
+        self.env = env
+        data = np.frombuffer(fb.read(components=3, alignment=1), np.uint8).reshape(h, w, 3)[::-1].tobytes()
+        fb.release()
+        old.use()
+        self.doneCurrent()
+        return QImage(data, w, h, w * 3, QImage.Format_RGB888).copy()
 
     def _soft(self, on: bool) -> None:
         """Alfa wyznacza, ile próbek piksela przykrywa liść. Alfę samego okna wyrównuje koniec paintGL()."""
@@ -903,6 +1024,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._kinds, self._otex, self._obj_dirty = {}, {}, True
         self.rprog = c.program(vertex_shader=_RVS, fragment_shader=_RFS)
         self.gprog = c.program(vertex_shader=_GVS, fragment_shader=_GFS)
+        self.pprog = c.program(vertex_shader=_PVS, fragment_shader=_PFS)
+        self._fx_buf, self._fx_tex, self._fx_names, self._fx_dirty = c.buffer(reserve=68 * 4096, dynamic=True), None, [], True
+        self._fx_vao = c.vertex_array(self.pprog, [(self._fx_buf, effects.FORMAT, *({"mix": "mix_", "flat": "flat_"}.get(n, n) for n in effects.NAMES))])
         self._grass, self._grass_eye = {}, None
         self.dtex = self.gtex = None
         self._trees = {}
@@ -1169,6 +1293,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             H, y = lv.world * 1.5, lv.sea_level
             self._draw(np.array([[-H, y, -H], [H, y, -H], [-H, y, H], [H, y, H]]), (*map(float, self.env["water"]), 0.6),
                        moderngl.TRIANGLE_STRIP)
+        self._effects(m)
+        c.enable(moderngl.BLEND)
 
     def from_above(self, size: int, trees: bool = True, objects: bool = True, light: dict | None = None) -> np.ndarray | None:
         """Cała mapa z góry bez perspektywy, północ u góry. None, dopóki modele się wczytują."""
@@ -1475,6 +1601,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.soldier:
             self._walk(dt)
             return
+        if self._fx_seen and self.isActiveWindow() and self._clock_fx.elapsed() > 30:      # dym rusza się w ok. 30 klatkach na sekundę
+            self._clock_fx.restart()
+            self.update()
         if self._keys and self.lv:
             r, _, f = self._axes()
             k = lambda a, b: (a in self._keys) - (b in self._keys)

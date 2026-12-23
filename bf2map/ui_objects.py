@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import _t
-from . import edit, geo, growth, objects as ob, osm, snap
+from . import edit, effects, geo, growth, objects as ob, osm, snap
 from .ext import Ext
 from .ui_gizmo import MOVE, ROT, TURN, Gizmo, ValuesDialog
 from .ui_shell import Fold
@@ -233,6 +233,7 @@ class ObjectTools(Ext):
         path = self.lv.path if self.lv else None
         self.lib.set_level(path)
         self.view.set_models(ob.Models(self.lib, self.win.mod, path))
+        self.view.set_effects(effects.Source(self.lib))
         self.all = sorted(self.lib.placeable(), key=lambda t: (-self.lib.usage[t.name.lower()], t.name.lower()))
         cats = {}
         for t in self.all:
@@ -308,6 +309,9 @@ class ObjectTools(Ext):
             return
         self.thumb.stop()
         b = self.lib.bounds(self.want.lower())
+        if b is None and (q := self.view.effect_picture(self.want.lower(), 230, 125)):
+            self.pic.setPixmap(QPixmap.fromImage(q))
+            return
         if b is None:
             t = self.lib.templates.get(self.want.lower())
             self.pic.setText(_t("Efekt bez modelu.\nNa mapie zaznaczę go punktem.") if t else _t("Brak modelu"))
@@ -575,7 +579,7 @@ class ObjectTools(Ext):
         """Obiekty bez modelu (dym, ogień) pokazujemy punktami z nazwą."""
         self.view.lines = []
         self._gizmo()
-        if self.lib is None or self.lv is None:
+        if self.lib is None or self.lv is None or not self.active:
             return
         bare = [k for k, n in enumerate(self.names) if self.lib.bounds(n) is None]
         i = np.flatnonzero(np.isin(self.kind, bare)) if bare else np.zeros(0, int)

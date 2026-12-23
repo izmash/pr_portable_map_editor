@@ -37,6 +37,7 @@ from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPag
 from .ui_palette import Palette
 from .ui_sound import SoundTools
 from .ui_trench import TrenchTools
+from .ui_lines import LineTools
 from .view3d import LAYER_COLORS, View3D
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,7 +85,7 @@ WORDS = {"raise": _t("góra dół wzgórze rzeźba"), "smooth": _t("gładki"), "
          "trench": _t("transzeja"), "crater": _t("lej wybuch dziura"), "layer": _t("tekstura malowanie detail"), "color": _t("barwa colormap"),
          "road": _t("ulica ścieżka spline"), "roadedit": _t("ulica punkty usuń"), "junction": _t("rondo zjazd"), "poly": _t("zboże pszenica kukurydza"),
          "field": _t("zboże pszenica kukurydza kępy"), "over": _t("las krzaki"), "under": _t("krzaki"), "obj": _t("statics budynek dom usuń obróć"),
-         "objadd": _t("statics budynek dom biblioteka model dym ogień efekt"), "objline": _t("płot mur słupy żywopłot"), "objbrush": _t("kamienie gruz śmieci"), "objtrench": _t("transzeja bunkier ziemianka"),
+         "objadd": _t("statics budynek dom biblioteka model dym ogień efekt"), "objline": _t("płot mur słupy żywopłot"), "objbrush": _t("kamienie gruz śmieci"), "objtrench": _t("transzeja bunkier ziemianka"), "objpoles": _t("kabel przewód prąd druty linia energetyczna słup"), "objpipes": _t("rura rury gazociąg kolano zawór"),
          "objgroup": _t("gospodarstwo zestaw"), "gp": _t("flaga pojazd spawn usuń"), "gpflag": _t("aas insurgency cp cap baza main"), "gpcar": _t("czołg skrzynia ciężarówka"),
          "gpspawn": "spawn respawn", "gparea": _t("combat area zakaz dome"), "snd": "ambient", "sndadd": _t("ambient las rzeka"), "mech": _t("winda brama"),
          "mechadd": _t("winda brama drzwi szlaban most"), "mechbtn": _t("winda brama włącznik trigger"), "finish": _t("bf2editor lightmapy kompilacja")}
@@ -812,7 +813,7 @@ class MainWindow(QMainWindow):
         self.view.road_loader = self._road_images
         self.ext, self.owner = [], {}
         self.setCentralWidget(self.view)
-        self.ext = [ObjectTools(self), GameTools(self), SkyTools(self), MapTools(self), SoundTools(self), MechTools(self), TrenchTools(self)]
+        self.ext = [ObjectTools(self), GameTools(self), SkyTools(self), MapTools(self), SoundTools(self), MechTools(self), TrenchTools(self), LineTools(self)]
         self.ext.append(FinishTools(self))
         self.owner = {t[0]: e for e in self.ext for t in e.TOOLS}
         self._build_menu()
@@ -902,6 +903,7 @@ class MainWindow(QMainWindow):
         self.a_trees = act(m, _t("Drzewa"), self._trees_toggled, "F6", _t("Rośliny"), True)
         self.a_grass = act(m, _t("Trawa"), lambda on: (setattr(self.view, "grass_on", on), self.view.update()), "F9", "trawa", True)
         a_objs = act(m, _t("Obiekty"), lambda on: (setattr(self.view, "objects_on", on), self.view.update()), "F7", _t("Obiekty"), True)
+        self.a_fx = act(m, _t("Dym i ogień"), lambda on: (setattr(self.view, "effects_on", on), self.view.update()), "Shift+F7", on=True)
         S.a_on = act(m, _t("Światło jak w grze"), S.show_env, "F8", "swiatlo", False)
         a_grid = act(m, _t("Siatka"), lambda on: (setattr(self.view, "grid", on), self.view.update()), "G", "siatka", True)
         m.addSeparator()

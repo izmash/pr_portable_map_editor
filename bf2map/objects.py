@@ -675,25 +675,23 @@ class Models:
         self.lib, self.mod, self.level = lib, Path(mod), level
         self.images: dict[str, np.ndarray | None] = {}
 
-    def image(self, name: str) -> np.ndarray | None:
+    def image(self, name: str, limit: int = 256) -> np.ndarray | None:
         k = name.replace("\\", "/").lower().lstrip("/")
+        if limit != 256:
+            return self._find(k, limit)
         if k not in self.images:
-            img = None
-            for root in (self.level, self.level and self.level / "objects", self.mod, self.mod / "objects"):
-                if root is None:
-                    continue
-                for q in (k, k.removeprefix("objects/")):
-                    f = root / q
-                    if f.is_file():
-                        try:
-                            img = dds.read_small(f)
-                        except (OSError, ValueError):
-                            pass
-                        break
-                if img is not None:
-                    break
-            self.images[k] = img
+            self.images[k] = self._find(k, limit)
         return self.images[k]
+
+    def _find(self, k: str, limit: int) -> np.ndarray | None:
+        for root in (self.level, self.level and self.level / "objects", self.mod, self.mod / "objects"):
+            for q in (k, k.removeprefix("objects/")) if root else ():
+                if (root / q).is_file():
+                    try:
+                        return dds.read_small(root / q, limit)
+                    except (OSError, ValueError):
+                        break
+        return None
 
     def load(self, name: str) -> list[list[tuple]]:
         """[szczegółowy, uproszczony]: listy (wierzchołki (n, 12), indeksy, (mapa, detal, brud), przezroczystość)."""

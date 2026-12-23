@@ -153,7 +153,29 @@ Kod: `bf2map/walk.py`.
 - **Wzdłuż linii**: płoty, mury, słupy. **Pędzel**: losowo rozrzucone kamienie i gruz. **Grupa**: zapisany zestaw obiektów.
 - **Obiekty > Postaw budynki z OpenStreetMap**: domy podobnej wielkości w prawdziwych miejscach. Odznacz modele, których nie chcesz.
 - **Okop z obiektów**: gotowe moduły okopów układane wzdłuż narysowanej linii (opis niżej).
+- **Linia słupów** i **Rurociąg**: słupy z kablami i rury układane wzdłuż narysowanej linii (opis niżej).
 - F7 włącza i wyłącza obiekty w podglądzie. Dym i ogień są w kategorii „Efekty (dym, ogień…)”.
+
+### Dym i ogień
+
+Efekty `ambStat_…` widać w podglądzie 3D w ruchu: dym, ogień, mgłę, kurz, śnieg i wodę. Program czyta emitery cząstek z plików moda
+i liczy je jak `Particles.fx`. Wyłącza je Widok > Dym i ogień (Shift+F7). Kolory i rozmiary są przybliżone, a płaty wody w wodospadach
+(cząstki z siatek), światła i dźwięki efektów nie są pokazane. Kod: `bf2map/effects.py`.
+
+### Linia słupów
+
+- Klikaj zakręty linii, Enter stawia słupy i kable. Zielone punkty to izolatory, do których trafią końce kabli.
+- Modelu kabla nie da się rozciągnąć, więc słupy stają w odległościach, na które jest kabel. Zakręt może się przez to przesunąć o kilka metrów.
+- Klik w pobliżu istniejącego słupa podłącza linię do niego. Gdy żaden kabel nie pasuje, słup bez innych kabli może się dosunąć.
+- Na prostej trzy kable zastępuje jeden potrójny model. `powerline` dostaje pęki `cable100m_powerline`, więc ma stały odstęp 100 m.
+- Mocowania słupów z PR są sprawdzone na mapach. W innych słupach program szuka izolatorów w siatce modelu. Kod: `bf2map/wires.py`.
+
+### Rurociąg
+
+- Trzy rodzaje: cienka rura `wpipe_…`, gruby `pipeline_…` i wentylacyjna `vent_pipe_…`. Klikaj zakręty, Enter stawia.
+- Skręty są tylko takie, na jakie są kolana: 90°, a w grubym rurociągu także 45°. Długość odcinków też wynika z klocków.
+- Rura idzie po terenie, załamując się lekko na złączach. Podpory stają tam, gdzie sięgają ziemi.
+- Zacznij przy zielonym punkcie, czyli wolnym końcu istniejącej rury, żeby ją przedłużyć. Kod: `bf2map/pipes.py`.
 
 ### Okop z obiektów
 
