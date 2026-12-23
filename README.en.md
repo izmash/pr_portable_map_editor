@@ -35,6 +35,7 @@ The language follows Windows (Polish, otherwise English). Change it in **Help > 
 1. **File > New map from a real place**: paste coordinates or a Google Maps link, click Preview, then Create map.
    The preview shows the playable area (primary) and the surroundings (secondary) with a scale in metres and real heights above sea level.
    For a ready file (`.raw`, 16-bit `.png`, `.tif`) choose **New map from a heightmap**.
+   To start from scratch choose **New blank map**: set the size, the height of the plain, the ground and, if you want, the water level.
 2. **Terrain > Height range and water level**: the lowest and highest point of the map in metres.
 3. **Terrain** section: raise/lower, smooth, flatten, roughen, even ramp. **Ground** section: ground detail and colour.
    Trenches and craters: **Sharp cut**, **Trench**, **Craters** (see below).
@@ -119,6 +120,7 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
 
 - A set is a group of plants under one number, like a material in BF2Editor. Ready sets can be added from other PR maps,
   and **Edit plants** changes models, density and spacing. A map holds 15 sets.
+- Every set shows pictures of its plants with their height. They also appear in the window with sets from other maps, in the plant table and in the model list.
 - The brush avoids roads, junctions and fields. It can be limited to a slope, a height or one detail layer,
   and the button under the conditions does this for the whole map at once. Low hardness gives a scattered forest edge.
 - The colour on the terrain shows which set is where. Trees in the preview (F6) stand in approximate places,

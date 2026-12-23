@@ -239,6 +239,7 @@ class StartPage(QWidget):
                 ("minimapa", _t("Nowa mapa z prawdziwego miejsca"), _t("Podajesz współrzędne albo link z Map Google. Teren, zdjęcie i drogi pobiorą się same."),
                  lambda: win.new_map(False)),
                 (_t("Teren"), _t("Nowa mapa z heightmapy"), _t("Z pliku .raw, .png albo .tif."), lambda: win.new_map(True)),
+                ("nowa", _t("Nowa pusta mapa"), _t("Równa płaszczyzna, którą rzeźbisz od zera."), win.new_blank),
                 ("otworz", _t("Otwórz istniejącą mapę"), _t("Wskazujesz folder mapy w levels."), win.open_dialog)):
             b = QPushButton(icon(name), "  " + text)
             b.setIconSize(QSize(26, 26))

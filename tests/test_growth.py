@@ -108,3 +108,13 @@ def test_preview_density_matches_game():
         real = len(re.findall(r"(?i)object\.create", (p / "Overgrowth/OvergrowthCollision.con").read_text("latin-1")))
         mine = sum(map(len, G.Scatter().place(lv, g["over"], G.Meshes(MOD / "objects").radius).values()))
         assert 0.6 < mine / real < 1.7, (m, mine, real)
+
+
+def test_bark_comes_from_the_second_texture():
+    d = MOD / "objects"
+    if not (d / "vegitation").exists():
+        pytest.skip("brak moda PR")
+    m = G.Meshes(d)
+    parts = m.get("me_palmtree01", True)
+    bark = next(i for _, i in parts if (i[..., 3] == 255).all())
+    assert 20 < bark[..., :3].mean() < 110                  # sama barwa z mecolor.dds jest prawie biała

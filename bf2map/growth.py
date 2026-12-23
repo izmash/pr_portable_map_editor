@@ -392,6 +392,11 @@ class Meshes:
                 img = self._texture(maps[k]) if maps else None
                 v = m.vertices[m.indices[t.istart:t.istart + t.inum].astype(int) + t.vstart]
                 if t.technique in (b"BaseDetail", b"BaseDetailNDetail") and img is not None:
+                    d = self._texture(maps[1]) if k == 0 and len(maps) > 1 and "null" not in maps[1].lower() else None
+                    if d is not None and m.offset(5 + 256) is not None:
+                        s = img[(v[:, uv + 1] % 1 * img.shape[0]).astype(int) % img.shape[0], (v[:, uv] % 1 * img.shape[1]).astype(int) % img.shape[1], :3]
+                        # pierwsza tekstura to barwa, a kora jest w drugiej
+                        uv, img = m.offset(5 + 256), (d * np.append(s.mean(0) / 255, 1)).astype(np.uint8)
                     img = img.copy()
                     img[..., 3] = 255                     # pień i kamień nie są przezroczyste
                 nr = m.offset(sm.USAGE_NORMAL)

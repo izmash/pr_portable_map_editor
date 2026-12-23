@@ -109,6 +109,7 @@ dialog("minimap", M.open)
 dialog("auto", D.auto)
 dialog("help", w.help)
 dialog("new", lambda: w.new_map(True))
+dialog("blank", w.new_blank)
 dialog("place", lambda: w.new_map(False))
 dialog("osm", w.import_osm)
 

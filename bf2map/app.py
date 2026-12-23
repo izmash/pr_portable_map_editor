@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QPointF, QProcess, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QPoint, QPointF, QProcess, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPainter, QPalette,
                            QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (
@@ -30,8 +30,9 @@ from .ui_map import MapTools
 from .ui_mech import MechTools
 from .ui_objects import ObjectTools
 from .ui_sky import SkyTools
+from .ui_plants import PlantThumbs, plant_key, plant_keys
 from .ui_preview import AreaPreview
-from .ui_roads import BIG, RoadBox, Thumbs
+from .ui_roads import BIG, PictureBox, RoadBox, Thumbs
 from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPage, bold_keys, fit, group, icon
 from .ui_palette import Palette
 from .ui_sound import SoundTools
@@ -153,6 +154,71 @@ def read_heightmap(path: Path) -> np.ndarray:
     else:
         a = np.asarray(im.convert("L")).astype(np.float32) / 255
     return a[::-1].copy()
+
+
+class BlankDialog(QDialog):
+    """Pusta, płaska mapa do rzeźbienia od zera."""
+
+    def __init__(self, win, levels: Path):
+        super().__init__(win)
+        self.win, self.levels = win, levels
+        self.setWindowTitle(_t("Nowa pusta mapa"))
+        f = QFormLayout(self)
+        self.name = QLineEdit(_t("moja_mapa"))
+        self.name.setMinimumWidth(240)
+        f.addRow(_t("Nazwa mapy"), self.name)
+        self.size = QComboBox()
+        self.size.addItems([t for t, *_ in SIZES])
+        self.size.setCurrentIndex(2)
+        f.addRow(_t("Rozmiar"), self.size)
+        self.base = spin(50, 0, 2000, 1, 1, " m")
+        self.base.setToolTip(_t("Zapas w dół na doliny, rzeki i okopy. Teren nie może zejść poniżej 0 m."))
+        f.addRow(_t("Wysokość terenu"), self.base)
+        self.ground = QComboBox()
+        for l in level.DEFAULT_LAYERS:
+            px = QPixmap(16, 16)
+            px.fill(QColor(*l.color))
+            self.ground.addItem(QIcon(px), l.name)
+        self.ground.setCurrentIndex(1)
+        f.addRow(_t("Podłoże"), self.ground)
+        self.sea_on, self.sea = QCheckBox(_t("Woda na poziomie")), spin(40, 0, 2000, 0.25, 2, " m")
+        self.sea.setEnabled(False)
+        self.sea_on.toggled.connect(self.sea.setEnabled)
+        f.addRow(self.sea_on, self.sea)
+        note = QLabel(_t("Powstanie równa płaszczyzna. Rzeźbę, drogi i resztę dodasz narzędziami."), wordWrap=True)
+        note.setStyleSheet("color:gray")
+        f.addRow(note)
+        f.addRow(buttons(self, _t("Utwórz mapę")))
+        self.name.selectAll()
+
+    def accept(self):
+        try:
+            check_name(self.levels, self.name.text())
+        except ValueError as e:
+            QMessageBox.warning(self, _t("Sprawdź dane"), str(e))
+            return
+        super().accept()
+
+    def job(self):
+        _, n, s = SIZES[self.size.currentIndex()]
+        path, base, i = self.levels / self.name.text(), self.base.value(), self.ground.currentIndex()
+        sea = self.sea.value() if self.sea_on.isChecked() else None
+        tex = self.win.texture(Path(level.DEFAULT_LAYERS[i].color_texture.replace("\\", "/")).stem)
+
+        def run(progress):
+            lv = level.blank(path, n, s, base, max(100.0, base * 2))
+            level.fill_ground(lv, i, tex)
+            if sea is not None:
+                lv.sea_level = sea
+            return lv, _t("pusta mapa")
+        return run
+
+
+def check_name(levels: Path, name: str):
+    if not re.fullmatch(r"[a-z0-9_]+", name):
+        raise ValueError(_t("Nazwa mapy może zawierać tylko małe litery a-z, cyfry i podkreślenia."))
+    if (levels / name).exists():
+        raise ValueError(_t("Folder {0} już istnieje. Wybierz inną nazwę.").format(name))
 
 
 class LocationDialog(QDialog):
@@ -281,10 +347,7 @@ class LocationDialog(QDialog):
 
     def accept(self):
         try:
-            if not re.fullmatch(r"[a-z0-9_]+", self.name.text()):
-                raise ValueError(_t("Nazwa mapy może zawierać tylko małe litery a-z, cyfry i podkreślenia."))
-            if (self.levels / self.name.text()).exists():
-                raise ValueError(_t("Folder {0} już istnieje. Wybierz inną nazwę.").format(self.name.text()))
+            check_name(self.levels, self.name.text())
             if self.from_file:
                 if not Path(self.file.text()).is_file():
                     raise ValueError(_t("Wskaż plik heightmapy."))
@@ -539,15 +602,25 @@ class LibraryDialog(QDialog):
     def __init__(self, parent, kind, items):
         super().__init__(parent)
         self.setWindowTitle(_t("{0}: zestawy z map PR").format(growth.NAMES[kind]))
-        self.resize(760, 560)
-        self.items = items
+        self.resize(1080, 620)
+        self.items, self.kind, self.plants = items, kind, parent.plants
         lay = QVBoxLayout(self)
         self.find = QLineEdit(placeholderText=_t("Szukaj po mapie, nazwie albo roślinie, np. kassel, fir, birch"))
         self.find.textChanged.connect(self.filter)
         lay.addWidget(self.find)
         self.list = QListWidget()
+        self.list.setIconSize(QSize(148, 44))
+        self.list.setUniformItemSizes(True)
         self.list.itemDoubleClicked.connect(lambda _: self.accept())
-        lay.addWidget(self.list)
+        r = QHBoxLayout()
+        lay.addLayout(r, 1)
+        r.addWidget(self.list, 1)
+        self.view = QLabel(alignment=Qt.AlignTop | Qt.AlignLeft)
+        self.view.setFixedWidth(420)
+        r.addWidget(self.view)
+        self.list.currentRowChanged.connect(self.show_plants)
+        self.list.verticalScrollBar().valueChanged.connect(self.icons)
+        self.plants.ready.connect(self.show_plants)
         lay.addWidget(buttons(self, _t("Dodaj")))
         self.filter()
 
@@ -556,12 +629,33 @@ class LibraryDialog(QDialog):
         self.list.clear()
         for i, (lvl, m) in enumerate(self.items):
             what = list(dict.fromkeys(d.get("geometry") or d.get("Texture", "?") for _, d in m.types))
-            text = f"{lvl}  ·  {m.name}  ·  {', '.join(what)}"
+            text = f"{lvl}  ·  {m.name}\n{', '.join(what)}"
             if all(w in text.lower() for w in q):
                 it = QListWidgetItem(text)
                 it.setData(Qt.UserRole, i)
+                it.setSizeHint(QSize(200, 50))
                 self.list.addItem(it)
         self.list.setCurrentRow(0)
+        self.icons()
+
+    def keys(self, it):
+        lvl, m = self.items[it.data(Qt.UserRole)]
+        return plant_keys(self.kind, m, lvl)
+
+    def icons(self, *_):
+        """Obrazki tylko dla widocznych wierszy."""
+        a = self.list.indexAt(QPoint(5, 5)).row()
+        for i in range(max(a, 0), min(max(a, 0) + self.list.height() // 50 + 2, self.list.count())):
+            self.list.item(i).setIcon(self.plants.strip(self.keys(self.list.item(i))))
+
+    def show_plants(self, *_):
+        it = self.list.currentItem()
+        self.view.setPixmap(self.plants.sheet(self.keys(it), 414, 3, 9) if it else QPixmap())
+        self.icons()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.icons()
 
     def chosen(self):
         it = self.list.currentItem()
@@ -574,8 +668,8 @@ class PlantsDialog(QDialog):
     def __init__(self, parent, kind, mat, names):
         super().__init__(parent)
         self.setWindowTitle(_t("Rośliny w zestawie {0}").format(mat.name))
-        self.resize(900, 420)
-        self.keys, self.kind = list(growth.KEYS[kind]), kind
+        self.resize(1060, 520)
+        self.keys, self.kind, self.plants = list(growth.KEYS[kind]), kind, parent.plants
         lay = QVBoxLayout(self)
         self.table = QTableWidget(0, len(self.keys) + 1)
         self.table.setHorizontalHeaderLabels([_t("Nazwa")] + [growth.LABELS[k] for k in self.keys])
@@ -583,9 +677,15 @@ class PlantsDialog(QDialog):
         self.names = names
         for n, d in mat.types:
             self.row(n, d)
+        self.table.setIconSize(QSize(64, 64))
+        self.table.verticalHeader().setDefaultSectionSize(70)
         self.table.resizeColumnsToContents()
+        self.table.setColumnWidth(0, 210)
         if kind == "over":
-            self.table.setColumnWidth(1, 230)
+            self.table.setColumnWidth(1, 270)
+        self.table.itemChanged.connect(self.pictures)
+        self.plants.ready.connect(self.pictures)
+        self.pictures()
         lay.addWidget(self.table)
         r = QHBoxLayout()
         r.addWidget(QPushButton(_t("Dodaj roślinę"), clicked=self.add, autoDefault=False))
@@ -603,12 +703,31 @@ class PlantsDialog(QDialog):
         for c, k in enumerate(self.keys, 1):
             v = d.get(k, growth.KEYS[self.kind][k])
             if k == "geometry":
-                w = QComboBox(editable=True)
-                w.addItems(self.names)
+                w = PictureBox()
+                w.setEditable(True)
+                w.setIconSize(QSize(32, 32))
+                for n in self.names:
+                    w.addItem(n, n)
+                w.setCurrentIndex(w.findText(v, Qt.MatchFixedString))
                 w.setCurrentText(v)
+                w.set_thumbs(self.plants)
+                w.currentTextChanged.connect(self.pictures)
                 self.table.setCellWidget(i, c, w)
             else:
                 self.table.setItem(i, c, QTableWidgetItem(v))
+
+    def pictures(self, *_):
+        """Obrazek rośliny przy jej nazwie, także po zmianie modelu albo tekstury."""
+        self.table.blockSignals(True)
+        for r in range(self.table.rowCount()):
+            d = dict(self.extra[r]) if r < len(self.extra) else {}
+            for c, k in enumerate(self.keys, 1):
+                w, it = self.table.cellWidget(r, c), self.table.item(r, c)
+                d[k] = w.currentText() if w else it.text() if it else ""
+            px = self.plants.get(plant_key(self.kind, d), (64, 64))
+            if px and self.table.item(r, 0):
+                self.table.item(r, 0).setIcon(QIcon(px))
+        self.table.blockSignals(False)
 
     def add(self):
         used, i = {self.table.item(r, 0).text() for r in range(self.table.rowCount())}, 1
@@ -751,6 +870,7 @@ class MainWindow(QMainWindow):
         m = self.menuBar().addMenu(_t("Plik"))
         a_real = act(m, _t("Nowa mapa z prawdziwego miejsca…"), lambda: self.new_map(False), "Ctrl+N")
         a_file = act(m, _t("Nowa mapa z heightmapy…"), lambda: self.new_map(True))
+        a_blank = act(m, _t("Nowa pusta mapa…"), self.new_blank)
         m.addSeparator()
         a_open = act(m, _t("Otwórz mapę…"), self.open_dialog, "Ctrl+O", "otworz")
         self.m_recent = m.addMenu(_t("Ostatnio otwierane"))
@@ -826,7 +946,7 @@ class MainWindow(QMainWindow):
             b.setMenu(q)
             bar.addWidget(b)
             return b
-        drop(_t("Nowa ▾"), "nowa", a_real, a_file)
+        drop(_t("Nowa ▾"), "nowa", a_real, a_file, a_blank)
         drop(_t("Otwórz"), "otworz", menu=self.m_recent, main=a_open)
         bar.addAction(self.a_save)
         bar.addSeparator()
@@ -1125,9 +1245,12 @@ class MainWindow(QMainWindow):
         p = QWidget()
         f = QFormLayout(p)
         self.mat_list = QListWidget()
-        self.mat_list.setIconSize(QSize(20, 20))
+        self.mat_list.setIconSize(QSize(148, 44))
+        self.mat_list.currentRowChanged.connect(self._plant_view)
         self.mat_list.itemDoubleClicked.connect(lambda _: self.edit_plants())
         f.addRow(self.mat_list)
+        self.plant_view = QLabel(alignment=Qt.AlignLeft, wordWrap=True)
+        f.addRow(self.plant_view)
         f.addRow(QPushButton(_t("Dodaj zestaw z innej mapy…"), clicked=self.add_plants))
         r = QHBoxLayout()
         r.addWidget(QPushButton(_t("Edytuj rośliny…"), clicked=self.edit_plants))
@@ -1233,6 +1356,8 @@ class MainWindow(QMainWindow):
         self._looks.clear()
         self.meshes = growth.Meshes(self.mod / "objects")
         self.grass = grass.Grass(self.mod.parent.parent)
+        self.plants = PlantThumbs(self)
+        self.plants.ready.connect(self._plant_icons)
         self.view._trees = {}
         for e in self.ext:
             if hasattr(e, "load_library"):
@@ -1496,6 +1621,12 @@ class MainWindow(QMainWindow):
             then = dlg.osm.isChecked() and not from_file
             self._run(_t("Tworzę mapę…"), dlg.job(), lambda res: (self._created(res), then and self.import_osm(True)))
 
+    def new_blank(self):
+        if self._confirm_leave():
+            dlg = BlankDialog(self, Path(self.cfg.get("levels", self.mod / "levels")))
+            if dlg.exec():
+                self._run(_t("Tworzę mapę…"), dlg.job(), self._created)
+
     def _created(self, res):
         lv, note = res
         self.set_level(lv, True)
@@ -1560,6 +1691,7 @@ class MainWindow(QMainWindow):
         self.growth = growth.load(lv)
         self.grass.set_level(lv)
         self.view.set_grass(self.grass.bind(lv, self.growth))
+        self.plants.forget_level()
         self._shapes, self._block, self.junc_sel = {}, {}, None
         self.junctions = [] if new else junctions.load_state(lv)
         self._road_sync()
@@ -2406,20 +2538,36 @@ class MainWindow(QMainWindow):
         self.view.palette = growth.COLORS.astype(np.float32) / 255
         self.mat_list.clear()
         for m in g.mats:
-            px = QPixmap(20, 20)
-            px.fill(QColor(*map(int, growth.COLORS[m.id & 15])))
-            icon = QIcon(px)
-            icon.addPixmap(px, QIcon.Selected)            # bez tego zaznaczony wiersz zmienia barwę próbki
             what = list(dict.fromkeys(d.get("geometry") or d.get("Texture", "?") for _, d in m.types))
-            self.mat_list.addItem(QListWidgetItem(icon, f"{m.name}  ·  {', '.join(what[:3])}{'…' if len(what) > 3 else ''}"))
+            self.mat_list.addItem(QListWidgetItem(f"{m.name}\n{', '.join(what)}"))
             self.mat_list.item(self.mat_list.count() - 1).setToolTip(_t("Numer {0}: ").format(m.id) + ", ".join(what))
         self.mat_list.setCurrentRow(min(max(row, 0), len(g.mats) - 1))
-        fit(self.mat_list, 3, 9)
+        self._plant_icons()
+        fit(self.mat_list, 2, 6)
         self.growth_info.setText(
             _t("Drzewa w podglądzie stoją w przybliżonych miejscach, ale tak gęsto jak w grze. Po zmianie "
                "overgrowth skompiluj go w BF2Editorze, bo inaczej kolizje drzew nie będą się zgadzać.") if self._kind() == "over" else
             _t("Kępy trawy widać z bliska, a z daleka sam kolor. Stoją w przybliżonych miejscach. Po dodaniu lub "
                "zmianie zestawu zapisz mapę w BF2Editorze, żeby powstały Undergrowth.dat i atlas tekstur."))
+
+    def _plant_icons(self):
+        g = self.growth.get(self._kind()) if self.lv else None
+        for i, m in enumerate(g.mats if g else ()):
+            if i < self.mat_list.count():
+                self.mat_list.item(i).setIcon(self.plants.strip(plant_keys(self._kind(), m), QColor(*map(int, growth.COLORS[m.id & 15]))))
+        self._plant_view()
+
+    def _plant_view(self, *_):
+        """Rośliny wybranego zestawu pod listą."""
+        m = self._mat() if self.lv else None
+        if m and m.types:
+            px = self.plants.sheet(plant_keys(self._kind(), m), 312)
+            self.plant_view.setPixmap(px)
+            self.plant_view.setMinimumHeight(px.height())   # przy zawijaniu tekstu etykieta nie pilnuje wysokości obrazka
+        else:
+            self.plant_view.setMinimumHeight(0)
+            self.plant_view.setText(_t("Ten zestaw jest pusty. Dodaj rośliny przyciskiem „Edytuj rośliny…”.") if m else
+                                    _t("Ta mapa nie ma jeszcze zestawów roślin. Dodaj gotowy z innej mapy."))
 
     def _cleared(self, kinds):
         if kinds:

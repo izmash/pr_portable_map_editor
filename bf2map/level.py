@@ -421,6 +421,20 @@ def blank(path: str | Path, n: int, scale: float, base: float = 20.0, height_max
     return lv
 
 
+def fill_ground(lv: Level, layer: int, texture: np.ndarray | None = None) -> None:
+    """Jedna warstwa detalu na całej mapie. texture: powtarzana tekstura koloru, bez niej jednolita barwa warstwy."""
+    lv.weights[:] = 0
+    lv.weights[..., layer] = 255
+    n = lv.color.shape[0]
+    if texture is None:
+        lv.color[:] = lv.sec_color[:] = lv.layers[layer].color
+    else:
+        lv.color[:] = texture[np.ix_(np.arange(n) % texture.shape[0], np.arange(n) % texture.shape[1])]
+        lv.sec_color[:] = texture.reshape(-1, 3).mean(0).round()
+    lv.update_materials()
+    lv.mark_all()
+
+
 def extend_secondary(lv: Level) -> None:
     """Otoczenie z przedłużonych krawędzi mapy (gdy nie ma danych rzeczywistych)."""
     idx = np.linspace(0, lv.n - 1, SEC_N).round().astype(int)

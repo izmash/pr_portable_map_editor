@@ -315,6 +315,7 @@ class View3D(QOpenGLWidget):
         self._roads: dict[str, tuple] = {}
         self._road_data: dict[str, tuple] = {}
         self._road_tex: dict[str, tuple] = {}
+        self._pprog = None
         self.road_loader = None                                      # nazwa szablonu -> (rgba0, rgba1, blend)
         self._keys: set[int] = set()
         self._pending: dict[str, list[int]] = {}
@@ -615,6 +616,53 @@ class View3D(QOpenGLWidget):
         old.use()
         self.doneCurrent()
         return QImage(data, w, h, w * 3, QImage.Format_RGB888).copy()
+
+    def picture(self, parts, w: int, h: int, back=(0.6, 0.66, 0.68), tint=None):
+        """Obrazek rośliny z boku. parts: [(wierzchołki (n, 8): pozycja, uv, normalna, tekstura rgba)], tint: kolor ziemi dla trawy."""
+        from PySide6.QtGui import QImage
+        if self.ctx is None or not parts:
+            return None
+        self.makeCurrent()
+        c, k = self.ctx, 3                                  # trzykrotne powiększenie wygładza brzegi liści
+        old = c.detect_framebuffer(self.defaultFramebufferObject())
+        if self._pprog is None:
+            self._pprog = c.program(vertex_shader="""#version 330
+uniform mat4 mvp; in vec3 pos; in vec2 uv; in vec3 nrm; out vec2 t; out vec3 N; void main(){ t = uv; N = nrm; gl_Position = mvp * vec4(pos, 1); }""",
+                                    fragment_shader="""#version 330
+uniform sampler2D tex; uniform vec3 tint; in vec2 t; in vec3 N; out vec4 frag;
+void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
+  frag = vec4(c.rgb * tint * (0.95 + 0.35 * dot(normalize(N + vec3(0, 1e-4, 0)), normalize(vec3(0.6, 0.7, -0.4)))), 1); }""")
+        fb = c.framebuffer([c.renderbuffer((w * k, h * k), 3)], c.depth_renderbuffer((w * k, h * k)))
+        fb.use()
+        c.clear(*back, 1.0, 1.0)
+        c.enable(moderngl.DEPTH_TEST)
+        c.disable(moderngl.CULL_FACE | moderngl.BLEND)
+        f = np.array([-0.42, -0.2, 0.88])
+        f /= np.linalg.norm(f)
+        r = np.cross([0, 1, 0], f)
+        r /= np.linalg.norm(r)
+        V = np.stack([r, np.cross(f, r), f])
+        q = np.concatenate([p[:, :3] for p, _ in parts]) @ V.T
+        lo, hi = q.min(0), q.max(0)
+        s = max((hi[0] - lo[0]) / (w * 0.92), (hi[1] - lo[1]) / (h * 0.92), 1e-4)
+        M = np.eye(4)
+        M[:3, :3] = V / np.array([[s * w / 2], [s * h / 2], [max(hi[2] - lo[2], 0.01) * 0.55]])
+        M[:3, 3] = -(lo + hi) / 2 / (s * w / 2, s * h / 2, max(hi[2] - lo[2], 0.01) * 0.55)
+        self._pprog["mvp"].write(M.T.astype("f4").tobytes())
+        self._pprog["tint"].value, self._pprog["tex"].value = tuple(2 * v for v in tint) if tint else (1.0, 1.0, 1.0), 1
+        for v, img in parts:
+            vb, t = c.buffer(np.ascontiguousarray(v, np.float32).tobytes()), c.texture((img.shape[1], img.shape[0]), 4, img.tobytes())
+            t.build_mipmaps()
+            t.use(1)
+            vao = c.vertex_array(self._pprog, [(vb, "3f 2f 3f", "pos", "uv", "nrm")])
+            vao.render(moderngl.TRIANGLES)
+            vao.release(), vb.release(), t.release()
+        a = np.frombuffer(fb.read(components=3, alignment=1), np.uint8).reshape(h, k, w, k, 3).mean((1, 3)).round().astype(np.uint8)[::-1]
+        for x in (*fb.color_attachments, fb.depth_attachment, fb):
+            x.release()
+        old.use()
+        self.doneCurrent()
+        return QImage(np.ascontiguousarray(a).tobytes(), w, h, w * 3, QImage.Format_RGB888).copy()
 
     def screen(self, pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Punkty świata -> piksele okna i czy są przed kamerą."""

@@ -40,6 +40,7 @@ def strip(t: roads.Template, tex, w: int, h: int, sharp: int = 3) -> np.ndarray:
 
 class Thumbs:
     """Obrazki dróg robione dopiero wtedy, gdy mają się pokazać."""
+    small, big = SMALL, BIG
 
     def __init__(self, mod: Path, templates: dict[str, roads.Template]):
         self.mod, self.templates, self.done = mod, templates, {}
@@ -69,61 +70,77 @@ def _icon(px: QPixmap) -> QIcon:
 
 
 class _Rows(QStyledItemDelegate):
-    def __init__(self, box: "RoadBox"):
+    def __init__(self, box: "PictureBox"):
         super().__init__(box)
-        self.box = box
+        self.box, self.measuring = box, False
 
     def initStyleOption(self, o, i):
         super().initStyleOption(o, i)
-        px = self.box.thumbs.get(i.data(Qt.UserRole), SMALL) if self.box.thumbs else None
-        if px:
-            o.icon, o.decorationSize = _icon(px), QSize(*SMALL)
+        if self.box.thumbs and self.box.key(i.row()) and not self.measuring:
+            px = self.box.thumbs.get(self.box.key(i.row()), self.box.thumbs.small)
+            if px is None:                                  # jeszcze się robi, ale miejsce już jest
+                px = QPixmap(*self.box.thumbs.small)
+                px.fill(Qt.transparent)
+            o.icon, o.decorationSize = _icon(px), QSize(*self.box.thumbs.small)
             o.features |= o.ViewItemFeature.HasDecoration
 
     def sizeHint(self, o, i):
+        self.measuring = True                               # mierzenie listy nie zamawia obrazków wszystkich pozycji
         s = super().sizeHint(o, i)
-        return QSize(s.width(), SMALL[1] + 6)
+        self.measuring = False
+        return QSize(s.width() + (self.box.thumbs.small[0] + 6 if self.box.thumbs else 0), (self.box.thumbs.small[1] if self.box.thumbs else 20) + 6)
 
 
-class RoadBox(QComboBox):
-    """Lista dróg. Dane pozycji to klucz szablonu; pusty klucz nie ma obrazka."""
+class PictureBox(QComboBox):
+    """Lista z obrazkami. Dane pozycji to klucz dla thumbs.get(klucz, rozmiar); pusty klucz nie ma obrazka."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.thumbs: Thumbs | None = None
+        self.thumbs = None
         self.setItemDelegate(_Rows(self))
-        self.setIconSize(QSize(66, 20))
         self.setMaxVisibleItems(18)
         self.setStyleSheet("QComboBox {combobox-popup: 0;}")     # zwykła lista z suwakiem zamiast menu na cały ekran
-        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.setMinimumContentsLength(18)
         self.tip = QWidget(self, Qt.ToolTip)
         self.tip.setAttribute(Qt.WA_ShowWithoutActivating)
         lay = QVBoxLayout(self.tip)
         lay.setContentsMargins(6, 6, 6, 6)
         self.tip_px, self.tip_text = QLabel(), QLabel()
         lay.addWidget(self.tip_px), lay.addWidget(self.tip_text)
+        self.at = -1
         self.highlighted.connect(self._big)
         self.currentIndexChanged.connect(self._mark)
 
-    def set_thumbs(self, thumbs: Thumbs):
+    def key(self, i: int):
+        return self.itemData(i)
+
+    def set_thumbs(self, thumbs):
         self.thumbs = thumbs
+        if hasattr(thumbs, "ready"):
+            thumbs.ready.connect(self._ready)
         self._mark()
 
+    def _ready(self):
+        self._mark()
+        if self.view().isVisible():
+            self.view().viewport().update()
+            self._big(self.at)
+
     def _mark(self, *_):
-        """Obrazek wybranej drogi na zwiniętej liście."""
+        """Obrazek wybranej pozycji na zwiniętej liście."""
         i = self.currentIndex()
-        px = self.thumbs.get(self.itemData(i), SMALL) if self.thumbs and i >= 0 else None
-        if px and self.itemIcon(i).isNull():
-            self.setItemIcon(i, _icon(px))
+        if self.thumbs and i >= 0 and self.itemIcon(i).isNull():
+            px = self.thumbs.get(self.key(i), self.thumbs.small)
+            if px:
+                self.setItemIcon(i, _icon(px))
 
     def _big(self, i: int):
-        px = self.thumbs.get(self.itemData(i), BIG) if self.thumbs else None
+        self.at = i
+        px = self.thumbs.get(self.key(i), self.thumbs.big) if self.thumbs and i >= 0 else None
         if not px or not self.view().isVisible():
             self.tip.hide()
             return
         self.tip_px.setPixmap(px)
-        self.tip_text.setText(self.itemText(i))
+        self.tip_text.setText(self.thumbs.label(self.key(i)) if hasattr(self.thumbs, "label") else self.itemText(i))
         self.tip.adjustSize()
         v, s = self.view(), self.screen().availableGeometry()
         row = v.visualRect(self.model().index(i, self.modelColumn(), self.rootModelIndex()))
@@ -141,3 +158,13 @@ class RoadBox(QComboBox):
     def hidePopup(self):
         self.tip.hide()
         super().hidePopup()
+
+
+class RoadBox(PictureBox):
+    """Lista rodzajów dróg."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setIconSize(QSize(66, 20))
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(18)

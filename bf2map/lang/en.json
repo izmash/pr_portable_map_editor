@@ -1011,5 +1011,15 @@
  "metry od środka mapy, północ u góry": "metres from the map centre, north at the top",
  "Pokaż otoczenie (secondary)": "Show surroundings (secondary)",
  "{0:.0f}–{1:.0f} m n.p.m.": "{0:.0f}–{1:.0f} m a.s.l.",
- "różnica {0:.0f} m": "difference {0:.0f} m"
+ "różnica {0:.0f} m": "difference {0:.0f} m",
+ "Nowa pusta mapa": "New blank map",
+ "Nowa pusta mapa…": "New blank map…",
+ "Zapas w dół na doliny, rzeki i okopy. Teren nie może zejść poniżej 0 m.": "Room below for valleys, rivers and trenches. Terrain cannot go below 0 m.",
+ "Wysokość terenu": "Terrain height",
+ "Powstanie równa płaszczyzna. Rzeźbę, drogi i resztę dodasz narzędziami.": "You get a level plain. Add hills, roads and everything else with the tools.",
+ "pusta mapa": "blank map",
+ "Równa płaszczyzna, którą rzeźbisz od zera.": "A level plain that you sculpt from scratch.",
+ "i jeszcze {0}": "and {0} more",
+ "Ten zestaw jest pusty. Dodaj rośliny przyciskiem „Edytuj rośliny…”.": "This set is empty. Add plants with “Edit plants…”.",
+ "Ta mapa nie ma jeszcze zestawów roślin. Dodaj gotowy z innej mapy.": "This map has no plant sets yet. Add a ready-made one from another map."
 }

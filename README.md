@@ -29,6 +29,7 @@ Samo wypchnięcie kodu nikomu nic nie proponuje. Release na GitHubie nie jest po
 1. **Plik > Nowa mapa z prawdziwego miejsca**: wklej współrzędne albo link z Map Google, kliknij Podgląd, potem Utwórz mapę.
    Podgląd pokazuje obszar gry (primary) i otoczenie (secondary) z podziałką w metrach i prawdziwymi wysokościami n.p.m.
    Dla gotowego pliku (`.raw`, 16-bitowy `.png`, `.tif`) wybierz **Nowa mapa z heightmapy**.
+   Żeby zacząć od zera, wybierz **Nowa pusta mapa**: podajesz rozmiar, wysokość równiny, podłoże i ewentualnie poziom wody.
 2. **Teren > Zakres wysokości i poziom wody**: najniższy i najwyższy punkt mapy w metrach.
 3. Dział **Teren**: podnieś/obniż, wygładź, wyrównaj, nierówności, równy zjazd. Dział **Podłoże**: detal i kolor ziemi.
    Okopy i leje: **Ostre cięcie**, **Okop**, **Kratery** (opis niżej).
@@ -111,6 +112,7 @@ Mapa ma 6 warstw detalu, a kolor i detal to osobne rzeczy. Kolor widać z daleka
 
 - Zestaw to grupa roślin o wspólnym numerze, tak jak materiał w BF2Editorze. Gotowe zestawy można dodać z innych map PR,
   a **Edytuj rośliny** zmienia modele, gęstość i odstępy. Mapa mieści 15 zestawów.
+- Każdy zestaw ma obrazki swoich roślin z wysokością. Są też w oknie zestawów z innych map, w tabeli roślin i na liście modeli.
 - Pędzel omija drogi, skrzyżowania i pola. Można go ograniczyć do nachylenia, wysokości albo jednej warstwy detalu,
   a przycisk pod warunkami robi to na całej mapie naraz. Mała twardość daje rozproszony brzeg lasu.
 - Kolor na terenie pokazuje, gdzie jest który zestaw. Drzewa w podglądzie (F6) stoją w przybliżonych miejscach,
