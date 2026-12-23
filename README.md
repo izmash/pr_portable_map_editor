@@ -1,0 +1,201 @@
+# Edytor map BF2 / Project Reality
+
+Uruchomienie: dwuklik na `uruchom.bat`. Można też przeciągnąć na niego folder mapy.
+
+## Typowa praca
+
+1. **Plik > Nowa mapa z prawdziwego miejsca**: wklej współrzędne albo link z Map Google, kliknij Podgląd, potem Utwórz mapę.
+   Dla gotowego pliku (`.raw`, 16-bitowy `.png`, `.tif`) wybierz **Nowa mapa z heightmapy**.
+2. **Teren > Zakres wysokości i poziom wody**: najniższy i najwyższy punkt mapy w metrach.
+3. Dział **Teren**: podnieś/obniż, wygładź, wyrównaj, nierówności, równy zjazd. Dział **Podłoże**: detal i kolor ziemi.
+   Okopy i leje: **Ostre cięcie**, **Okop**, **Kratery** (opis niżej).
+4. Drogi: **Drogi > Wczytaj drogi z OpenStreetMap**, a ręcznie **Rysuj drogę** i **Popraw drogę** (opis niżej).
+5. Pola: **Obrysuj pole** (narożniki, potem Enter) albo **Maluj pole kępami**.
+   Zapis scala każde pole w jeden obiekt, którego środek leży na wierzchołku siatki terenu.
+6. Rośliny: **Drzewa (overgrowth)** i **Trawa (undergrowth)** (opis niżej).
+7. Obiekty: budynki, płoty, kamienie, dym i ogień (opis niżej).
+8. Rozgrywka: flagi, pojazdy, punkty odrodzenia i granice (opis niżej).
+9. Dźwięki, a na koniec niebo, mgła i minimapa (opis niżej).
+10. **Sprawdź mapę** na górnym pasku (Ctrl+K): wiszące i zakopane obiekty, budynki na drogach, błędy flag, brakujące dźwięki.
+11. **Ctrl+S**, a potem otwórz mapę w BF2Editorze i zapisz ją tam. BF2Editor kompiluje teren (`terraindata.raw`),
+    kolizje drzew i lightmapy.
+
+Sterowanie jest opisane w programie pod F12.
+
+## Układ okna
+- **Po lewej** działy w kolejności pracy: teren, podłoże, drogi, pola, rośliny, obiekty, ruchome, rozgrywka, dźwięki, na koniec. Klawisze 1–9 i 0 przełączają działy.
+- **Po prawej** narzędzia wybranego działu i ustawienia wybranego narzędzia. Rzadziej używane są zwinięte pod nagłówkami ze strzałką, a program pamięta, które rozwiniesz. Napis „włączone” oznacza, że zwinięty warunek działa.
+- **„Na całej mapie”** na dole panelu to polecenia dla całej mapy, np. drogi z OpenStreetMap. Te same są w menu Mapa.
+- **Na górze** zapis (pomarańczowy, gdy są niezapisane zmiany), cofanie, przełączniki podglądu, kontrola mapy i minimapa.
+- **Ctrl+F** szuka narzędzia po nazwie albo słowie, np. „winda”, „las”, „spawn”. Działa bez polskich znaków.
+- **Na koniec** prowadzi krok po kroku przez dokończenie mapy, razem z tym, co trzeba zrobić w BF2Editorze.
+
+## Detal
+
+Mapa ma 6 warstw detalu, a kolor i detal to osobne rzeczy. Kolor widać z daleka, a detal z bliska.
+**Maluj detalem** działa w trzech trybach: detal i kolor, tylko detal, tylko kolor.
+
+- Warunek nachylenia lub wysokości ogranicza pędzel, np. skała tylko na zboczach powyżej 25°.
+  Przycisk pod warunkami nakłada warstwę na całą mapę naraz.
+- Teksturę detalu, jej wielkość i powierzchnię w grze można zmienić dla każdej warstwy. Tej zmiany nie cofa Ctrl+Z.
+- F1 pokazuje kolor z detalem, F2 sam kolor, F3 rozkład warstw.
+
+## Drogi
+
+- **Rysuj drogę**: klikaj punkty, Enter kończy. Końce przyciągają się do innych dróg.
+- **Popraw drogę**: kliknij drogę i przeciągaj punkty. Ctrl + klik dodaje lub usuwa punkt. Delete usuwa drogę.
+- Nowa droga od razu wyrównuje teren i maluje pod sobą podłoże. Obie rzeczy można wyłączyć.
+  Po przesunięciu drogi kliknij **Zastosuj do wybranej drogi**. Ślad w starym miejscu zostaje, więc przy dużej
+  zmianie lepiej cofnąć (Ctrl+Z) i narysować drogę od nowa.
+- Szerokość wynika z rodzaju drogi, tak jak w BF2Editorze. Droga kończy się na krawędzi mapy.
+- Po zmianie terenu zapis sam dopasowuje siatki dróg, pod którymi teren się ruszył.
+
+### Skrzyżowania
+
+- Skrzyżowanie to osobna siatka, taka jak skompilowana droga: gładka nawierzchnia bez pasów, zaokrąglone naroża
+  i krawężniki biegnące po łuku. Drogi pod nią są wycięte, więc nic nie migocze ani się nie nakłada.
+- Powstają same przy rysowaniu drogi i przy imporcie z OpenStreetMap. Na gotowej mapie użyj
+  **Drogi > Zrób brakujące skrzyżowania**.
+- Narzędzie **Skrzyżowanie**: klik tworzy albo wybiera. Promień łuków i nawierzchnię można zmienić, Delete usuwa.
+- Droga polna dochodząca do asfaltu nie dostaje skrzyżowania. Po prostu zanika na jego brzegu.
+- Czerwony punkt oznacza miejsce, gdzie drogi już się nie schodzą albo jest za ciasno.
+- BF2Editor nie pokazuje tych skrzyżowań (widać je w tym edytorze i w grze), a przy zapisie może usunąć z `Init.con`
+  wpis `run Skrzyzowania.con`. Otwórz potem mapę tutaj: program to wykryje i przy zapisie doda wpis z powrotem.
+
+### Drogi z OpenStreetMap
+
+- Nowa mapa z prawdziwego miejsca sama proponuje wczytanie dróg. Na innej mapie podaj współrzędne środka:
+  północ mapy musi być prawdziwą północą, a skala 1:1.
+- Każdemu rodzajowi (główne, lokalne, ulice, brukowane, szutrowe, polne, podjazdy, ścieżki) przypisujesz drogę z PR.
+- Mosty dłuższe niż 12 m i tunele są pomijane. Miejsca mostów pokazują czerwone kółka: tam postaw obiekt mostu.
+- Wczytane drogi nazywają się `osm_...` i poprawia się je jak każde inne. Ponowny import je zastępuje,
+  a dróg narysowanych ręcznie nie rusza. Ctrl+Z cofa cały import.
+- Największa mapa PR ma 383 drogi, więc w mieście wyłącz mniej ważne rodzaje.
+
+## Okopy i kratery
+
+- **Ostre cięcie** wycina rów o stałej głębokości. Kolejne przejścia go nie pogłębiają. Ctrl usypuje wał.
+- **Okop**: klikaj linię, Enter kopie. Wzór: zygzak, blankowy albo prosty, z wałem i łagodnymi wyjściami na końcach.
+- **Kratery**: klik albo przeciągnięcie rozrzuca leje o losowej wielkości, które na siebie nie wpadają.
+- Okop i kratery malują ziemię i usuwają stamtąd rośliny. Obie rzeczy można wyłączyć.
+- Ostrość ogranicza siatka terenu: skarpa zajmuje co najmniej jedno oczko, na większości map 2 m, na 4-kilometrowych 4 m.
+
+## Drzewa i trawa
+
+- Zestaw to grupa roślin o wspólnym numerze, tak jak materiał w BF2Editorze. Gotowe zestawy można dodać z innych map PR,
+  a **Edytuj rośliny** zmienia modele, gęstość i odstępy. Mapa mieści 15 zestawów.
+- Pędzel omija drogi, skrzyżowania i pola. Można go ograniczyć do nachylenia, wysokości albo jednej warstwy detalu,
+  a przycisk pod warunkami robi to na całej mapie naraz. Mała twardość daje rozproszony brzeg lasu.
+- Kolor na terenie pokazuje, gdzie jest który zestaw. Drzewa w podglądzie (F6) stoją w przybliżonych miejscach,
+  a ich liczba wychodzi od 0,7 do 1,3 tego, co kompiluje BF2Editor. Trawa jest pokazana tylko kolorem.
+- Po zmianie drzew skompiluj overgrowth w BF2Editorze, bo tam powstają kolizje. Po zmianie zestawów trawy zapisz mapę
+  w BF2Editorze, żeby powstał `Undergrowth.dat`.
+
+Liście, krzewy, żywopłoty i siatki maskujące są w podglądzie przezroczyste tak jak w grze (`RaShaderLeaf.fx`). Program poznaje je
+tak: model leży w `objects/vegitation`, a materiał ma technikę `Base`. Ta sama tekstura w innym folderze będzie nieprzezroczysta.
+
+### Trawa 3D (F9)
+
+W promieniu `ViewDistance` z `Undergrowth.cfg` widać prawdziwe kępy: siatki z BF2Editora i tekstury z atlasu mapy, a kolor brany jest
+z terenu jak w `Undergrowth.fx`. Miejsca kęp są przybliżone, bo gra losuje je sama. `Density` traktuję jako liczbę kęp na metr
+kwadratowy; pliki BF2 tego nie opisują, więc gęstość w grze może być inna. Kępy się nie kołyszą. Kod: `bf2map/grass.py`.
+
+## Chodzenie jako żołnierz (C)
+
+Żołnierz staje tam, gdzie patrzy środek widoku. WASD i mysz, Shift sprint, Spacja skok albo wstanie, Ctrl kucnięcie, Z leżenie, Esc koniec.
+
+- Wysokość oczu z plików PR: 1,47 m stojąc, 0,95 m w kucki, 0,37 m leżąc. Prędkości: bieg 3,9, sprint 7, kucając 2, czołgając się 0,8 m/s.
+- Kolizje z siatek żołnierza (`.collisionmesh`, warstwa 2), także pni drzew. Prześwity i wysokość skoku według poradnika PR o wymiarach.
+- Przybliżone: przyspieszanie i największe nachylenie na obiektach (60° dla każdego materiału). Zmęczenia nie ma.
+- Drzewa z overgrowth stoją w przybliżonych miejscach, a ruchome bramy i windy się nie uruchamiają.
+
+Kod: `bf2map/walk.py`.
+
+## Obiekty
+
+- **Zaznacz / przesuń**: klik albo ramka, przeciąganie przesuwa razem z wysokością terenu.
+- **Postaw**: modele z całego PR z obrazkiem i wyszukiwarką, która rozumie też polskie słowa (dom, płot, kamień).
+- **Wzdłuż linii**: płoty, mury, słupy. **Pędzel**: losowo rozrzucone kamienie i gruz. **Grupa**: zapisany zestaw obiektów.
+- **Obiekty > Postaw budynki z OpenStreetMap**: domy podobnej wielkości w prawdziwych miejscach. Odznacz modele, których nie chcesz.
+- F7 włącza i wyłącza obiekty w podglądzie. Dym i ogień są w kategorii „Efekty (dym, ogień…)”.
+
+## Rozgrywka
+
+- Najpierw wybierz tryb i rozmiar, np. AAS Std (64). Nowy tryb można skopiować z innego.
+- **Krok** to kolejność flagi od strony drużyny 1, **Trasa** to jedna z losowanych tras, **Losuj** to liczba flag wybieranych
+  w danym kroku. Razem tworzą `supplyGroupId` z poradnika AASv4. Kolorowe linie pokazują trasy.
+- Pojazd i punkt odrodzenia należą do najbliższej flagi. Można to zmienić w ramce „Wybrane”.
+- **Kontrola AASv4** pokazuje luki w kolejności, brak baz, nierówne trasy i podobne błędy.
+- **Frakcje i tickety** zmienia `Init.con`: frakcje, tickety, tempo ich utraty i zasięg widzenia.
+- Pliki trybów poprawiane ręcznie, np. CO-OP, edytor zmienia tylko tam, gdzie coś zmienisz. Nietypowych nie rusza i o tym informuje.
+- Nazwy flag widoczne w grze trzeba dopisać w plikach lokalizacji PR.
+
+## Niebo, mgła i woda
+
+**Na koniec > Niebo, słońce, mgła i woda**. Ustawienia można wziąć w całości z innej mapy PR. F8 włącza światło i mgłę
+jak w grze także poza tym oknem. Po zmianie słońca policz lightmapy od nowa w BF2Editorze.
+
+## Minimapa
+
+**Minimapa** na górnym pasku (Ctrl+M) robi obrazek w jednym z dwóch stylów:
+
+- **Mapa topograficzna**: zielone lasy, poziomnice z opisami, szczyty, szare budynki, drogi według rodzaju, tory, mosty, pola, woda.
+- **Widok z góry**: zdjęcie mapy z tekstur, drzew i obiektów.
+
+Siatkę A–M / 1–13 i podziałkę PR ma narysowane na samym obrazku, więc edytor też je dorysowuje.
+Minimapa nie odświeża się sama. Po większych zmianach zapisz ją jeszcze raz.
+
+## Ruchome obiekty (windy, bramy, szlabany)
+Dział **Ruchome**. Wzorem są winda i bramy z Vadso City. Tamtejsze mechanizmy też da się tu otworzyć i obejrzeć.
+
+1. Postaw samo skrzydło bramy, szlaban albo platformę w dziale Obiekty, tam gdzie ma stać zamknięte.
+2. **Zrób ruchomy** i kliknij ten obiekt. Program dobiera ruch do kształtu, a w panelu zmienisz kierunek, odległość, zawias, kąt i czas.
+3. **Dodaj przycisk** i kliknij ścianę, słupek albo ziemię. W grze działa na klawisz użycia (E).
+4. **Spacja** pokazuje ruch. Niebieski cień to położenie końcowe.
+
+- **Powrót**: po ponownym wciśnięciu albo samo po podanym czasie.
+- **Kilka naraz**: jeden przycisk może uruchamiać wiele rzeczy, a jedną rzecz może uruchamiać wiele przycisków. „Rusza po” opóźnia start, np. drzwi ruszają, gdy winda już stoi.
+- **Winda**: przycisk stoi w miejscu i nie jeździ z kabiną, więc postaw po jednym na każdym piętrze. „Platforma” oznacza, że można na niej stać.
+- **Zawias**: silnik obraca model wokół jego punktu zaczepienia. Gdy zawias jest gdzie indziej, program zapisuje w mapie kopię modelu (`objects/staticobjects/mechanizmy`).
+- **Dźwięki** z Vadso City są przy zapisie kopiowane do mapy.
+- Nie nadają się obiekty złożone z kilku części i takie bez siatki kolizji. Program mówi wtedy dlaczego.
+- Obiekt zniszczalny przestaje być zniszczalny, gdy staje się ruchomy.
+- Kontrola mapy (Ctrl+K) znajduje rzeczy bez przycisku i przyciski bez rzeczy.
+
+## Dźwięki
+
+Klik dodaje dźwięk, przeciągnięcie ustawia zasięg. **Rozstaw automatycznie** układa odgłosy lasu, wody i otwartego terenu.
+Wyzwalacze i ptaki z `AmbientObjects.con` zostają bez zmian, ale ich się tu nie edytuje.
+
+## Co zapisuje edytor
+
+- obiekty: `StaticObjects.con`
+- ruchome obiekty: `TriggerableTemplates.con`, `Triggerables.con`, `objects/staticobjects/mechanizmy/`, `Editor/mechanizmy_map_edytor.json`, dźwięki w `common/sound`
+- rozgrywka: `Editor/GamePlayObjects.con`, `Editor/Layer.con`, `GameModes/*/*/GamePlayObjects.con`, `Info/<mapa>.desc`, `Init.con`
+- niebo i woda: `Sky.con`, `Water.con`; dźwięki: `AmbientObjects.con`
+- minimapa: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
+- `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, skale w `Heightdata.con` i `Terrain.con`
+- tylko zmienione kafle w `Editor/Colormaps` i `Editor/Detailmaps`
+- drogi: `Editor/Splines.con` i `Editor/Roads.con` (dla BF2Editora), `Roads/*_compiled.mesh` i `CompiledRoads.con` (dla gry)
+- skrzyżowania: `Roads/skrzyzowanie_*_compiled.mesh`, `Skrzyzowania.con`, `Editor/skrzyzowania_map_edytor.json`
+- rośliny: `Overgrowth/Overgrowth.raw` i `.con`, `Undergrowth.raw` i `.cfg`
+- warstwy detalu: `Editor/GroundProperties.con`
+- `Editor/polozenie_map_edytor.json`: współrzędne środka mapy
+- pola: `objects/staticobjects/pola/<nazwa>/`, `Fields.con` i `run Fields.con` w części `Init.con` dla gry
+- `Editor/pola_map_edytor.json`: kępy pól, żeby można je było dalej edytować
+
+Poprzednia wersja każdego nadpisanego pliku trafia do `kopie_zapasowe/<mapa>/<data>/`.
+
+## Dane geograficzne
+
+Geoportal (GUGiK), Terrain Tiles (AWS), Sentinel-2 cloudless 2020 by EOX (licencja CC BY-NC-SA 4.0:
+podaj źródło, bez użycia komercyjnego). Zdjęcia satelitarne poza Polską mają ok. 10 m na piksel.
+
+Drogi i budynki: © autorzy OpenStreetMap, licencja ODbL (podaj źródło w opisie mapy). Zapytanie wysyła do serwera
+Overpass tylko granice mapy.
+
+## Testy
+
+    .venv\Scripts\python -m pytest tests
+
+Pliki `tests/gui_*.py` przechodzą przez okno programu. Podawaj im zawsze kopię mapy.

@@ -1,0 +1,128 @@
+"""Tekstury DDS: zapis nieskompresowany 32-bit (format folderu Editor/) i odczyt dowolnych."""
+from __future__ import annotations
+
+import io
+import struct
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+
+def read(src: str | Path | bytes) -> np.ndarray:
+    """Zwraca obraz RGBA uint8 (wiersze w kolejności pliku)."""
+    data = src if isinstance(src, bytes) else Path(src).read_bytes()
+    if data[:4] != b"DDS ":
+        raise ValueError("To nie jest plik DDS")
+    h, w = struct.unpack_from("<2I", data, 12)
+    flags, _, bits, rm, gm, bm, _ = struct.unpack_from("<7I", data, 80)
+    if flags & 0x40 and bits == 32 and (rm, gm, bm) == (0xFF0000, 0xFF00, 0xFF):
+        bgra = np.frombuffer(data, np.uint8, w * h * 4, 128).reshape(h, w, 4)
+        return bgra[..., [2, 1, 0, 3]].copy()
+    if flags & 0x40 and bits == 16 and gm == 0x7E0:
+        v = np.frombuffer(data, "<u2", w * h, 128).reshape(h, w).astype(np.uint32)
+        r, g, b = (v >> 11) * 255 // 31, ((v >> 5) & 63) * 255 // 63, (v & 31) * 255 // 31
+        return np.stack([r, g, b, np.full_like(r, 255)], -1).astype(np.uint8)
+    return np.asarray(Image.open(io.BytesIO(data)).convert("RGBA")).copy()
+
+
+def read_small(path: str | Path, limit: int = 256) -> np.ndarray:
+    """RGBA z pierwszej mipmapy nie większej niż limit. Dużo szybsze od rozpakowania całej tekstury."""
+    data = Path(path).read_bytes()
+    if data[:4] != b"DDS ":
+        raise ValueError("To nie jest plik DDS")
+    h, w = struct.unpack_from("<2I", data, 12)
+    mips = struct.unpack_from("<I", data, 28)[0]
+    flags, code = struct.unpack_from("<I4s", data, 80)
+    unit = {b"DXT1": 8, b"DXT3": 16, b"DXT5": 16}.get(code) if flags & 4 else None
+    p, k = 128, 0
+    if unit:
+        while max(h, w) > limit and k + 1 < mips and min(h, w) > 4:
+            p += ((w + 3) // 4) * ((h + 3) // 4) * unit
+            h, w, k = max(h // 2, 1), max(w // 2, 1), k + 1
+        size = ((w + 3) // 4) * ((h + 3) // 4) * unit
+        if k and p + size <= len(data):
+            head = bytearray(data[:128])
+            struct.pack_into("<2I", head, 12, h, w)
+            struct.pack_into("<I", head, 28, 1)
+            data = bytes(head) + data[p:p + size]
+    img = read(data)
+    while max(img.shape[:2]) > limit * 2:
+        img = img[::2, ::2]
+    return np.ascontiguousarray(img)
+
+
+def leaf_mips(img: np.ndarray, ref: float) -> list[np.ndarray]:
+    """Pomniejszenia tekstury z dziurami, bez pierwszego poziomu.
+
+    Zwykłe uśrednianie rozlewa przezroczystość, więc daleka gałąź robi się pełnym kwadratem albo znika. Tu każdy poziom ma
+    tyle samo widocznych pikseli co oryginał, a kolor liczę tylko z widocznych, żeby liście nie dostawały jasnych obwódek.
+    """
+    a = img[..., 3:].astype(np.float32) / 255
+    rgb = img[..., :3].astype(np.float32)
+    want, out = float((a > ref).mean()), []
+    while max(a.shape[:2]) > 1:
+        h, w = max(a.shape[0] // 2, 1), max(a.shape[1] // 2, 1)
+        ky, kx = a.shape[0] // h, a.shape[1] // w
+        cut = lambda q: q[:h * ky, :w * kx].reshape(h, ky, w, kx, -1).mean((1, 3))
+        weight = a + 0.1                                   # reszta koloru tła przygasza dalekie liście, jak w grze
+        rgb, a = cut(rgb * weight) / cut(weight), cut(a)
+        s = 1.0
+        if 0 < want < 1 and h * w >= 16:
+            edge = float(np.quantile(a, 1 - want))
+            s = float(np.clip(ref / max(edge, 1e-3), 0.5, 6.0))
+        out.append(np.ascontiguousarray(np.concatenate([rgb, np.clip(a * s, 0, 1) * 255], -1).round().astype(np.uint8)))
+    return out
+
+
+def _dxt1(rgb: np.ndarray) -> bytes:
+    """Kompresja DXT1: skrajne kolory bloku wzdłuż przekątnej jego zakresu."""
+    h, w = rgb.shape[:2]
+    b = rgb[:h // 4 * 4, :w // 4 * 4].astype(np.float32).reshape(h // 4, 4, w // 4, 4, 3).transpose(0, 2, 1, 3, 4)
+    b = b.reshape(-1, 16, 3)
+    mean = b.mean(1, keepdims=True)
+    d = b - mean
+    cov = np.einsum("nij,nik->njk", d, d)
+    ax = np.ones((len(b), 3), np.float32) + cov[:, 1] * 1e-3
+    for _ in range(4):                                       # główna oś kolorów bloku
+        ax = np.einsum("njk,nk->nj", cov, ax)
+        ax /= np.maximum(np.abs(ax).max(1, keepdims=True), 1e-6)
+    ax /= np.maximum(np.linalg.norm(ax, axis=1, keepdims=True), 1e-6)
+    t = np.einsum("nij,nj->ni", d, ax)
+    ends = mean[:, 0, None] + np.stack([t.max(1), t.min(1)], 1)[..., None] * ax[:, None]
+    q = np.clip(np.rint(ends * (31, 63, 31) / 255), 0, (31, 63, 31)).astype(np.uint32)
+    c = (q[..., 0] << 11) | (q[..., 1] << 5) | q[..., 2]
+    swap = c[:, 0] < c[:, 1]
+    c[swap], q[swap] = c[swap][:, ::-1], q[swap][:, ::-1]
+    e = q * (255 / np.array([31, 63, 31]))
+    pal = np.stack([e[:, 0], e[:, 1], (2 * e[:, 0] + e[:, 1]) / 3, (e[:, 0] + 2 * e[:, 1]) / 3], 1)
+    idx = ((b[:, :, None] - pal[:, None]) ** 2).sum(-1).argmin(-1).astype(np.uint32)
+    idx[c[:, 0] == c[:, 1]] = 0
+    out = np.empty((len(b), 2), "<u4")
+    out[:, 0] = c[:, 0] | (c[:, 1] << 16)
+    out[:, 1] = (idx << (2 * np.arange(16, dtype=np.uint32))).sum(1, dtype=np.uint32)
+    return out.tobytes()
+
+
+def write_dxt1(path: str | Path, rgb: np.ndarray) -> None:
+    """DXT1 bez mipmap, jak minimapy w PR."""
+    h, w = rgb.shape[:2]
+    head = struct.pack("<4s7I44x", b"DDS ", 124, 0x81007, h, w, h * w // 2, 0, 0)
+    head += struct.pack("<2I4s5I", 32, 4, b"DXT1", 0, 0, 0, 0, 0) + struct.pack("<5I", 0x1000, 0, 0, 0, 0)
+    data = b"".join(_dxt1(rgb[i:i + 256]) for i in range(0, h, 256))
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_bytes(head + data)
+
+
+def write32(path: str | Path, rgb: np.ndarray, alpha: int = 255) -> None:
+    """Zapisuje RGB jako X8R8G8B8 bez mipmap, tak jak robi to BF2Editor."""
+    h, w = rgb.shape[:2]
+    head = struct.pack("<4s7I44x", b"DDS ", 124, 0x1007, h, w, 0, 0, 0)
+    head += struct.pack("<8I", 32, 0x41, 0, 32, 0xFF0000, 0xFF00, 0xFF, 0xFF000000)
+    head += struct.pack("<5I", 0x1002, 0, 0, 0, 0)
+    assert len(head) == 128
+    out = np.empty((h, w, 4), np.uint8)
+    out[..., :3] = rgb[..., ::-1]
+    out[..., 3] = alpha
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_bytes(head + out.tobytes())

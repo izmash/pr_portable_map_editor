@@ -1,0 +1,90 @@
+"""Niebo, słońce, mgła i woda: podmiana wartości w Sky.con i Water.con bez ruszania reszty pliku.
+
+Lightmanager.sunDirection to kierunek, w którym biegnie światło, więc słońce stoi po przeciwnej stronie.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import numpy as np
+
+# wartości, które w pliku mają dwa zapisy: dla edytora i dla gry
+PAIRS = {"terrain.sunColor": "LightSettings.TerrainSunColor", "terrain.GIColor": "LightSettings.TerrainSkyColor"}
+
+
+def _rx(key: str):
+    return re.compile(rf"(?im)^([ \t]*{re.escape(key)}[ \t]+)([^\r\n]*?)([ \t]*\r?)$")
+
+
+def get(text: str, key: str, default=None):
+    m = _rx(key).search(text)
+    return m[2] if m else default
+
+
+def nums(text: str, key: str, default=()) -> tuple[float, ...]:
+    try:
+        return tuple(float(q) for q in get(text, key, "").split("/"))
+    except ValueError:
+        return tuple(default)
+
+
+def put(text: str, key: str, value) -> str:
+    v = value if isinstance(value, str) else "/".join(f"{q:.6g}" for q in value) if isinstance(value, (tuple, list)) else f"{value:g}"
+    for k in (key, PAIRS.get(key)):
+        if k is None:
+            continue
+        if _rx(k).search(text):
+            text = _rx(k).sub(lambda m: m[1] + v + m[3], text)
+        elif k == key:
+            nl = "\r\n" if "\r\n" in text else "\n"
+            text += ("" if not text or text.endswith("\n") else nl) + f"{k} {v}{nl}"
+    return text
+
+
+def sun_angles(text: str) -> tuple[float, float]:
+    """(azymut, wysokość) słońca w stopniach. Azymut jak na kompasie: 0 północ, 90 wschód."""
+    d = -np.array(nums(text, "Lightmanager.sunDirection", (-0.45, -0.65, 0.61)))
+    if len(d) != 3 or not np.linalg.norm(d):
+        return 135.0, 45.0
+    d /= np.linalg.norm(d)
+    return float(np.degrees(np.arctan2(d[0], d[2])) % 360), float(np.degrees(np.arcsin(np.clip(d[1], -1, 1))))
+
+
+def set_sun(text: str, azimuth: float, height: float) -> str:
+    a, h = np.radians(azimuth), np.radians(height)
+    d = tuple(float(q) + 0.0 for q in np.round([-np.sin(a) * np.cos(h), -np.sin(h), -np.cos(a) * np.cos(h)], 6))
+    return put(put(text, "Lightmanager.sunDirection", d), "Skydome.flareDirection", d)
+
+
+def adopt(own: str, other: str, name: str) -> str:
+    """Cudze ustawienia dla mapy name. Odwołania do plików tamtej mapy zostają takie, jak były u nas."""
+    out = []
+    for l in other.replace("\r\n", "\n").split("\n"):
+        m = re.search(r"(?i)\blevels[/\\]([^/\\\s]+)", l)
+        if m and m[1].lower() != name.lower():
+            k = l.split()[0]
+            v = get(own, k)
+            if v is None:
+                continue
+            l = f"{k} {v}"
+        out.append(l)
+    return "\n".join(out).replace("\n", "\r\n" if "\r\n" in own else "\n")
+
+
+def env(sky: str, water: str) -> dict:
+    """Światło, mgła i woda dla podglądu 3D."""
+    d = nums(sky, "Lightmanager.sunDirection", (-0.45, -0.65, 0.61))
+    f = nums(sky, "Renderer.fogStartEndAndBase", (100, 750, 0, 1))
+    c = lambda t, k, q, s=1.0: tuple(np.clip(np.array((nums(t, k, q) + (0, 0, 0))[:3]) / s, 0, 2))
+    return {"sun_dir": tuple(-q for q in d), "sun": c(sky, "terrain.sunColor", (.91, .85, .72)),
+            "sky": c(sky, "terrain.GIColor", (.97, .93, .84)), "osun": c(sky, "Lightmanager.staticSunColor", (.86, .82, .75)),
+            "osky": c(sky, "Lightmanager.staticSkyColor", (.66, .62, .58)),
+            "tree_sun": c(sky, "Lightmanager.treeSunColor", (1.0, .94, .80)), "tree_amb": c(sky, "Lightmanager.treeAmbientColor", (.90, .90, .80)),
+            "fog_color": c(sky, "Renderer.fogColor", (186, 204, 206), 255), "fog": (f[0], max(f[1], f[0] + 1)), "fog_on": True,
+            "water": c(water, "renderer.waterColor", (.31, .27, .18))}
+
+
+def textures(mod: Path, sub: str) -> list[str]:
+    d = mod / "common" / "textures" / sub
+    return sorted({f.stem.lower() for f in d.glob("*.dds")}) if d.exists() else []

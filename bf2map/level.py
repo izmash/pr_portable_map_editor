@@ -1,0 +1,431 @@
+"""Mapa BF2: wczytywanie, zapis z kopią zapasową i tworzenie nowej.
+
+Układ współrzędnych jak w grze: x na wschód, z na północ, środek mapy w (0, 0).
+Wszystkie tablice mają wiersz 0 na południu, dokładnie tak jak pliki BF2.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import time
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import numpy as np
+
+from . import dds
+
+# Nazwy z plików BF2: "U" to południe, a "D" północ.
+SECONDARY = {"L1U1": (-1, -1), "U1": (0, -1), "R1U1": (1, -1), "L1": (-1, 0),
+             "R1": (1, 0), "L1D1": (-1, 1), "D1": (0, 1), "R1D1": (1, 1)}
+# Tekstury otoczenia tx_s0..tx_s7: od północnego zachodu zgodnie z ruchem wskazówek zegara
+SEC_COLOR_ORDER = [(-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0)]
+SEC_N = 257
+GEO_FILE = "Editor/polozenie_map_edytor.json"
+MATERIALS = {"sand": 2, "gravel": 3, "tarmac": 4, "grass": 5, "grass_tall": 6, "dirt": 8, "rock": 12}
+MATERIAL_NAMES = ("Grass", "Grass_tall", "Dirt", "Sand", "Gravel", "Tarmac", "rock")
+# Warstwy 1-6 to kolejno kanały B, G, R pliku _1.dds oraz B, G, R pliku _2.dds
+_CH = [2, 1, 0]
+
+
+@dataclass
+class Layer:
+    name: str
+    color_texture: str
+    detail_texture: str
+    material: str
+    color: tuple[int, int, int]
+    color_tiling: float = 1.0
+    top_tiling: int = 32
+    plane_map: int = 0
+    low_detail: int = 1
+    side_tiling: tuple[float, float] = (2.0, 2.0)
+
+    @property
+    def material_id(self) -> int:
+        return MATERIALS.get(self.material.lower(), 0)
+
+    @property
+    def detail_name(self) -> str:
+        return Path(self.detail_texture.replace("\\", "/")).stem
+
+
+_T = "common\\terrain\\textures\\"
+DEFAULT_LAYERS = [
+    Layer("Skała", _T + "color\\mountains.dds", _T + "detail\\detail_rock09.dds", "rock", (112, 112, 112), 1, 32, 1, 2,
+          (32.0, 16.0)),
+    Layer("Trawa", _T + "color\\grass.dds", _T + "detail\\detail_grass05.dds", "Grass", (62, 78, 36), 1, 64),
+    Layer("Ziemia / pole", _T + "color\\ad_beach.dds", _T + "detail\\fields01.dds", "Dirt", (140, 118, 85), 1, 64),
+    Layer("Asfalt", _T + "color\\tarmac01.dds", _T + "detail\\detail_tarmac01.dds", "Tarmac", (72, 72, 72), 1, 64, 0, 0),
+    Layer("Bruk", _T + "color\\asphalt.dds", _T + "detail\\detail_cobble3.dds", "rock", (102, 102, 102), 1, 48, 0, 0),
+    Layer("Ciemna ziemia", _T + "color\\tarmac02.dds", _T + "detail\\detail_darkdirt01.dds", "Dirt", (68, 58, 43), 1, 64),
+]
+
+
+def _num(text: str, pattern: str, cast=float, default=None):
+    m = re.search(pattern, text, re.I)
+    if not m:
+        if default is None:
+            raise ValueError(f"Brak wpisu pasującego do: {pattern}")
+        return default
+    return cast(m.group(1))
+
+
+def _read(p: Path) -> str:
+    return p.read_bytes().decode("latin-1") if p.exists() else ""
+
+
+@dataclass
+class Level:
+    path: Path
+    n: int                      # liczba wierzchołków na boku (257, 513, 1025)
+    scale: float                # metry na oczko siatki
+    height_max: float           # wysokość dla wartości 65536
+    height: np.ndarray          # (n, n) float32, metry
+    mat: np.ndarray             # (n, n) uint8
+    color: np.ndarray           # (c, c, 3) uint8
+    weights: np.ndarray         # (c, c, 6) uint8, suma 255
+    tiles: int
+    layers: list[Layer]
+    secondary: dict[str, np.ndarray]
+    sec_height_max: float
+    sec_color: np.ndarray | None = None   # (8, 512, 512, 3), tylko gdy pobrano nowe
+    sea_level: float = -10000.0
+    geo: tuple[float, float] | None = None     # środek mapy w prawdziwym świecie (szer., dł.)
+    over: np.ndarray | None = None              # numery materiałów overgrowth i undergrowth (bf2map/growth.py)
+    under: np.ndarray | None = None
+    dirty: set[str] = field(default_factory=set)
+    dirty_tiles: dict[str, set[tuple[int, int]]] = field(
+        default_factory=lambda: {"color": set(), "weights": set()})
+    warnings: list[str] = field(default_factory=list)
+
+    # ---- geometria ----
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+    @property
+    def world(self) -> float:
+        return (self.n - 1) * self.scale
+
+    @property
+    def half(self) -> float:
+        return self.world / 2
+
+    @property
+    def px(self) -> float:
+        """Metry na piksel colormapy."""
+        return self.world / self.color.shape[0]
+
+    @property
+    def tile_px(self) -> int:
+        return self.color.shape[0] // self.tiles
+
+    def height_at(self, x, z) -> np.ndarray:
+        """Wysokość interpolowana dwuliniowo (działa na liczbach i tablicach)."""
+        u = np.clip((np.asarray(x, np.float64) + self.half) / self.scale, 0, self.n - 1.000001)
+        v = np.clip((np.asarray(z, np.float64) + self.half) / self.scale, 0, self.n - 1.000001)
+        i, j = v.astype(int), u.astype(int)
+        fu, fv, h = u - j, v - i, self.height
+        return ((h[i, j] * (1 - fu) + h[i, j + 1] * fu) * (1 - fv)
+                + (h[i + 1, j] * (1 - fu) + h[i + 1, j + 1] * fu) * fv)
+
+    def mark_px(self, kind: str, r0: int, r1: int, c0: int, c1: int) -> None:
+        t = self.tile_px
+        for r in range(r0 // t, (max(r1, r0 + 1) - 1) // t + 1):
+            for c in range(c0 // t, (max(c1, c0 + 1) - 1) // t + 1):
+                self.dirty_tiles[kind].add((r, c))
+
+    def mark_all(self) -> None:
+        self.dirty |= {"height", "mat", "secondary"}
+        for k in self.dirty_tiles:
+            self.mark_px(k, 0, self.color.shape[0], 0, self.color.shape[0])
+
+    @property
+    def modified(self) -> bool:
+        return bool(self.dirty) or any(self.dirty_tiles.values())
+
+    @property
+    def patch_m(self) -> float:
+        """Bok kafla terenu w metrach. Powtórzenia tekstury detalu liczą się na jeden kafel."""
+        return self.world / self.tiles
+
+    def set_layer(self, i: int, detail: str | None = None, material: str | None = None, tiling: int | None = None):
+        """Zmienia teksturę detalu, materiał fizyczny albo gęstość warstwy na całej mapie."""
+        l = self.layers[i] = replace(self.layers[i])
+        if detail:
+            l.detail_texture = _T + "detail\\" + detail + ".dds"
+        if tiling:
+            l.top_tiling = int(tiling)
+        if material and material != l.material:
+            l.material = material
+            k = self.color.shape[0] / (self.n - 1)
+            at = np.minimum((np.arange(self.n) * k).astype(int), self.color.shape[0] - 1)
+            self.mat[self.weights[np.ix_(at, at)].argmax(-1) == i] = l.material_id
+            self.dirty.add("mat")
+        self.dirty.add("ground")
+
+    # ---- wysokości ----
+    def fit_height_range(self, margin: float = 1.02) -> None:
+        """Podnosi zakres zapisu, gdy teren wystaje ponad obecne maksimum."""
+        top = float(self.height.max())
+        if top > self.height_max * 65535 / 65536:
+            self.height_max = float(np.ceil(top * margin + 1))
+            self.dirty.add("height")
+        stop = max((float(s.max()) for s in self.secondary.values()), default=0)
+        if stop > self.sec_height_max * 255 / 256:
+            self.sec_height_max = float(np.ceil(stop * margin + 1))
+            self.dirty.add("secondary")
+
+    def remap_heights(self, new_min: float, new_max: float) -> None:
+        """Liniowo przeskalowuje teren (z otoczeniem) do podanego zakresu metrów."""
+        if not 0 <= new_min < new_max:
+            raise ValueError("Wymagane: 0 ≤ minimum < maksimum")
+        lo, hi = float(self.height.min()), float(self.height.max())
+        k = (new_max - new_min) / (hi - lo) if hi > lo else 0.0
+        self.height[:] = (self.height - lo) * k + new_min
+        for s in self.secondary.values():
+            s[:] = np.maximum((s - lo) * k + new_min, 0)
+        self.height_max = float(np.ceil(new_max * 1.02 + 1))
+        self.sec_height_max = max(self.height_max, max(
+            (float(np.ceil(s.max() * 1.02 + 1)) for s in self.secondary.values()), default=0))
+        self.dirty |= {"height", "secondary"}
+
+    def update_materials(self, r0=0, r1=None, c0=0, c1=None) -> None:
+        """Przelicza materiał fizyczny (HeightmapPrimary.mat) z dominującej warstwy."""
+        r1, c1 = r1 or self.n, c1 or self.n
+        k = self.color.shape[0] / (self.n - 1)
+        last = self.color.shape[0] - 1
+        rr = np.minimum((np.arange(r0, r1) * k).astype(int), last)
+        cc = np.minimum((np.arange(c0, c1) * k).astype(int), last)
+        ids = np.array([l.material_id for l in self.layers], np.uint8)
+        self.mat[r0:r1, c0:c1] = ids[self.weights[np.ix_(rr, cc)].argmax(-1)]
+        self.dirty.add("mat")
+
+
+# ---------------------------------------------------------------- wczytywanie
+def _load_layers(text: str) -> list[Layer]:
+    out = []
+    for i, d in enumerate(DEFAULT_LAYERS):
+        s = lambda key, pat, cast=str, dflt="": _num(
+            text, rf"GroundProperties\.{key}\s+{i}\s+{pat}", cast, dflt)
+        ct = s("SetColorTexture", r'"([^"]*)"', str, d.color_texture)
+        rgb = re.search(rf"GroundProperties\.SetColor\s+{i}\s+(\d+)\s+(\d+)\s+(\d+)", text, re.I)
+        out.append(Layer(
+            Path(ct.replace("\\", "/")).stem or d.name, ct,
+            s("SetDetailTexture", r'"([^"]*)"', str, d.detail_texture),
+            s("SetMaterial", r"(\S+)", str, d.material),
+            tuple(map(int, rgb.groups())) if rgb else d.color,
+            s("SetColorTiling", r"([\d.]+)", float, d.color_tiling),
+            int(s("SetTopTiling", r"([\d.]+)", float, d.top_tiling)), s("SetPlaneMap", r"(\d+)", int, d.plane_map),
+            s("SetLowDetailType", r"(\d+)", int, d.low_detail),
+            (s("SetSideTiling", r"([\d.]+)/", float, d.side_tiling[0]),
+             s("SetSideTiling", r"[\d.]+/([\d.]+)", float, d.side_tiling[1]))))
+    return out
+
+
+def load(path: str | Path) -> Level:
+    path = Path(path)
+    hd = _read(path / "Heightdata.con")
+    if not hd:
+        raise FileNotFoundError(f"W folderze {path} nie ma pliku Heightdata.con")
+    prim, _, sec = hd.partition("loadHeightData")
+    n = _num(prim, r"heightmap\.setSize\s+(\d+)", int)
+    m = re.search(r"heightmap\.setScale\s+([\d.eE+-]+)/([\d.eE+-]+)/", prim, re.I)
+    if not m:
+        raise ValueError("Heightdata.con nie zawiera heightmap.setScale")
+    scale, ys = float(m[1]), float(m[2])
+    if _num(prim, r"heightmap\.setBitResolution\s+(\d+)", int, 16) != 16:
+        raise ValueError("Obsługiwane są tylko 16-bitowe główne heightmapy")
+    raw = np.fromfile(path / "HeightmapPrimary.raw", "<u2")
+    if raw.size != n * n:
+        raise ValueError(f"HeightmapPrimary.raw ma {raw.size} próbek zamiast {n * n}")
+    warnings = []
+    tc = _read(path / "Terrain.con")
+    tiles = (n - 1) // _num(tc, r"terrain\.patchSize\s+(\d+)", int, 128)
+    tpx = _num(tc, r"terrain\.patchColormapSize\s+(\d+)", int, 512)
+    color = np.full((tiles * tpx, tiles * tpx, 3), 110, np.uint8)
+    weights = np.zeros((tiles * tpx, tiles * tpx, 6), np.uint8)
+    weights[..., 1] = 255
+    missing = fallback = 0
+    for r in range(tiles):
+        for c in range(tiles):
+            box = np.s_[r * tpx:(r + 1) * tpx, c * tpx:(c + 1) * tpx]
+            f = path / "Editor" / "Colormaps" / f"tx{c:02d}x{r:02d}.dds"
+            if not f.exists():
+                f = path / "Colormaps" / f.name
+                fallback += f.exists()
+            if f.exists():
+                img = dds.read(f)[..., :3]
+                color[box] = _resize(img, tpx)
+            else:
+                missing += 1
+            for half in (0, 1):
+                f = path / "Editor" / "Detailmaps" / f"tx{c:02d}x{r:02d}_{half + 1}.dds"
+                if f.exists():
+                    weights[box][..., half * 3:half * 3 + 3] = _resize(dds.read(f)[..., _CH], tpx)
+    if missing:
+        warnings.append(f"Brak {missing} kafli colormapy, wstawiono szary kolor.")
+    if fallback:
+        warnings.append("Brak Editor/Colormaps, wczytano skompilowane (stratne) tekstury.")
+    secondary = {}
+    sm = re.search(r"heightmap\.setScale\s+[\d.eE+-]+/([\d.eE+-]+)/", sec, re.I)
+    sys_ = float(sm[1]) if sm else ys * 256
+    for key in SECONDARY:
+        f = path / f"HeightmapSecondary_{key}.raw"
+        a = np.fromfile(f, np.uint8) if f.exists() else np.zeros(0, np.uint8)
+        side = int(round(a.size ** 0.5))
+        if side > 1 and side * side == a.size:
+            secondary[key] = a.reshape(side, side).astype(np.float32) * sys_
+    mf = path / "HeightmapPrimary.mat"
+    mat = np.fromfile(mf, np.uint8) if mf.exists() else np.zeros(0, np.uint8)
+    layers = _load_layers(_read(path / "Editor" / "GroundProperties.con"))
+    lv = Level(path, n, scale, ys * 65536, raw.reshape(n, n).astype(np.float32) * np.float32(ys),
+               mat.reshape(n, n).copy() if mat.size == n * n else np.zeros((n, n), np.uint8),
+               color, weights, tiles, layers, secondary, sys_ * 256,
+               sea_level=_num(hd, r"setSeaWaterLevel\s+(-?[\d.eE+]+)", float, -10000.0),
+               warnings=warnings)
+    if mat.size != n * n:
+        lv.update_materials()
+    f = path / GEO_FILE
+    if f.exists():
+        try:
+            d = json.loads(f.read_text("utf-8"))
+            lv.geo = float(d["lat"]), float(d["lon"])
+        except (ValueError, KeyError, TypeError):
+            warnings.append(f"Nie udało się odczytać {GEO_FILE}.")
+    return lv
+
+
+def _resize(img: np.ndarray, size: int) -> np.ndarray:
+    if img.shape[0] == size:
+        return img
+    from PIL import Image
+    return np.asarray(Image.fromarray(img).resize((size, size), Image.BILINEAR))
+
+
+# ---------------------------------------------------------------- zapis
+class Backup:
+    """Kopiuje każdy plik przed pierwszym nadpisaniem."""
+
+    def __init__(self, root: Path, level: Path):
+        self.level = level
+        self.dir = root / level.name / time.strftime("%Y-%m-%d_%H-%M-%S")
+        self.count = 0
+
+    def keep(self, f: Path) -> Path:
+        if f.exists():
+            dst = self.dir / f.relative_to(self.level)
+            if not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dst)
+                self.count += 1
+        return f
+
+
+def _sub(text: str, pattern: str, value: str, count: int = 1) -> str:
+    return re.sub(pattern, lambda m: m.group(1) + value, text, count=count, flags=re.I)
+
+
+def save(lv: Level, backup_root: Path) -> Backup:
+    bk = Backup(Path(backup_root), lv.path)
+    p = lv.path
+    p.mkdir(parents=True, exist_ok=True)
+    lv.fit_height_range()
+    if {"height", "secondary", "sea"} & lv.dirty:
+        ys, ss = lv.height_max / 65536, lv.sec_height_max / 256
+        a = np.clip(np.rint(lv.height / ys), 0, 65535).astype("<u2")
+        bk.keep(p / "HeightmapPrimary.raw").write_bytes(a.tobytes())
+        if "secondary" in lv.dirty:
+            for k, s in lv.secondary.items():
+                f = bk.keep(p / f"HeightmapSecondary_{k}.raw")
+                f.write_bytes(np.clip(np.rint(s / ss), 0, 255).astype(np.uint8).tobytes())
+        f = p / "Heightdata.con"
+        head, mark, tail = _read(f).partition("loadHeightData")
+        num = r"[\d.eE+-]+"
+        head = _sub(head, rf"(heightmap\.setScale\s+{num}/){num}", f"{ys:.9g}")
+        if "secondary" in lv.dirty:
+            tail = _sub(tail, rf"(heightmap\.setScale\s+{num}/){num}", f"{ss:.9g}", 0)
+        tail = _sub(tail, rf"(setSeaWaterLevel\s+){num}", f"{lv.sea_level:g}")
+        bk.keep(f).write_bytes((head + mark + tail).encode("latin-1"))
+        f = p / "Terrain.con"
+        t = _sub(_read(f), rf"(terrain\.primaryWorldScale\s+{num}/){num}", f"{ys:.9g}")
+        if "secondary" in lv.dirty:
+            t = _sub(t, rf"(terrain\.secondaryWorldScale\s+{num}/){num}", f"{ss:.9g}")
+        bk.keep(f).write_bytes(t.encode("latin-1"))
+    if "geo" in lv.dirty and lv.geo:
+        f = p / GEO_FILE
+        f.parent.mkdir(parents=True, exist_ok=True)
+        bk.keep(f).write_text(json.dumps({"lat": lv.geo[0], "lon": lv.geo[1]}), "utf-8")
+    if "ground" in lv.dirty:
+        f = p / "Editor" / "GroundProperties.con"
+        t = _read(f)
+        if t:
+            for i, l in enumerate(lv.layers):
+                for key, val in (("DetailTexture", f'"{l.detail_texture}"'), ("Material", l.material),
+                                 ("TopTiling", str(l.top_tiling))):
+                    t = _sub(t, rf"(GroundProperties\.Set{key}[ \t]+{i}[ \t]+)[^\r\n]+", val)
+        else:
+            from .newlevel import _ground
+            t = _ground(lv).replace("\n", "\r\n")
+            f.parent.mkdir(parents=True, exist_ok=True)
+        bk.keep(f).write_bytes(t.encode("latin-1"))
+    if "mat" in lv.dirty:
+        bk.keep(p / "HeightmapPrimary.mat").write_bytes(lv.mat.tobytes())
+    t = lv.tile_px
+    for r, c in lv.dirty_tiles["color"]:
+        f = p / "Editor" / "Colormaps" / f"tx{c:02d}x{r:02d}.dds"
+        dds.write32(bk.keep(f), lv.color[r * t:(r + 1) * t, c * t:(c + 1) * t])
+    for r, c in lv.dirty_tiles["weights"]:
+        w = lv.weights[r * t:(r + 1) * t, c * t:(c + 1) * t]
+        for half in (0, 1):
+            f = p / "Editor" / "Detailmaps" / f"tx{c:02d}x{r:02d}_{half + 1}.dds"
+            dds.write32(bk.keep(f), w[..., half * 3:half * 3 + 3][..., _CH], 0)
+    if lv.sec_color is not None:
+        low = np.zeros((512, 512, 3), np.uint8)
+        low[..., 0] = 255       # czerwony: otoczenie z delikatną fakturą (typ 1)
+        for i, img in enumerate(lv.sec_color):
+            dds.write32(bk.keep(p / "Editor" / "Colormaps" / f"tx_s{i}.dds"), img)
+            f = p / "Editor" / "LowDetailmaps" / f"tx_s{i}.dds"
+            if not f.exists():
+                dds.write32(f, low, 0)
+        lv.sec_color = None
+    lv.dirty &= {"over", "under", "over_def", "under_def"}      # te zapisuje growth.save()
+    for s in lv.dirty_tiles.values():
+        s.clear()
+    return bk
+
+
+# ---------------------------------------------------------------- nowa mapa
+def blank(path: str | Path, n: int, scale: float, base: float = 20.0, height_max: float = 100.0) -> Level:
+    """Płaska mapa w pamięci. Pliki powstają dopiero w write_skeleton() i save()."""
+    path = Path(path)
+    if not re.fullmatch(r"[a-z0-9_]+", path.name):
+        raise ValueError("Nazwa mapy: tylko małe litery a-z, cyfry i podkreślenia")
+    if n not in (257, 513, 1025):
+        raise ValueError("Rozmiar siatki musi wynosić 257, 513 albo 1025")
+    tiles = (n - 1) // 128
+    c = tiles * 512
+    color = np.empty((c, c, 3), np.uint8)
+    color[:] = DEFAULT_LAYERS[1].color
+    weights = np.zeros((c, c, 6), np.uint8)
+    weights[..., 1] = 255
+    lv = Level(path, n, scale, height_max, np.full((n, n), base, np.float32),
+               np.full((n, n), 5, np.uint8), color, weights, tiles, list(DEFAULT_LAYERS),
+               {k: np.full((SEC_N, SEC_N), base, np.float32) for k in SECONDARY}, height_max)
+    lv.sec_color = np.empty((8, 512, 512, 3), np.uint8)
+    lv.sec_color[:] = DEFAULT_LAYERS[1].color
+    lv.mark_all()
+    return lv
+
+
+def extend_secondary(lv: Level) -> None:
+    """Otoczenie z przedłużonych krawędzi mapy (gdy nie ma danych rzeczywistych)."""
+    idx = np.linspace(0, lv.n - 1, SEC_N).round().astype(int)
+    e = lv.height[np.ix_(idx, idx)]
+    for k, (dx, dz) in SECONDARY.items():
+        r = {-1: np.zeros(SEC_N, int), 0: np.arange(SEC_N), 1: np.full(SEC_N, SEC_N - 1)}[dz]
+        c = {-1: np.zeros(SEC_N, int), 0: np.arange(SEC_N), 1: np.full(SEC_N, SEC_N - 1)}[dx]
+        lv.secondary[k] = e[np.ix_(r, c)].copy()
+    lv.dirty.add("secondary")

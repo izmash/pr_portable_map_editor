@@ -1,0 +1,157 @@
+"""Obiekty: plik, biblioteka, stawianie, budynki, kontrola."""
+import numpy as np
+import pytest
+from conftest import MOD
+
+from bf2map import dds, edit, level, objects as O
+
+LEVELS = MOD / "levels"
+
+
+@pytest.fixture(scope="session")
+def lib(tmp_path_factory):
+    if not LEVELS.exists():
+        pytest.skip("brak plików Project Reality")
+    from pathlib import Path
+    return O.Library(MOD).load(Path(__file__).resolve().parents[1] / "pamiec" / "obiekty.json")
+
+
+@pytest.fixture
+def lv(tmp_path):
+    lv = level.blank(tmp_path / "m", 257, 2)
+    y, x = np.mgrid[0:257, 0:257]
+    lv.height[:] = 30 + 4 * np.sin(x / 30) + 3 * np.cos(y / 25)
+    return lv
+
+
+def test_rotation_inverse():
+    rng = np.random.default_rng(1)
+    for a in rng.uniform((-179, -80, -179), (179, 80, 179), (200, 3)):
+        assert np.allclose(O.rotation(*O.angles(O.rotation(*a))), O.rotation(*a), atol=1e-9)
+
+
+@pytest.mark.parametrize("m", ("operation_fading_reach", "fields_of_kassel", "adak"))
+def test_file_is_kept_exactly(lib, m):
+    f = LEVELS / m / "StaticObjects.con"
+    if not f.exists():
+        pytest.skip()
+    t = f.read_bytes().decode("latin-1").replace("\r\n", "\n")
+    d, objs = O.parse(t)
+    assert len(objs) == t.lower().count("object.create ") and O.dump(d, objs, lib).rstrip() == t.rstrip()
+    new = objs[1:]
+    new[5] = new[5].moved(x=1.5, yaw=20)
+    new.append(O.Obj("xp2_church_01", 1, 2, 3, 45))
+    out = O.dump(d, new, lib)
+    back = O.parse(out)[1]
+    key = lambda o: (o.name, *o.pos, o.yaw, o.pitch, o.roll, o.layer)
+    assert [key(o) for o in back] == [key(o) for o in new]
+    assert out.lower().count("run /objects/staticobjects/america/buildings/xp2_church_01/xp2_church_01.con") == 1
+    same = [l for l in t.split("\n") if l.startswith("Object.") and "osition" in l]
+    assert len(set(same) - set(out.split("\n"))) <= 2            # zmienił się tylko usunięty i przesunięty
+
+
+def test_library_knows_what_maps_use(lib):
+    n = lib.by_level["operation_fading_reach"]
+    lib.set_level(LEVELS / "operation_fading_reach")
+    miss = [k for k in n if k not in lib.templates]
+    assert len(miss) <= 6, miss
+    nob = [k for k in n if k in lib.templates and lib.bounds(k) is None]
+    assert len(nob) < 12, nob
+    names = {t.name.lower() for t in lib.placeable()}
+    assert len(names) > 3000 and sum(k in names for k in n) / len(n) > 0.97
+
+
+def test_models_have_textures(lib):
+    lib.set_level(LEVELS / "operation_fading_reach")
+    M, bad = O.Models(lib, MOD, LEVELS / "operation_fading_reach"), []
+    for k in list(lib.by_level["operation_fading_reach"])[:120]:
+        for V, idx, names, _ in M.load(k)[0]:
+            assert idx.max() < len(V) and np.isfinite(V).all()
+            bad += [q for q in names if q and M.image(q) is None]
+    assert len(set(bad)) < 8, set(bad)
+
+
+def fence(lib):
+    return next(k for k in ("bg_fence_wood_long", "mi_sandbags_12m_green", "xp2_church_01") if k in lib.templates)
+
+
+@pytest.mark.parametrize("flip", (False, True))
+def test_fence_touches_end_to_end(lib, lv, flip):
+    n = "mi_sandbags_12m_green"
+    lo, hi = lib.bounds(n)
+    pts = [(-100, -80), (20, -30), (60, 90)]
+    objs = O.along(lv, lib, n, pts, flip=flip)
+    ends = []
+    for o in objs:
+        m = (lo + hi) / 2
+        e = np.array([[lo[0], 0, m[2]], [hi[0], 0, m[2]]]) @ O.rotation(o.yaw, o.pitch, o.roll).T + o.pos
+        assert np.abs(e[:, 1] - lv.height_at(e[:, 0], e[:, 2])).max() < 0.35
+        ends.append(e[::-1] if flip else e)
+    ends = np.array(ends)
+    assert np.hypot(*(ends[1:, 0] - ends[:-1, 1])[:, [0, 2]].T).max() < 1.3
+    assert np.hypot(ends[0, 0, 0] + 100, ends[0, 0, 2] + 80) < 1
+    poles = O.along(lv, lib, n, pts, spacing=25)
+    d = np.hypot(np.diff([o.x for o in poles]), np.diff([o.z for o in poles]))
+    assert 20 < d.min() and d.max() < 28
+
+
+def test_lean_follows_ground(lv):
+    o = O.place(lv, "x", 33, 20, 70, lean=True, size=4)
+    R = O.rotation(o.yaw, o.pitch, o.roll)
+    for v in ((1.5, 0, 0), (0, 0, 1.5), (-1.5, 0, 0)):
+        q = R @ v + o.pos
+        assert abs(q[1] - lv.height_at(q[0], q[2])) < 0.06
+    f = R @ (0, 0, 1)
+    assert abs(np.degrees(np.arctan2(f[0], f[2])) - 70) < 0.5
+
+
+def test_scatter_and_groups(lv):
+    s = O.Scatter(np.zeros((0, 2)), 3)
+    a = [o for x in (-20, 0, 20) for o in s.dab(lv, ["a", "b"], x, 0, 15, 3)]
+    P = O.arrays(a)[:, [0, 2]]
+    d = np.hypot(*(P[:, None] - P[None]).transpose(2, 0, 1)) + np.eye(len(P)) * 99
+    assert len(a) > 30 and d.min() >= 3 and {o.name for o in a} == {"a", "b"}
+    g = O.group_dump(lv, a[:5])
+    c = (P[:5].min(0) + P[:5].max(0)) / 2
+    b = O.group_place(lv, g, *c)
+    assert np.allclose(O.arrays(b), O.arrays(a[:5]), atol=0.01)
+    q = O.group_place(lv, g, 50, 50, 90)
+    v0, v1 = P[1] - P[0], np.array([q[1].x - q[0].x, q[1].z - q[0].z])
+    assert np.allclose(v1, [v0[1], -v0[0]], atol=0.01)           # 90 stopni zgodnie z zegarem: z -> x
+
+
+def test_buildings_fit_outlines(lib, lv):
+    pal = O.house_palette(lib, lib.by_level["fields_of_kassel"])
+    assert len(pal) > 15, pal
+    lo, hi = lib.bounds(pal[0])
+    w, d, a = hi[0] - lo[0], hi[2] - lo[2], np.radians(33)
+    R = np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
+    P = np.array([[-w, -d], [w, -d], [w, d], [-w, d]]) / 2 @ R.T + (30, -40)
+    out, skip = O.buildings(lv, lib, [P, np.array([[0, 0], [400, 0], [400, 3], [0, 3]])], pal)
+    assert len(out) == 1 and skip == 1
+    F = O.footprint(out[0], lib.bounds(out[0].name.lower()))
+    assert np.allclose(F.mean(0), (30, -40), atol=0.1)
+    dist = np.hypot(*(F[:, None] - P[None]).transpose(2, 0, 1)).min(1)
+    assert dist.max() < max(w, d) * 0.25
+    st = edit.Stroke(lv)
+    O.flatten(st, out, lib)
+    g = lv.height_at(*(F * 0.95 + F.mean(0) * 0.05).T)
+    assert np.abs(g - out[0].y).max() < 0.25
+
+
+def test_check_finds_planted_problems(lib, lv):
+    n = "mi_sandbags_12m_green"
+    good = O.place(lv, n, 0, 0, lean=True, size=10)
+    objs = [good, good.moved(x=20, y=60), good.moved(x=-20, y=5), good.moved(), O.Obj("nie_ma", 0, 0, 0), good.moved(x=2000)]
+    kinds = [(p.index, p.kind) for p in O.check(lv, lib, objs)]
+    assert kinds == [(1, "Wisi w powietrzu"), (2, "Zakopany"), (3, "Dwa w jednym miejscu"), (4, "Brak szablonu"), (5, "Poza mapą")]
+
+
+def test_dxt1(tmp_path):
+    y, x = np.mgrid[0:256, 0:256]
+    a = np.stack([x, y, 255 - x], -1).astype(np.uint8)
+    a[100:140, 60:200] = (40, 90, 30)
+    dds.write_dxt1(tmp_path / "a.dds", a)
+    b = dds.read(tmp_path / "a.dds")
+    assert (tmp_path / "a.dds").stat().st_size == 256 * 256 // 2 + 128
+    assert np.abs(b[..., :3].astype(int) - a).mean() < 3

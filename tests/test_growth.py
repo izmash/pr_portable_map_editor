@@ -1,0 +1,110 @@
+"""Overgrowth i undergrowth: pliki, malowanie, podgląd."""
+import numpy as np
+import pytest
+from conftest import MOD
+
+from bf2map import edit, growth as G, level, newlevel, roads
+
+LEVELS = MOD / "levels"
+
+
+def test_every_pr_map_roundtrips():
+    if not LEVELS.exists():
+        pytest.skip("brak plików Project Reality")
+    n = 0
+    for d in LEVELS.iterdir():
+        for kind in G.FILES:
+            f = d / G.FILES[kind][0]
+            if f.exists():
+                t = f.read_bytes().decode("latin-1")
+                g = G.parse(kind, t)
+                words = lambda s: [w for l in s.splitlines() if (w := l.lower().split())]
+                a, b = words(t), words(G.dump(kind, g))
+                assert sorted(map(tuple, a)) == sorted(map(tuple, b)), (d.name, kind)
+                assert G.parse(kind, G.dump(kind, g)).mats == g.mats
+                n += len(g.mats)
+    assert n > 600
+
+
+@pytest.fixture
+def lv(tmp_path):
+    lv = level.blank(tmp_path / "test_map", 257, 2)
+    newlevel.write_skeleton(lv)
+    level.save(lv, tmp_path / "bk")
+    G.load(lv)
+    return lv
+
+
+def test_paint_block_undo(lv):
+    st = edit.Stroke(lv)
+    block = np.zeros((257, 257), bool)
+    block[:, 128] = True
+    G.paint(st, "over", 0, 0, 20, 3, 1.0, None, block)
+    assert lv.over[128, 120] == 3 and lv.over[128, 128] == 0 and lv.over[128, 139] == 0
+    a = lv.over.copy()
+    G.paint(st, "over", 0, 0, 20, 3, 1.0, None, block)
+    assert (lv.over == a).all()
+    G.paint(st, "over", 0, 0, 6, 0)
+    assert lv.over[128, 127] == 0
+    h = edit.History()
+    h.push(st)
+    h.undo().apply(True)
+    assert not lv.over.any() and "over" in lv.dirty
+    soft = edit.Stroke(lv)
+    G.paint(soft, "under", 0, 0, 60, 1, 0.0)
+    r = np.hypot(*(np.mgrid[0:257, 0:257] - 128)) * 2
+    inside, edge = (lv.under[r < 15] == 1).mean(), (lv.under[(r > 40) & (r < 60)] == 1).mean()
+    assert inside > 0.9 and 0 < edge < 0.5                       # rozproszony brzeg
+
+
+def test_fill_by_detail_and_roads(lv):
+    lv.weights[:, :512] = [0, 0, 255, 0, 0, 0]
+    st = edit.Stroke(lv)
+    t = {"d": roads.Template("d", 6, .85, "Default", ("a", "a"), ((1, 1), (1, 1)), (0, 0))}
+    r = [roads.new_road("x", "d", [(-200, 0), (200, 0)])]
+    block = G.road_block(lv, lv.under, r, t, 1.0)
+    G.fill(st, "under", 4, G.layer_mask(lv, 2), block)
+    assert (lv.under[60:120, 2:120] == 4).all() and not lv.under[:, 135:].any() and not lv.under[127:130, 60:120].any()
+    lv.under[:] = 4
+    assert G.clear(st, "under", block) > 100 and lv.under[128, 100] == 0 and lv.under[140, 100] == 4
+
+
+def test_clear_line(lv):
+    lv.over[:], lv.under[:] = 2, 3
+    st = edit.Stroke(lv)
+    assert set(G.clear_line(st, [(-100, 0), (0, 0), (0, 100)], 5)) == {"over", "under"}
+    assert not lv.over[126:131, 80:128].any() and lv.over[132, 100] == 2 and not lv.under[128:178, 128].any()
+    h = edit.History()
+    h.push(st)
+    h.undo().apply(True)
+    assert (lv.over == 2).all() and (lv.under == 3).all()
+
+
+def test_save_and_reload(lv, tmp_path):
+    g = G.load(lv)
+    src = G.Mat("las", 9, [("s", {"geometry": "fir_tall", "density": "4", "normalScale": "0", "rotationScale": "0",
+                                  "minRadiusToSame": "0.2", "minRadiusToOthers": "0.2"})])
+    a, b = G.add(g["over"], src), G.add(g["over"], src)
+    assert (a.id, b.id, a.name, b.name) == (1, 2, "las", "las_2")
+    G.paint(edit.Stroke(lv), "over", 0, 50, 20, 2)
+    lv.dirty.add("over_def")
+    bk = level.save(lv, tmp_path / "bk")
+    assert "over" in lv.dirty and G.save(lv, g, bk) == ["Overgrowth"] and not lv.dirty
+    new = level.load(lv.path)
+    h = G.load(new)
+    assert h["over"].mats == g["over"].mats and (new.over == lv.over).all() and new.over[128 + 25, 128] == 2
+    assert (lv.path / "Overgrowth/Overgrowth.raw").stat().st_size == 257 ** 2
+
+
+def test_preview_density_matches_game():
+    """Liczba drzew w podglądzie wobec skompilowanych przez BF2Editor na prawdziwych mapach."""
+    import re
+    for m in ("belyaevo", "fools_road"):
+        p = LEVELS / m
+        if not p.exists():
+            pytest.skip("brak plików Project Reality")
+        lv = level.load(p)
+        g = G.load(lv)
+        real = len(re.findall(r"(?i)object\.create", (p / "Overgrowth/OvergrowthCollision.con").read_text("latin-1")))
+        mine = sum(map(len, G.Scatter().place(lv, g["over"], G.Meshes(MOD / "objects").radius).values()))
+        assert 0.6 < mine / real < 1.7, (m, mine, real)

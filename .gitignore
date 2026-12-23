@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+kopie_zapasowe/
+ustawienia.json
+.pytest_cache/
+pamiec/
+grupy/
