@@ -157,6 +157,13 @@ Code: `bf2map/walk.py`.
 - **Double-click** an object for a window with exact values. With several selected it moves and rotates them together.
 - **Snapping**: to a grid (Ctrl+3, with a chosen step and angle, including the terrain grid and half of it) and to corners, sides and tops of
   neighbouring objects (Ctrl+4). It also works when placing new ones.
+- **Rotating while placing**: drag with the middle mouse button, and click it to change the axis (yaw, pitch, roll). Shift + middle
+  button then pans the view, Esc resets the rotation. With **Ctrl** the rotation jumps by 45° from the current angle, also in the gizmo
+  and with Shift + wheel.
+- **Copying**: Ctrl+C, Ctrl+X and Ctrl+V, also between maps and two editor windows. Objects land under the cursor. The clipboard holds
+  plain `.con` text, so you can paste a piece of `StaticObjects.con` too.
+- **Transform**: Ctrl+Shift+C copies the position and rotation of an object, Ctrl+Shift+V gives them to the selected ones. Under
+  “More for the selected” you can paste only the position or only the rotation.
 - **Place object**: models from all of PR with a picture and a search box.
 - **Row of objects**: fences, walls, poles. **Scatter with brush**: random rocks and rubble. **Insert group**: a saved set of objects.
 - **Objects > Place buildings from OpenStreetMap**: houses of similar size in their real places. Untick models you do not want.

@@ -90,12 +90,13 @@ def test_export_changes_only_edited(fading_roads, templates, tmp_path):
     lv = level.load(fading_roads)
     R, before = roads.load_state(lv), digest(fading_roads)
     disk = {r.name: r.copy() for r in R}
-    assert len(R) == 128 and not any(r.changed for r in R)
+    n = len(R)                                          # mapa jest w budowie, więc dróg przybywa
+    assert n >= 100 and not any(r.changed for r in R)
     a, gone = R[4], R[7]
     p = a.pts
     R[4] = a.with_pts(p[:1] + ((p[1][0] + 3, p[1][1]),) + p[2:])
     R.remove(gone)
-    R.append(roads.new_road("droga_1", "dirt_road_dry", [(0, 0), (60, 20), (120, 0)], prio=2, fade=(0, 5)))
+    R.append(roads.new_road("droga_testowa", "dirt_road_dry", [(0, 0), (60, 20), (120, 0)], prio=2, fade=(0, 5)))
     roads.relink(R, disk)
     bk = level.Backup(tmp_path / "bk", fading_roads)
     res = roads.export(lv, R, templates, bk, set(), set(disk))
@@ -104,13 +105,13 @@ def test_export_changes_only_edited(fading_roads, templates, tmp_path):
     diff = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
     assert {k.replace("\\", "/") for k in diff} == {
         "CompiledRoads.con", "Editor/Roads.con", "Editor/Splines.con", f"Roads/{a.name}_compiled.mesh",
-        f"Roads/{gone.name}_compiled.mesh", "Roads/droga_1_compiled.mesh"}
+        f"Roads/{gone.name}_compiled.mesh", "Roads/droga_testowa_compiled.mesh"}
     B = {r.name: r for r in roads.load_state(lv)}
     assert set(B) == {r.name for r in R}
-    assert np.allclose(B[a.name].ctrl, R[4].ctrl, atol=2e-3) and B["droga_1"].prio == 2
-    assert B["droga_1"].fade == (0, 5) and B["droga_1"].spline not in {r.spline for r in disk.values()}
+    assert np.allclose(B[a.name].ctrl, R[4].ctrl, atol=2e-3) and B["droga_testowa"].prio == 2
+    assert B["droga_testowa"].fade == (0, 5) and B["droga_testowa"].spline not in {r.spline for r in disk.values()}
     c = (fading_roads / "CompiledRoads.con").read_text()
-    assert c.lower().count("object.create") == 128 and gone.name + "_compiled" not in c
+    assert c.lower().count("object.create") == n and gone.name + "_compiled" not in c
     for k in ("CompiledRoads.con", "Editor\\Roads.con"):
         assert re.sub(r"\r\n", "", (fading_roads / k).read_bytes().decode()).count("\n") == 0
     assert not roads.export(lv, R, templates, bk, set(), {r.name for r in R})["count"]

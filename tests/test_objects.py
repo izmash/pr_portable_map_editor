@@ -194,3 +194,43 @@ def test_object_stands_on_its_anchor(tmp_path, lv):
     for n, hangs in (("cables_v2_1x_40-0m", 0), ("cable100m_powerline", 0), ("cablepole", 1)):
         lib.templates[n], lib._bounds[n] = O.Tpl(n, "simpleobject", str(tmp_path / "x.con"), ""), lib._bounds["wall"]
         assert len(O.check(lv, lib, [O.Obj(n, 0, 0, 0).moved(x=3, z=4, y=90)])) == hangs, n
+
+
+def test_clipboard(lv, tmp_path):
+    a = O.Obj("skrzynia", 10, float(lv.height_at(10, 5)) + 1.5, 5, 30, 10, -5, 2)
+    b = O.Obj("plot", 16, float(lv.height_at(16, 9)), 9)
+    t = O.clip_dump(lv, [a, b])
+    objs, h = O.clip_load(t)
+    assert objs == [a.moved(y=a.y), b.moved(y=b.y)] and len(h) == 3
+    for follow in (True, False):
+        p, q = O.clip_place(lv, objs, h, -40, 60, follow, lambda n: 0.0)
+        assert np.allclose((q.x - p.x, q.z - p.z), (6, 4)) and np.allclose((p.x + q.x, p.z + q.z), (-80, 120), atol=2e-3)
+        assert (p.yaw, p.pitch, p.roll, p.layer, p.src) == (30, 10, -5, 2, -1)
+        if follow:
+            assert abs(p.y - lv.height_at(p.x, p.z) - 1.5) < 3e-3 and abs(q.y - lv.height_at(q.x, q.z)) < 3e-3
+        else:
+            assert abs((q.y - p.y) - (b.y - a.y)) < 3e-3
+    # na innej mapie wysokość nad ziemią zostaje
+    hi = level.blank(tmp_path / "inna", 257, 2)
+    hi.height[:] = 200
+    assert np.allclose([o.y for o in O.clip_place(hi, objs, h, 0, 0, True, lambda n: 0.0)], (201.5, 200), atol=3e-3)
+    # wprost z pliku .con: obiekt staje na ziemi
+    raw, none = O.clip_load("Object.create dom\r\nObject.absolutePosition 1/900/2\r\nObject.layer 1\r\n")
+    assert none is None and abs(O.clip_place(hi, raw, None, 5, 5, True, lambda n: -2.0)[0].y - 202) < 1e-3
+    for junk in ("", "ala ma kota", "rem bf2map x y\n", "1.25"):
+        assert O.clip_load(junk) == ([], None) or not O.clip_load(junk)[0]
+        assert O.pose_load(junk) is None
+
+
+def test_pose_from_clipboard(lv):
+    assert O.pose_load("Object.absolutePosition 1.5/2/-3\nObject.rotation 45/0/-10\n") == ((1.5, 2, -3), (45, 0, -10))
+    two = "Object.create a\nObject.absolutePosition 1/2/3\nObject.create b\nObject.absolutePosition 4/5/6\nObject.rotation 9/9/9\n"
+    assert O.pose_load(two) == ((1, 2, 3), (0, 0, 0))
+    assert O.pose_load("Object.absolutePosition abc") is None
+
+
+def test_place_with_bank(lv):
+    o = O.place(lv, "x", 3, 4, 20, 0.5, False, 2, -1.0, (90, 15))
+    assert (o.yaw, o.pitch, o.roll) == (20, 90, 15) and abs(o.y - O.rest(lv, o, -1.0) - 0.5) < 2e-3
+    flat, bank = O.place(lv, "x", 3, 4, 20, 0, True), O.place(lv, "x", 3, 4, 20, 0, True, bank=(0, 30))
+    assert np.allclose(O.rotation(bank.yaw, bank.pitch, bank.roll), O.rotation(flat.yaw, flat.pitch, flat.roll) @ O.rotation(0, 0, 30), atol=1e-4)

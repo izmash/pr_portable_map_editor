@@ -351,6 +351,8 @@ class View3D(QOpenGLWidget):
         self._clump_data: dict[str, np.ndarray] = {}
         self._crops = {}
         self._last, self._drag, self._painting = QPoint(), None, False
+        self.mods = Qt.NoModifier                                    # klawisze trzymane razem z myszą
+        self.turner, self._turn = None, None                         # narzędzie, które środkowym przyciskiem obraca zamiast przesuwać widok
         self._clock = QElapsedTimer()
         self._clock.start()
         self._clock_fx = QElapsedTimer()
@@ -1498,7 +1500,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.setFocus()
         if self.soldier:
             return
-        self._last = e.position().toPoint()
+        self._last, self.mods = e.position().toPoint(), e.modifiers()
         if e.button() == Qt.LeftButton:
             p = self.pick(e.position())
             if p:
@@ -1511,6 +1513,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 self.pressed.emit(math.nan, math.nan, e.modifiers())
         elif e.button() in (Qt.RightButton, Qt.MiddleButton):
             self._drag = e.button()
+            if e.button() == Qt.MiddleButton and self.turner and not e.modifiers() & Qt.ShiftModifier and self.turner.turn_start():
+                self._turn = self._last
 
     def mouseMoveEvent(self, e) -> None:
         d = e.position().toPoint() - self._last
@@ -1521,8 +1525,10 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 self._center()
                 self.update()
             return
-        self._last = e.position().toPoint()
-        if self._drag == Qt.RightButton:
+        self._last, self.mods = e.position().toPoint(), e.modifiers()
+        if self._turn is not None:
+            self.turner.turn_move(d.x())
+        elif self._drag == Qt.RightButton:
             self.yaw += d.x() * 0.2
             self.pitch = max(-89.9, min(89.0, self.pitch - d.y() * 0.2))
         elif self._drag == Qt.MiddleButton:
@@ -1539,6 +1545,12 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self.released.emit()
         elif e.button() == self._drag:
             self._drag = None
+            if self._turn is not None:
+                at, self._turn = self._turn, None
+                if (at - self._last).manhattanLength() > 3 and self.isActiveWindow():      # kursor wraca nad obracany obiekt
+                    QCursor.setPos(self.mapToGlobal(at))
+                    self._last = at
+                self.turner.turn_end()
 
     def mouseDoubleClickEvent(self, e) -> None:
         p = None if self.soldier else self.pick(e.position())
@@ -1555,7 +1567,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.soldier:
             return
         s = (e.angleDelta().y() or e.angleDelta().x()) / 120
-        if e.modifiers() & Qt.ShiftModifier:
+        self.mods = e.modifiers()
+        if e.modifiers() & Qt.ShiftModifier or (self.turner and e.modifiers() & Qt.ControlModifier):
             self.resize_brush.emit(1.12 ** s)
         else:
             self.eye += self._axes()[2] * self._speed() * 0.35 * s
@@ -1585,6 +1598,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                     s.set_pose(walk.STAND if s.pose == p else p)
                 self.update()
             return
+        if e.key() == Qt.Key_Control:
+            self.mods |= Qt.ControlModifier
         if e.key() in self._MOVE and not e.modifiers() & Qt.ControlModifier:
             self._keys.add(e.key())
         else:
@@ -1593,9 +1608,12 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
     def keyReleaseEvent(self, e) -> None:
         if not e.isAutoRepeat():
             self._keys.discard(e.key())
+            if e.key() == Qt.Key_Control:
+                self.mods &= ~Qt.ControlModifier
 
     def focusOutEvent(self, e) -> None:
         self._keys.clear()
+        self.mods = Qt.NoModifier
         self.stop_walk()                                   # mysz wraca do użytkownika
 
     def _tick(self) -> None:

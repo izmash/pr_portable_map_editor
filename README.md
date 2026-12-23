@@ -149,6 +149,12 @@ Kod: `bf2map/walk.py`.
 - **Dwuklik** na obiekcie otwiera okno z dokładnymi wartościami. Przy kilku zaznaczonych przesuwa i obraca je razem.
 - **Przyciąganie**: do siatki (Ctrl+3, krok i kąt do wyboru, także siatka terenu i jej połowa) i do rogów, boków i wierzchów sąsiednich
   obiektów (Ctrl+4). Działa też przy stawianiu nowych.
+- **Obracanie przy stawianiu**: przeciągaj środkowym przyciskiem myszy, a kliknij nim, żeby zmienić oś (yaw, pitch, roll). Shift +
+  środkowy przesuwa wtedy widok, Esc zeruje obrót. Z **Ctrl** obrót skacze co 45° od obecnego kąta, także w gizmie i na kółku z Shift.
+- **Kopiowanie**: Ctrl+C, Ctrl+X i Ctrl+V, także między mapami i dwoma oknami edytora. Obiekty lądują pod kursorem. W schowku jest
+  zwykły tekst `.con`, więc można też wkleić fragment `StaticObjects.con`.
+- **Transformacja**: Ctrl+Shift+C kopiuje położenie i obrót obiektu, a Ctrl+Shift+V nadaje je zaznaczonym. W „Więcej dla
+  zaznaczonych” wkleisz samo położenie albo sam obrót.
 - **Postaw**: modele z całego PR z obrazkiem i wyszukiwarką, która rozumie też polskie słowa (dom, płot, kamień).
 - **Wzdłuż linii**: płoty, mury, słupy. **Pędzel**: losowo rozrzucone kamienie i gruz. **Grupa**: zapisany zestaw obiektów.
 - **Obiekty > Postaw budynki z OpenStreetMap**: domy podobnej wielkości w prawdziwych miejscach. Odznacz modele, których nie chcesz.

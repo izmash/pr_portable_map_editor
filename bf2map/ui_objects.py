@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from .i18n import _t
 from . import edit, effects, geo, growth, objects as ob, osm, snap
 from .ext import Ext
-from .ui_gizmo import MOVE, ROT, TURN, Gizmo, ValuesDialog
+from .ui_gizmo import COLOR, MOVE, ROT, TURN, Gizmo, ValuesDialog
 from .ui_shell import Fold
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +36,14 @@ WORDS = {"dom": "house", "płot": "fence", "mur": "wall", "ściana": "wall", "be
          "garaż": "garage", "szkoł": "school", "fabryk": "factory", "magazyn": "warehouse", "sklep": "shop"}
 
 
+def clip_get() -> str:
+    return QApplication.clipboard().text()[:20_000_000]
+
+
+def clip_set(text: str) -> None:
+    QApplication.clipboard().setText(text)
+
+
 def _mask(text: str):
     """Funkcja sprawdzająca nazwę: wszystkie słowa, także polskie odpowiedniki."""
     alts = []
@@ -48,14 +56,16 @@ class ObjectTools(Ext):
     SECTION, KEY, BRUSH = _t("Obiekty"), "objects", {"objbrush"}
     TOOLS = [("obj", _t("Zaznacz / przesuń"), _t("Klik zaznacza, strzałki i okręgi przesuwają i obracają (Ctrl+1, Ctrl+2), dwuklik otwiera okno z dokładnymi "
                                              "wartościami. Przeciąganie obiektu przesuwa go po terenie, z Ctrl kopiuje. Shift dodaje do zaznaczenia, ramka z pustego miejsca zaznacza wiele. Przecinek i kropka obracają (z Shift o 1°), "
-                                             "PageUp i PageDown zmieniają wysokość, Delete usuwa, Ctrl+D powiela.")),
-             ("objadd", _t("Postaw obiekt"), _t("Wybierz obiekt z listy i kliknij miejsce. Przytrzymaj i przeciągnij, żeby go obrócić. Obracają też "
-                                            "przecinek i kropka oraz Shift + kółko.")),
+                                             "PageUp i PageDown zmieniają wysokość, Delete usuwa, Ctrl+D powiela. Obracanie z Ctrl skacze co 45°. Ctrl+C i Ctrl+V kopiują i wklejają "
+                                             "obiekty pod kursorem, a Ctrl+Shift+C i Ctrl+Shift+V samo położenie z obrotem.")),
+             ("objadd", _t("Postaw obiekt"), _t("Wybierz obiekt z listy i kliknij miejsce. Przeciąganie środkowym przyciskiem obraca obiekt przed postawieniem, a "
+                                            "kliknięcie środkowym zmienia oś obrotu. Obracają też przecinek i kropka, Shift + kółko i przeciągnięcie przy "
+                                            "stawianiu. Z Ctrl obrót skacze co 45°, Esc go zeruje. Widok przesuwa Shift + środkowy przycisk.")),
              ("objline", _t("Rząd obiektów"), _t("Płoty, mury, żywopłoty, słupy: klikaj punkty, dwuklik lub Enter stawia, Backspace cofa punkt, Esc "
                                              "anuluje.")),
              ("objbrush", _t("Rozrzuć pędzlem"), _t("Rozrzuca losowo obiekty z listy pędzla. Z Ctrl usuwa je.")),
              ("objgroup", _t("Wstaw grupę"), _t("Wstawia zapisany zestaw obiektów, np. całe gospodarstwo. Zapisujesz go w „Zaznacz / przesuń”. "
-                                            "Przecinek i kropka obracają."))]
+                                            "Obraca przeciąganie środkowym przyciskiem, przecinek i kropka, z Ctrl co 45°."))]
 
     def __init__(self, win):
         self.lib, self.objs, self.saved, self.doc, self.sel = None, [], [], ob.Doc(), set()
@@ -63,6 +73,7 @@ class ObjectTools(Ext):
         self.pts, self.yaw, self.mv, self.band0, self.groups = [], 0.0, None, None, {}
         self.scatter, self.busy, self.filling, self.disk, self.want, self.worker = None, None, False, "", "", None
         self.gizmo, self.giz, self.snapped = None, None, None
+        self.bank, self.turned = {"pitch": 0.0, "roll": 0.0}, None
         super().__init__(win)
 
     # ---- panel ----
@@ -99,16 +110,22 @@ class ObjectTools(Ext):
         for i, (t, fn, tip) in enumerate((
                 (_t("Na ziemię"), self.to_ground, _t("Stawia punkt zaczepienia obiektu na terenie")),
                 (_t("Dopasuj do stoku"), self.to_slope, _t("Pochyla obiekt zgodnie z terenem")),
+                (_t("Kopiuj (Ctrl+C)"), self.copy, _t("Do wklejenia tu albo na innej mapie")),
+                (_t("Wklej (Ctrl+V)"), self.paste, _t("Wkleja skopiowane obiekty pod kursorem")),
+                (_t("Kopiuj transformację"), self.copy_pose, _t("Położenie i obrót tego obiektu (Ctrl+Shift+C)")),
+                (_t("Wklej transformację"), self.paste_pose, _t("Nadaje zaznaczonym skopiowane położenie i obrót (Ctrl+Shift+V)")),
                 (_t("Powiel (Ctrl+D)"), self.duplicate, ""), (_t("Usuń (Delete)"), self.delete, ""),
                 (_t("Zaznacz takie same"), self.select_same, _t("Wszystkie takie obiekty na mapie")),
                 (_t("Zapisz jako grupę…"), self.save_group, _t("Do wstawiania jednym kliknięciem")),
+                (_t("Wklej samo położenie"), lambda: self.paste_pose(turn=False), _t("Obrót zostaje bez zmian")),
+                (_t("Wklej sam obrót"), lambda: self.paste_pose(move=False), _t("Położenie zostaje bez zmian")),
                 (_t("Dokładne wartości…"), self.values, _t("To samo otwiera dwuklik na obiekcie")),
                 (_t("Wyprostuj"), self.upright, _t("Usuwa pochylenie i przechył")),
                 (_t("Zamień na z biblioteki"), self.swap, _t("Podmienia na obiekt wybrany w „Postaw obiekt”")),
                 (_t("Weź do stawiania"), self.pick_up, _t("Wybiera ten sam obiekt w bibliotece")),
                 (_t("Wyrównaj teren pod"), self.level_under, _t("Podciąga albo obniża ziemię do wysokości obiektu")))):
             p = QPushButton(t, toolTip=tip, clicked=lambda _=0, fn=fn: fn())
-            (g if i < 6 else g2).addWidget(p, i // 2, i % 2)
+            (g if i < 10 else g2).addWidget(p, i // 2, i % 2)
         f.addRow(g)
         f.addRow(Fold(self.win, _t("Więcej dla zaznaczonych"), more))
         lay.addWidget(b)
@@ -137,6 +154,9 @@ class ObjectTools(Ext):
         f = self.form = QFormLayout(b)
         self.rand = QCheckBox(_t("Losowy obrót po każdym postawieniu"))
         self.lean = QCheckBox(_t("Pochylaj zgodnie ze stokiem"))
+        self.spin_axis = QComboBox(toolTip=_t("Tę oś obraca środkowy przycisk myszy. Kliknięcie nim zmienia oś."))
+        for k, t in (("yaw", _t("w poziomie (yaw)")), ("pitch", _t("pochylenie (pitch)")), ("roll", _t("przechył (roll)"))):
+            self.spin_axis.addItem(t, k)
         self.lift = spin(0, -50, 100, 0.1, 2, " m")
         self.gap = spin(0, 0, 200, 1, 1, " m")
         self.gap.setSpecialValueText(_t("stykają się"))
@@ -166,6 +186,7 @@ class ObjectTools(Ext):
         f.addRow(_t("Odstęp"), self.gap)
         f.addRow(self.slope)
         f.addRow(self.flip)
+        f.addRow(_t("Obracanie"), self.spin_axis)
         f.addRow(self.rand)
         f.addRow(self.lean)
         f.addRow(_t("Nad ziemią"), self.lift)
@@ -178,12 +199,15 @@ class ObjectTools(Ext):
         self._load_groups()
         return w
 
-    ROWS = {"objadd": ("rand", "lean", "lift"), "objline": ("gap", "slope", "flip", "lift"),
+    ROWS = {"objadd": ("spin_axis", "rand", "lean", "lift"), "objline": ("gap", "slope", "flip", "lift"),
             "objbrush": ("palette", "pal_btns", "space", "avoid", "lean", "lift"), "objgroup": ("group", "each", "del_group")}
 
     def select(self, tool):
         self.pts, self.mv, self.band0, self.giz, self.snapped = [], None, None, None, None
         self.view.sky_clicks = tool == "obj"
+        self.view.turner = self if tool in ("objadd", "objgroup") else None
+        self.view.set_ghost([])                         # podgląd z poprzedniego narzędzia
+        self.bank, self.turned = {"pitch": 0.0, "roll": 0.0}, None
         self.box_sel.setVisible(tool == "obj")
         self.box_lib.setVisible(tool in ("objadd", "objline", "objbrush"))
         self.box_opt.setVisible(tool != "obj")
@@ -198,6 +222,7 @@ class ObjectTools(Ext):
     def leave(self):
         self.view.sky_clicks, self.view.band, self.pts = False, None, []
         self.view.labels, self.view.gizmo, self.giz = [], None, None
+        self.view.turner = self.view._turn = self.turned = None
         self.view.set_ghost([])
         self.sel = set()
         self._tint()
@@ -490,6 +515,12 @@ class ObjectTools(Ext):
                 fix = np.asarray(axis) * float(snap.to_grid(s, self.grid_step()) - s)
         return fix
 
+    def _step(self, a: float, base: float) -> float:
+        """Obrót o a stopni od kąta base: z Ctrl co 45°, z siatką na wielokrotnościach jej kąta."""
+        if self.view.mods & Qt.ControlModifier:
+            return round(a / 45) * 45.0
+        return float(snap.to_grid(base + a, self.turn.value())) - base if self.snap_grid.isChecked() else a
+
     def _gizmo_drag(self):
         g, m = self.gizmo, self.giz
         s, start = m["ids"], m["before"]
@@ -508,9 +539,7 @@ class ObjectTools(Ext):
             g.text = (f"{d @ axis:+.2f} m" if axis is not None else f"{d[0]:+.2f}, {d[2]:+.2f} m")
         else:
             a, k, one = g.angle(self._cursor()), ROT[g.held], start[s[0]] if len(s) == 1 else None
-            if self.snap_grid.isChecked():
-                base = getattr(one, k) if one else 0.0
-                a = float(snap.to_grid(base + a, self.turn.value())) - base
+            a = self._step(a, getattr(one, k) if one else 0.0)
             if one:
                 v = (getattr(one, k) + a + 180) % 360 - 180
                 new = {s[0]: one.moved(**{k: v})}
@@ -604,7 +633,7 @@ class ObjectTools(Ext):
         elif s:
             t = _t("<b>Zaznaczono {0}</b>, rodzajów: {1}").format(len(s), len({self.objs[i].name.lower() for i in s}))
         else:
-            t = _t("Kliknij obiekt albo zaznacz kilka ramką.<br>Obiektów na mapie: {0}").format(len(self.objs))
+            t = _t("Kliknij obiekt albo zaznacz kilka ramką.<br>Ctrl+V wkleja skopiowane obiekty.<br>Obiektów na mapie: {0}").format(len(self.objs))
         self.info.setText(t)
         self.sel_body.setVisible(bool(s))
         self.filling = False
@@ -679,6 +708,75 @@ class ObjectTools(Ext):
         new = [ob.replace(self.objs[i], src=-1).moved(x=self.objs[i].x + 3) for i in sorted(self.sel)]
         self.add([o.moved(y=o.y + float(self.lv.height_at(o.x, o.z) - self.lv.height_at(o.x - 3, o.z))) for o in new], select=True)
 
+    # ---- schowek ----
+    def copy(self):
+        if not self.sel:
+            self.say(_t("Najpierw zaznacz obiekt"))
+            return False
+        clip_set(ob.clip_dump(self.lv, [self.objs[i] for i in sorted(self.sel)]))
+        self.say(_t("Skopiowano obiektów: {0}. Ctrl+V wkleja je pod kursorem.").format(len(self.sel)))
+        return True
+
+    def cut(self):
+        if self.copy():
+            self.delete()
+
+    def paste(self):
+        """Środek skopiowanych obiektów trafia pod kursor, a gdy kursor nie wskazuje mapy, na środek widoku."""
+        if self.giz or self.mv or self.busy or self.lib is None:
+            return
+        objs, h = ob.clip_load(clip_get())
+        if not objs:
+            self.say(_t("W schowku nie ma obiektów. Zaznacz je i naciśnij Ctrl+C."))
+            return
+        p = self.view.cursor3d or self.view.pick(QPointF(self.view.width() / 2, self.view.height() / 2))
+        if self.tool != "obj":
+            self.win._select_tool("obj")
+        c = ob.centre(objs)
+        x, z = p or (c[0], c[2])
+        make = lambda: ob.clip_place(self.lv, objs, h, x, z, self.follow.isChecked(), self.lib.base)
+        new = make()
+        if self.snap_grid.isChecked() or self.snap_obj.isChecked():
+            d = self._snap(ob.arrays(new), [o.name for o in new])
+            self.snapped = None
+            x, z = x + d[0], z + d[2]
+            new = make()
+        at = {(o.name.lower(), round(o.x, 1), round(o.z, 1)) for o in self.objs}
+        while any((o.name.lower(), round(o.x, 1), round(o.z, 1)) in at for o in new):      # drugi raz w to samo miejsce: obok
+            x += 3
+            new = make()
+        self.add(new, select=True)
+        self.say(_t("Wklejono obiektów: {0}. Ctrl+Z cofa.").format(len(new)))
+
+    def copy_pose(self):
+        if len(self.sel) != 1:
+            self.say(_t("Zaznacz jeden obiekt, z którego skopiować położenie i obrót"))
+            return
+        o = self.objs[min(self.sel)]
+        clip_set(f"Object.absolutePosition {o.x:.3f}/{o.y:.3f}/{o.z:.3f}\nObject.rotation {o.yaw:.3f}/{o.pitch:.3f}/{o.roll:.3f}\n")
+        self.say(_t("Skopiowano transformację. Zaznacz inny obiekt i naciśnij Ctrl+Shift+V."))
+
+    def paste_pose(self, move=True, turn=True):
+        """Kilka zaznaczonych trafia tam środkiem i zachowuje swój układ, a obrót dostaje każdy z osobna."""
+        if self.giz or self.mv or self.busy:
+            return
+        v = ob.pose_load(clip_get())
+        if v is None:
+            self.say(_t("W schowku nie ma transformacji. Zaznacz obiekt i naciśnij Ctrl+Shift+C."))
+            return
+        if not self.sel:
+            self.say(_t("Najpierw zaznacz obiekt"))
+            return
+        d = np.array(v[0]) - ob.centre([self.objs[i] for i in self.sel])
+
+        def fn(o):
+            if move:
+                q = np.array(o.pos) + d if len(self.sel) > 1 else v[0]
+                o = o.moved(x=q[0], y=q[1], z=q[2])
+            return o.moved(yaw=v[1][0], pitch=v[1][1], roll=v[1][2]) if turn else o
+        self.change(fn)
+        self.say(_t("Wklejono transformację. Ctrl+Z cofa."))
+
     def delete(self):
         if self.sel:
             before = self.state()
@@ -702,7 +800,7 @@ class ObjectTools(Ext):
             o = self.objs[min(self.sel)]
             if self.choose(o.name):
                 self.win._select_tool("objadd")
-                self.yaw = o.yaw
+                self.yaw, self.bank = o.yaw, {"pitch": o.pitch, "roll": o.roll}
             else:
                 self.say(_t("Obiektu {0} nie ma w bibliotece do stawiania").format(o.name))
 
@@ -767,7 +865,7 @@ class ObjectTools(Ext):
         if not n:
             return []
         if self.tool == "objadd":
-            how = self.yaw, self.lift.value(), self.lean.isChecked(), self._size(n), self.lib.base(n)
+            how = self.yaw, self.lift.value(), self.lean.isChecked(), self._size(n), self.lib.base(n), (self.bank["pitch"], self.bank["roll"])
             o = ob.place(self.lv, n, *p, *how)
             if not self.busy and (self.snap_grid.isChecked() or self.snap_obj.isChecked()):
                 d = self._snap(ob.arrays([o]), [n])
@@ -906,6 +1004,9 @@ class ObjectTools(Ext):
             a = self.busy["at"]
             if math.dist(a, (x, z)) > 1:
                 self.yaw = math.degrees(math.atan2(x - a[0], z - a[1]))
+                if self.view.mods & Qt.ControlModifier:
+                    b = self.busy["yaw"]
+                    self.yaw = b + self._step((self.yaw - b + 180) % 360 - 180, b)
                 self.objs = self.objs[:self.busy["n"]] + self._made(a)
                 self.refresh()
         elif self.busy:
@@ -997,18 +1098,80 @@ class ObjectTools(Ext):
             ValuesDialog(self).exec()
             self.view.setFocus()                            # klawisze WASD i skróty wracają do mapy
 
+    # ---- obracanie środkowym przyciskiem przed postawieniem ----
+    def turn_start(self) -> bool:
+        p = self.view.cursor3d
+        if self.busy or not p or not self._made(p):
+            return False
+        k = self.spin_axis.currentData() if self.tool == "objadd" else "yaw"
+        self.turned = {"at": p, "k": k, "base": self.yaw if k == "yaw" else self.bank[k], "px": 0, "way": 0}
+        self._turn_show()
+        return True
+
+    def turn_move(self, dx):
+        t = self.turned
+        if not t:
+            return
+        t["px"] += dx
+        t["way"] += abs(dx)
+        v = (t["base"] + self._step(t["px"] * 0.5, t["base"]) + 180) % 360 - 180
+        if t["k"] == "yaw":
+            self.yaw = v
+        else:
+            self.bank[t["k"]] = v
+        self._ghost(t["at"])
+        self._turn_show()
+
+    def turn_end(self):
+        t, self.turned = self.turned, None
+        if t and t["way"] < 4 and self.tool == "objadd":    # samo kliknięcie: następna oś
+            self.spin_axis.setCurrentIndex((self.spin_axis.currentIndex() + 1) % 3)
+            self.say(_t("Oś obrotu: {0}").format(self.spin_axis.currentText()))
+        self._marks()
+        self._ghost()
+
+    def _turn_show(self):
+        """Oś obrotu i kąt przy obracanym obiekcie."""
+        self._marks()
+        made, k = self._made(self.turned["at"]), self.turned["k"]
+        if not made:
+            return
+        o = made[0]
+        c = np.array(o.pos) if self.tool == "objadd" else self.ground(*self.turned["at"])
+        b = self.lib.bounds(o.name.lower())
+        r = max(float(np.abs(np.array(b)).max()) * 1.3, 1.0) if b is not None and self.tool == "objadd" else 5.0
+        a = {"yaw": np.eye(3)[:, 1], "pitch": ob.rotation(self.yaw, 0, 0)[:, 0], "roll": ob.rotation(self.yaw, self.bank["pitch"], 0)[:, 2]}[k]
+        col = COLOR[{v: n for n, v in ROT.items()}[k]].getRgbF()
+        v = self.yaw if k == "yaw" else self.bank[k]
+        self.view.lines = [(np.stack([c - a * r, c + a * r]), col, False)]
+        self.view.labels = self.view.labels + [(c + (0, r, 0), f"{v:.1f}°", (1, .94, .5))]
+        self.view.update()
+
     def wheel(self, k):
         if self.tool in ("objadd", "objgroup"):
-            self.yaw = (self.yaw + (5 if k > 1 else -5) + 180) % 360 - 180
+            d = 45 if self.view.mods & Qt.ControlModifier else 5
+            self.yaw = (self.yaw + (d if k > 1 else -d) + 180) % 360 - 180
             self._ghost()
             return True
         return False
 
     def key(self, e):
-        k, shift = e.key(), bool(e.modifiers() & Qt.ShiftModifier)
+        k, shift, ctrl = e.key(), bool(e.modifiers() & Qt.ShiftModifier), bool(e.modifiers() & Qt.ControlModifier)
+        if ctrl and k in (Qt.Key_C, Qt.Key_X, Qt.Key_V) and not e.modifiers() & Qt.AltModifier:
+            if k == Qt.Key_V and not shift:
+                self.paste()
+            elif self.tool != "obj":
+                return False
+            elif k == Qt.Key_C:
+                self.copy_pose() if shift else self.copy()
+            elif k == Qt.Key_V:
+                self.paste_pose()
+            else:
+                self.cut()
+            return True
         turn = {Qt.Key_Comma: -1, Qt.Key_Less: -1, Qt.Key_Period: 1, Qt.Key_Greater: 1}.get(k)
         if turn:
-            d = turn * (1 if shift else 15)
+            d = turn * (45 if ctrl else 1 if shift else 15)
             if self.tool == "obj" and self.sel:
                 self.rotate(d)
             else:
@@ -1031,8 +1194,11 @@ class ObjectTools(Ext):
             self.duplicate()
         elif k == Qt.Key_Escape:
             self.pts, self.sel = [], set()
+            self.yaw, self.bank = 0.0, {"pitch": 0.0, "roll": 0.0}
             self.view.set_ghost([])
             self._tint()
+            if self.tool in ("objadd", "objgroup"):
+                self._ghost()
         else:
             return False
         return True

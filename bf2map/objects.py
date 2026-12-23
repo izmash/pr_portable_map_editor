@@ -449,8 +449,11 @@ def rest(lv: Level, o: Obj, base: float) -> float:
 
 
 def place(lv: Level, name: str, x: float, z: float, yaw: float = 0.0, lift: float = 0.0, lean: bool = False,
-          size: float = 2.0, base: float = 0.0) -> Obj:
-    a = tilt(lv, x, z, yaw, size) if lean else (yaw, 0.0, 0.0)
+          size: float = 2.0, base: float = 0.0, bank: tuple[float, float] = (0.0, 0.0)) -> Obj:
+    """bank: dodatkowe pochylenie i przechył."""
+    a = tilt(lv, x, z, yaw, size) if lean else (yaw, *bank)
+    if lean and any(bank):
+        a = angles(rotation(*a) @ rotation(0, *bank))
     o = Obj(name, 0, 0, 0).moved(x=x, z=z, yaw=(a[0] + 180) % 360 - 180, pitch=a[1], roll=a[2])
     return o.moved(y=rest(lv, o, base) + lift)
 
@@ -541,6 +544,58 @@ def group_place(lv: Level, items: list[dict], x: float, z: float, yaw: float = 0
         a = angles(R @ rotation(*g["rot"]))
         out.append(Obj(g["name"], 0, 0, 0).moved(x=q[0], y=y, z=q[2], yaw=a[0], pitch=a[1], roll=a[2]))
     return out
+
+
+# ---------------------------------------------------------------- schowek
+_CLIP = "rem bf2map"
+
+
+def centre(objs: list[Obj]) -> np.ndarray:
+    A = arrays(objs)
+    return np.array([(A[:, 0].min() + A[:, 0].max()) / 2, A[:, 1].mean(), (A[:, 2].min() + A[:, 2].max()) / 2])
+
+
+def clip_dump(lv: Level, objs: list[Obj]) -> str:
+    """Tekst do schowka: zwykły zapis .con, a w pierwszym wierszu teren pod środkiem i wysokości obiektów nad ziemią."""
+    c = centre(objs)
+    h = [float(lv.height_at(c[0], c[2]))] + [o.y - float(lv.height_at(o.x, o.z)) for o in objs]
+    return f"{_CLIP} {' '.join(f'{v:.3f}' for v in h)}\n" + dump(Doc(), [replace(o, src=-1) for o in objs])
+
+
+def clip_load(text: str) -> tuple[list[Obj], list[float] | None]:
+    """Obiekty ze schowka, także skopiowane wprost z pliku .con. Bez wysokości, gdy ich tam nie ma."""
+    try:
+        objs = [replace(o, src=-1) for o in parse(text)[1]]
+        m = re.match(re.escape(_CLIP) + r"([ \t].*)", text)
+        h = [float(v) for v in m[1].split()] if m else []
+    except (ValueError, TypeError):
+        return [], None
+    if not np.isfinite(arrays(objs)).all() or not np.isfinite(h).all():
+        return [], None
+    return objs, h if len(h) == len(objs) + 1 else None
+
+
+def clip_place(lv: Level, objs: list[Obj], h: list[float] | None, x: float, z: float, follow: bool, base) -> list[Obj]:
+    """Skopiowane obiekty ze środkiem w (x, z). follow: każdy na swoim kawałku terenu. base: Library.base."""
+    c, out = centre(objs), []
+    for i, o in enumerate(objs):
+        q = o.moved(x=o.x - c[0] + x, z=o.z - c[2] + z)
+        if h is None:
+            y = rest(lv, q, base(q.name))
+        else:
+            y = float(lv.height_at(q.x, q.z)) + h[i + 1] if follow else o.y - h[0] + float(lv.height_at(x, z))
+        out.append(q.moved(y=y))
+    return out
+
+
+def pose_load(text: str) -> tuple[tuple, tuple] | None:
+    """Położenie i obrót pierwszego obiektu ze schowka."""
+    p = re.search(r"(?im)^[ \t]*Object\.absolutePosition[ \t]+([-+.\deE/]+)", text)
+    if not p:
+        return None
+    r = re.search(r"(?im)^[ \t]*Object\.rotation[ \t]+(\S+)", re.split(r"(?i)Object\.create", text[p.end():])[0])
+    v = _vec(p[1]), _vec(r[1]) if r else (0.0, 0.0, 0.0)
+    return v if np.isfinite(v).all() else None
 
 
 # ---------------------------------------------------------------- budynki
