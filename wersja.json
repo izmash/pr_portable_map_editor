@@ -1,6 +1,15 @@
 {
  "historia": [
   {
+   "wersja": "1.4.1",
+   "pl": ["Naprawione: drzewa w podglądzie 3D były wbite w ziemię do połowy pnia. Pliki map były w porządku.",
+          "Naprawione: obiekty stawiane pojedynczo, w rzędzie, pędzlem i z OpenStreetMap mogły stanąć za nisko. Te już postawione popraw przyciskiem Na ziemię.",
+          "Kontrola mapy (Ctrl+K) znajduje obiekty stojące za nisko i nie zgłasza już kabli na słupach jako wiszących."],
+   "en": ["Fixed: trees in the 3D view were sunk to the middle of the trunk. The map files were fine.",
+          "Fixed: objects placed one by one, in a row, with the brush and from OpenStreetMap could end up too low. Fix the ones already placed with the To the ground button.",
+          "Check map (Ctrl+K) finds objects that stand too low and no longer reports cables on poles as hanging."]
+  },
+  {
    "wersja": "1.4.0",
    "pl": ["Dym, ogień, mgła i kurz (efekty ambStat) ruszają się w podglądzie 3D i mają obrazki w bibliotece. Wyłącza je Shift+F7.",
           "Linia słupów: klikasz zakręty, a słupy stają w odstępach pasujących do kabli i kable zaczepiają się o izolatory.",
