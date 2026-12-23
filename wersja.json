@@ -1,6 +1,15 @@
 {
  "historia": [
   {
+   "wersja": "1.4.0",
+   "pl": ["Dym, ogień, mgła i kurz (efekty ambStat) ruszają się w podglądzie 3D i mają obrazki w bibliotece. Wyłącza je Shift+F7.",
+          "Linia słupów: klikasz zakręty, a słupy stają w odstępach pasujących do kabli i kable zaczepiają się o izolatory.",
+          "Rurociąg: rury, kolana i podpory łączą się same wzdłuż narysowanej linii. Istniejącą rurę można przedłużyć."],
+   "en": ["Smoke, fire, mist and dust (ambStat effects) are animated in the 3D view and have pictures in the library. Shift+F7 turns them off.",
+          "Power line: click the corners, and the poles are spaced to fit the cables while the cables attach to the insulators.",
+          "Pipeline: pipes, bends and supports join on their own along the drawn line. An existing pipe can be extended."]
+  },
+  {
    "wersja": "1.3.0",
    "pl": ["Naprawione: na skrzyżowaniach przy zakrętach zostawały kliny obok łuków. Otwórz mapę ze skrzyżowaniami i zapisz ją jeszcze raz.",
           "Gizmo do obiektów: strzałki przesuwają (Ctrl+1), okręgi obracają (Ctrl+2).",
