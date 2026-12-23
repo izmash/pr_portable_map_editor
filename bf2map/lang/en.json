@@ -534,7 +534,6 @@
  "Ostrość odblasku": "Reflection sharpness",
  "Szybkość fal": "Wave speed",
  "Prąd wody": "Water current",
- "Podgląd 3D pokazuje światło, mgłę i kolor wody. Teksturę nieba, chmury i ruch wody zobaczysz w grze. Po zmianie słońca policz lightmapy od nowa w BF2Editorze.": "The 3D view shows the light, fog and water colour. You will see the sky texture, clouds and water movement in the game. After changing the sun, recalculate the lightmaps in BF2Editor.",
  "{0}° nad ziemią": "{0}° above ground",
  " Zapisano niebo i wodę.": " Saved sky and water.",
  "Weź całość z mapy": "Take everything from map",
@@ -963,5 +962,14 @@
  "Moduły: {0}, długość {1:.0f} m": "Modules: {0}, length {1:.0f} m",
  "Okop musi mieć co najmniej 2 punkty i 6 m długości": "A trench needs at least 2 points and 6 m of length",
  "Okop: {0} modułów, {1:.0f} m. Ctrl+Z cofa.": "Trench: {0} modules, {1:.0f} m. Ctrl+Z undoes it.",
- "transzeja bunkier ziemianka": "trench bunker dugout"
+ "transzeja bunkier ziemianka": "trench bunker dugout",
+ "Patrzysz na": "Looking at",
+ "Słońce tam, gdzie patrzę": "Sun where I look",
+ "Ustawia słońce w miejscu krzyżyka na środku widoku 3D. Widok obraca prawy przycisk myszy.": "Puts the sun at the cross in the middle of the 3D view. The right mouse button turns the view.",
+ "Pokaż słońce": "Show the sun",
+ "Obraca widok w stronę słońca": "Turns the view towards the sun",
+ "Żółte kółko w widoku 3D to słońce. Powinno leżeć na słońcu namalowanym na niebie. Chmury w podglądzie stoją w miejscu, a ruch wody zobaczysz w grze. Po zmianie słońca policz lightmapy od nowa w BF2Editorze.": "The yellow circle in the 3D view is the sun. It should cover the sun painted on the sky. Clouds do not move in the preview and moving water shows only in the game. After changing the sun, compute the lightmaps again in BF2Editor.",
+ "{0}, {1:.0f}° nad horyzontem": "{0}, {1:.0f}° above the horizon",
+ "{0}, poniżej horyzontu": "{0}, below the horizon",
+ "Spójrz wyżej: słońce musi stać co najmniej 3° nad horyzontem": "Look higher: the sun must be at least 3° above the horizon"
 }

@@ -150,8 +150,14 @@ Potrzebuje zestawu `izmash_pack` w modzie: foldery `trenches` i `textures` w `ob
 
 ## Niebo, mgła i woda
 
-**Na koniec > Niebo, słońce, mgła i woda**. Ustawienia można wziąć w całości z innej mapy PR. F8 włącza światło i mgłę
+**Na koniec > Niebo, słońce, mgła i woda**. Ustawienia można wziąć w całości z innej mapy PR. F8 włącza niebo, światło i mgłę
 jak w grze także poza tym oknem. Po zmianie słońca policz lightmapy od nowa w BF2Editorze.
+
+- **Słońce tam, gdzie patrzę** stawia słońce w miejscu krzyżyka na środku widoku 3D. Widok obraca prawy przycisk myszy.
+  **Pokaż słońce** obraca widok w jego stronę.
+- Żółte kółko to słońce, od którego liczy się światło. Powinno leżeć na słońcu namalowanym na niebie. Gdy zmienisz **Obrót nieba**
+  albo teksturę, ustaw słońce od nowa.
+- Niebo jest nakładane tak jak w `SkyDome.fx` i na siatce kopuły z gry. Chmury w podglądzie stoją w miejscu.
 
 ## Minimapa
 

@@ -186,6 +186,29 @@ uniform vec4 col; uniform vec3 fog_col, fog, eye; in vec3 wp; out vec4 frag;
 void main(){ float f = fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0; frag = vec4(mix(col.rgb, fog_col, f), mix(col.a, 1.0, f)); }"""
 
 
+# Kopuła z common/Sky/Skydome: u to strona świata, v wysokość (0 w zenicie, 1 na horyzoncie). domeRotation obraca ją zgodnie z zegarem;
+# sprawdzone na mapach PR, gdzie słońce z tekstury stoi tam, skąd pada światło. Chmury leżą na płaskim suficie, jak drugie UV siatki.
+_SVS = """#version 330
+out vec2 q; void main(){ q = vec2(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1); gl_Position = vec4(q, 0, 1); }"""
+_SFS = """#version 330
+in vec2 q; out vec4 frag;
+uniform vec3 right, up, ahead; uniform sampler2D sky, c1, c2; uniform float rot; uniform vec2 weight, fade;
+void main(){
+  vec3 d = normalize(ahead + q.x * right + q.y * up);
+  float a = atan(d.x, d.z) - rot, h = asin(clamp(d.y, -1.0, 1.0));
+  vec2 uv = vec2(fract((2.945243 - a) / 6.2831853), clamp(1.0 - h / 1.5707963, 0.001, 0.999));
+  vec3 c = textureLod(sky, uv, 0.0).rgb;
+  if (d.y > 0.0) {
+    float r = h > 0.0873 ? 0.3 / tan(h) : mix(5.6, 3.43, h / 0.0873), b = a - 0.14;      // przy horyzoncie sufit się zagina
+    vec2 p = vec2(-sin(b), cos(b)) * r + vec2(0, 1);
+    float far = 1.0 / length(vec2(cos(h) / 878.7, sin(h) / 290.0));
+    vec4 k = (texture(c1, p) * weight.x + texture(c2, p) * weight.y) * (1.0 - clamp((far - fade.x) / max(fade.y, 0.001), 0.0, 1.0));
+    c = mix(c, k.rgb, clamp(k.a, 0.0, 1.0));
+  }
+  frag = vec4(c, 1);
+}"""
+
+
 class Overlay(QWidget):
     """Napisy i ramka zaznaczania nad widokiem 3D. Nie przejmuje myszy."""
 
@@ -210,12 +233,30 @@ class Overlay(QWidget):
         q.setPen(QColor(235, 238, 242))
         q.drawText(r, Qt.AlignCenter, text)
 
+    def _sun(self, q) -> None:
+        """Krzyżyk na środku i miejsce, w którym stoi słońce."""
+        v, c = self.view, QPointF(self.width() / 2, self.height() / 2)
+        S, ok = v.screen((v.eye + v.sun() * 1000)[None])
+        for col, w in ((QColor(0, 0, 0, 170), 4.0), (QColor(255, 214, 90), 1.8)):
+            q.setPen(QPen(col, w))
+            q.setBrush(Qt.NoBrush)
+            for x, y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                q.drawLine(c + QPointF(x, y) * 5, c + QPointF(x, y) * 13)
+            if ok[0]:
+                p = QPointF(*S[0])
+                q.drawEllipse(p, 17, 17)
+                for a in np.arange(8) * np.pi / 4:
+                    e = QPointF(float(np.cos(a)), float(np.sin(a)))
+                    q.drawLine(p + e * 22, p + e * 29)
+
     def paintEvent(self, _) -> None:
         v = self.view
-        if v.lv is None or not (v.labels or v.band or v.soldier):
+        if v.lv is None or not (v.labels or v.band or v.soldier or v.sun_mark):
             return
         q = QPainter(self)
         q.setRenderHint(QPainter.Antialiasing)
+        if v.sun_mark:
+            self._sun(q)
         if v.soldier:
             self._hud(q, v.soldier)
         if v.labels:
@@ -291,6 +332,7 @@ class View3D(QOpenGLWidget):
         self.sky_clicks = False                                      # klik ponad horyzontem też coś znaczy
         self.env = {"sun_dir": (0.45, 0.65, -0.61), "sun": (0.91, 0.85, 0.72), "sky": (0.97, 0.93, 0.84),
                     "fog_color": (0.73, 0.80, 0.81), "fog": (100.0, 750.0), "fog_on": False, "water": (0.2, 0.32, 0.35)}
+        self.sun_mark, self._sky_tex = False, {}                     # znacznik słońca i wczytane tekstury nieba
         self.objects_on = True
         self._obj = np.zeros((0, 6)), np.zeros(0, int), [], np.zeros(0, np.float32)
         self._ghost = self._extra = self._always = np.zeros((0, 6)), np.zeros(0, int), []
@@ -467,12 +509,54 @@ class View3D(QOpenGLWidget):
                 vao.render(moderngl.TRIANGLES, instances=n)
         self._soft(False)
 
+    def sun(self) -> np.ndarray:
+        """Kierunek do słońca."""
+        s = np.array(self.env["sun_dir"], float)
+        return s / max(np.linalg.norm(s), 1e-6)
+
+    def facing(self) -> tuple[float, float]:
+        """Dokąd patrzy środek widoku: (strona świata 0-360, wysokość) w stopniach."""
+        return self.yaw % 360, self.pitch
+
+    def face(self, azimuth: float, height: float) -> None:
+        self.yaw, self.pitch = azimuth, float(np.clip(height, -89.9, 89.0))
+        self.update()
+
+    def _sky_texture(self, f):
+        """Tekstura nieba albo chmur. Pusty obraz, gdy pliku nie da się wczytać."""
+        if f not in self._sky_tex:
+            try:
+                img = dds.read(f) if f else np.zeros((1, 1, 4), np.uint8)
+            except (OSError, ValueError):
+                img = np.zeros((1, 1, 4), np.uint8)
+            t = self.ctx.texture((img.shape[1], img.shape[0]), 4, np.ascontiguousarray(img).tobytes())
+            t.build_mipmaps()
+            self._sky_tex[f] = t
+        return self._sky_tex[f]
+
+    def _draw_sky(self) -> None:
+        d = self.env.get("dome")
+        if not d:
+            return
+        used = [d["sky"], *(k[0] for k in d["clouds"])]
+        for k in [k for k in self._sky_tex if k and k not in used]:        # przeglądanie listy nie zapycha karty
+            self._sky_tex.pop(k).release()
+        clouds = (d["clouds"] + [(None, 0.0)] * 2)[:2]
+        P, (r, u, f) = self.sprog, self._axes()
+        t = math.tan(0.55 if self.soldier else math.radians(30))
+        for k, v in (("right", r * t * self.width() / max(self.height(), 1)), ("up", u * t), ("ahead", f), ("weight", [k[1] for k in clouds]), ("fade", d["fade"])):
+            P[k].value = tuple(map(float, v))
+        P["rot"].value = math.radians(d["rot"])
+        for i, (n, k) in enumerate((("sky", d["sky"]), ("c1", clouds[0][0]), ("c2", clouds[1][0]))):
+            self._sky_texture(k).use(i)
+            P[n].value = i
+        self.ctx.disable(moderngl.DEPTH_TEST | moderngl.BLEND | moderngl.CULL_FACE)
+        self.svao.render(moderngl.TRIANGLES, vertices=3)
+
     def _light(self, P, objects: bool = False) -> None:
         e = self.env
         sun, sky = (e.get("osun", e["sun"]), e.get("osky", e["sky"])) if objects else (e["sun"], e["sky"])
-        s = np.array(e["sun_dir"], float)
-        s /= max(np.linalg.norm(s), 1e-6)
-        for k, v in (("sun_dir", s), ("sun_col", sun), ("sky_col", sky), ("fog_col", e["fog_color"]),
+        for k, v in (("sun_dir", self.sun()), ("sun_col", sun), ("sky_col", sky), ("fog_col", e["fog_color"]),
                      ("fog", (*e["fog"], float(e["fog_on"]))), ("eye", self.eye),
                      ("tree_sun", e.get("tree_sun", (1.0, .94, .80))), ("tree_amb", e.get("tree_amb", (.90, .90, .80)))):
             if k in P:
@@ -763,6 +847,8 @@ class View3D(QOpenGLWidget):
         self.cprog = c.program(vertex_shader=_CVS, fragment_shader=_CFS)
         self.lprog = c.program(vertex_shader=_LVS, fragment_shader=_LFS)
         self.oprog = c.program(vertex_shader=_OVS, fragment_shader=_OFS)
+        self.sprog = c.program(vertex_shader=_SVS, fragment_shader=_SFS)
+        self.svao, self._sky_tex = c.vertex_array(self.sprog, []), {}
         self._kinds, self._otex, self._obj_dirty = {}, {}, True
         self.rprog = c.program(vertex_shader=_RVS, fragment_shader=_RFS)
         self.gprog = c.program(vertex_shader=_GVS, fragment_shader=_GFS)
@@ -941,6 +1027,7 @@ class View3D(QOpenGLWidget):
         if self._details_dirty:
             self._upload_details()
         self._upload_roads()
+        self._draw_sky()
         self._scene(self._mvp())
         self.lprog["fog"].value = 0.0, 1.0, 0.0            # linii i znaczników mgła nie zasłania
         c.disable(moderngl.DEPTH_TEST)

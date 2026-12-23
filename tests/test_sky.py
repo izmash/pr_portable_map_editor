@@ -1,8 +1,9 @@
 """Niebo i woda: podmiana wartości, słońce, ustawienia z innej mapy."""
+import numpy as np
 import pytest
 from conftest import MOD
 
-from bf2map import newlevel, sky as sk
+from bf2map import dds, newlevel, sky as sk
 
 LEVELS = MOD / "levels"
 
@@ -41,3 +42,47 @@ def test_adopt_from_every_map():
         assert sk.get(t, "Renderer.fogColor") == sk.get(o, "Renderer.fogColor")
         assert "levels" not in t.lower().replace("levels/operation_fading_reach", "").replace("levels\\operation_fading_reach", ""), f
         assert sk.sun_angles(t) == sk.sun_angles(o) and sk.env(t, "")["fog"][1] > 0
+
+
+def painted_sun(f):
+    """(strona świata bez obrotu, wysokość) najjaśniejszej plamy tekstury nieba albo None, gdy słońca nie widać wyraźnie."""
+    im = dds.read(f)[..., :3].mean(-1)
+    k = max(im.shape[1] // 256, 1)
+    im = im[:im.shape[0] // k * k, :im.shape[1] // k * k].reshape(im.shape[0] // k, k, -1, k).mean((1, 3))
+    y, x = np.nonzero(im >= im.max() - 6)
+    c = np.exp(2j * np.pi * (x + .5) / im.shape[1]).mean()
+    if abs(c) < .97 or len(x) > .02 * im.size or im.max() < 225:
+        return None
+    return (168.75 - np.degrees(np.angle(c))) % 360, 90 * (1 - (y.mean() + .5) / im.shape[0])
+
+
+def test_painted_sun_matches_light():
+    """Wzór z shadera nieba: na mapach PR światło pada z miejsca, w którym na niebie namalowano słońce."""
+    if not LEVELS.exists():
+        pytest.skip()
+    off, seen = [], {}
+    for f in LEVELS.glob("*/Sky.con"):
+        t = f.read_bytes().decode("latin-1")
+        d = sk.dome(t, MOD, f.parent)
+        if d:
+            if d["sky"] not in seen:
+                seen[d["sky"]] = painted_sun(d["sky"])
+            if seen[d["sky"]]:
+                a, h = sk.sun_angles(t)
+                off.append((abs((seen[d["sky"]][0] + d["rot"] - a + 180) % 360 - 180), abs(seen[d["sky"]][1] - h)))
+    off = np.array(off)
+    assert len(off) > 25 and np.median(off[:, 0]) < 5 and np.median(off[:, 1]) < 6 and (off[:, 0] < 25).mean() > .85
+
+
+def test_dome_reads_clouds_and_level_textures(tmp_path):
+    for n in ("mod/common/textures/sky/a.dds", "mod/common/textures/cloud/c.dds", "map/own.dds"):
+        (tmp_path / n).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / n).write_bytes(b"")
+    mod, lvl = tmp_path / "mod", tmp_path / "map"
+    t = "Skydome.skyTexture common\\textures\\sky\\a\nSkydome.domeRotation 40\nSkydome.hasCloudLayer 1\nSkydome.cloudTexture common\\textures\\cloud\\c\n"
+    d = sk.dome(t, mod, lvl)
+    assert d["sky"].name == "a.dds" and d["rot"] == 40 and [(c.name, w) for c, w in d["clouds"]] == [("c.dds", 1.0)]
+    t2 = t + "Skydome.hasCloudLayer2 1\nSkydome.cloudTexture2 common\\textures\\cloud\\c\nSkydome.cloudLerpFactors 0.7/0.2\n"
+    assert [w for _, w in sk.dome(t2, mod, lvl)["clouds"]] == [.7, .2]
+    assert sk.dome("Skydome.skyTexture levels/map/own\n", mod, lvl)["sky"] == lvl / "own.dds"
+    assert sk.dome("Skydome.skyTexture \n", mod, lvl) is None and sk.dome("Skydome.skyTexture x\\y\n", mod, lvl) is None

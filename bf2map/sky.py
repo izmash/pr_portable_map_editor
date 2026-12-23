@@ -85,6 +85,31 @@ def env(sky: str, water: str) -> dict:
             "water": c(water, "renderer.waterColor", (.31, .27, .18))}
 
 
+def texture(mod: Path, level: Path | None, name: str | None) -> Path | None:
+    """Plik tekstury z Sky.con: zwykle z moda, czasem z folderu mapy."""
+    n = (name or "").replace("\\", "/").strip().strip("/")
+    if not n:
+        return None
+    n = n if n.lower().endswith(".dds") else n + ".dds"
+    m = re.match(r"(?i)levels/[^/]+/(.+)", n)
+    for f in ([level / m[1]] if m and level else []) + [mod / n]:
+        if f.is_file():
+            return f
+    return None
+
+
+def dome(text: str, mod: Path, level: Path | None = None) -> dict | None:
+    """Kopuła nieba dla podglądu 3D albo None, gdy nie ma tekstury."""
+    f = texture(mod, level, get(text, "Skydome.skyTexture"))
+    if f is None:
+        return None
+    on = [get(text, f"Skydome.hasCloudLayer{k}") == "1" for k in ("", "2")]
+    w = (nums(text, "Skydome.cloudLerpFactors", (.5, .5)) + (.5, .5))[:2] if all(on) else (1.0, 1.0)     # wagi działają tylko przy dwóch warstwach
+    clouds = [(texture(mod, level, get(text, f"Skydome.cloudTexture{k}")), q) for k, q, i in zip(("", "2"), w, on) if i]
+    fade = (nums(text, "Skydome.fadeCloudsDistances", (1000, 1100)) + (1100, 1100))[:2]
+    return {"sky": f, "rot": (nums(text, "Skydome.domeRotation", (0,)) or (0,))[0], "clouds": [c for c in clouds if c[0]], "fade": fade}
+
+
 def textures(mod: Path, sub: str) -> list[str]:
     d = mod / "common" / "textures" / sub
     return sorted({f.stem.lower() for f in d.glob("*.dds")}) if d.exists() else []

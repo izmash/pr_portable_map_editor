@@ -1,7 +1,7 @@
 """Okno nieba, słońca, mgły i wody z podglądem na żywo."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout,
@@ -29,7 +29,7 @@ class SkyTools(Ext):
     def show_env(self, on=None):
         self.on = self.on if on is None else on
         if self.lv:
-            self.view.env = sk.env(*self.t) if self.on and self.t[0] else dict(self.plain)
+            self.view.env = {**sk.env(*self.t), "dome": sk.dome(self.t[0], self.win.mod, self.lv.path)} if self.on and self.t[0] else dict(self.plain)
             self.view.update()
 
     def set_level(self, lv, new):
@@ -66,8 +66,11 @@ class SkyTools(Ext):
         self.a_on.setChecked(True)
         d = self.dlg = SkyDialog(self)
 
+        self.view.sun_mark = True
+
         def done(ok):
-            self.dlg = None
+            self.dlg, self.view.sun_mark = None, False
+            d.watch.stop()
             if not ok:
                 self.t = before
             elif self.t != before:
@@ -121,6 +124,17 @@ class SkyDialog(QDialog):
             h.addWidget(s), h.addWidget(l)
             f.addRow(n, q)
             s.valueChanged.connect(self._sun)
+        self.look = QLabel()
+        f.addRow(_t("Patrzysz na"), self.look)
+        q = QWidget()
+        h = QHBoxLayout(q)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(QPushButton(_t("Słońce tam, gdzie patrzę"), clicked=self.sun_here, autoDefault=False,
+                                toolTip=_t("Ustawia słońce w miejscu krzyżyka na środku widoku 3D. Widok obraca prawy przycisk myszy.")))
+        h.addWidget(QPushButton(_t("Pokaż słońce"), clicked=self.show_sun, autoDefault=False, toolTip=_t("Obraca widok w stronę słońca")))
+        f.addRow(q)
+        self.watch = QTimer(self, interval=100, timeout=self._looking)
+        self.watch.start()
         self.colors = []
         for key, name in LIGHT:
             f.addRow(name, self._color(0, key, 1))
@@ -169,8 +183,8 @@ class SkyDialog(QDialog):
             w.setMinimumWidth(210)
             w.currentIndexChanged.connect(self._values)
         self.cloud_on.toggled.connect(self._values)
-        note = QLabel(_t("Podgląd 3D pokazuje światło, mgłę i kolor wody. Teksturę nieba, chmury i ruch wody zobaczysz w "
-                         "grze. Po zmianie słońca policz lightmapy od nowa w BF2Editorze."), wordWrap=True)
+        note = QLabel(_t("Żółte kółko w widoku 3D to słońce. Powinno leżeć na słońcu namalowanym na niebie. Chmury w podglądzie stoją w miejscu, a ruch "
+                         "wody zobaczysz w grze. Po zmianie słońca policz lightmapy od nowa w BF2Editorze."), wordWrap=True)
         note.setStyleSheet("color:gray")
         outer.addWidget(note)
         outer.addWidget(buttons(self, _t("Zastosuj")))
@@ -231,10 +245,28 @@ class SkyDialog(QDialog):
         self.sx.setValue(c[0]), self.sy.setValue(c[1])
         self.busy = False
 
+    @staticmethod
+    def _side(a) -> str:
+        return f"{a:.0f}° " + (_t("północ"), _t("płn.-wsch."), _t("wschód"), _t("płd.-wsch."), _t("południe"), _t("płd.-zach."), _t("zachód"), _t("płn.-zach."))[
+            int((a + 22.5) // 45) % 8]
+
+    def _looking(self):
+        a, h = self.k.view.facing()
+        self.look.setText(_t("{0}, {1:.0f}° nad horyzontem").format(self._side(a), h) if h >= 0 else _t("{0}, poniżej horyzontu").format(self._side(a)))
+
+    def sun_here(self):
+        a, h = self.k.view.facing()
+        if h < 3:
+            self.k.say(_t("Spójrz wyżej: słońce musi stać co najmniej 3° nad horyzontem"))
+            return
+        self._store(0, sk.set_sun(self.k.t[0], a, h))
+        self.fill()
+
+    def show_sun(self):
+        self.k.view.face(*sk.sun_angles(self.k.t[0]))
+
     def _sun_text(self):
-        a = self.az.value()
-        self.az_t.setText(f"{a}° " + (_t("północ"), _t("płn.-wsch."), _t("wschód"), _t("płd.-wsch."), _t("południe"), _t("płd.-zach."), _t("zachód"), _t("płn.-zach."))[
-            int((a + 22.5) // 45) % 8])
+        self.az_t.setText(self._side(self.az.value()))
         self.hi_t.setText(_t("{0}° nad ziemią").format(self.hi.value()))
 
     def _sun(self, *_):

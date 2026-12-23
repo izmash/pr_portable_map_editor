@@ -158,8 +158,14 @@ Needs the `izmash_pack` set in the mod: folders `trenches` and `textures` in `ob
 
 ## Sky, fog and water
 
-**Finish > Sky, sun, fog and water**. All settings can be taken from another PR map. F8 turns on in-game light and fog
+**Finish > Sky, sun, fog and water**. All settings can be taken from another PR map. F8 turns on the in-game sky, light and fog
 outside this window too. After changing the sun recalculate the lightmaps in BF2Editor.
+
+- **Sun where I look** puts the sun at the cross in the middle of the 3D view. The right mouse button turns the view.
+  **Show the sun** turns the view towards it.
+- The yellow circle is the sun that the light comes from. It should cover the sun painted on the sky. After changing the sky rotation
+  or texture, set the sun again.
+- The sky is mapped as in `SkyDome.fx` and on the dome mesh of the game. Clouds do not move in the preview.
 
 ## Minimap
 
