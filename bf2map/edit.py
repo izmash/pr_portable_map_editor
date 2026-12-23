@@ -155,6 +155,9 @@ def ramp(st: Stroke, a, b, width, hardness=0.5):
     return r0, r1, c0, c1
 
 
+_rng = np.random.default_rng()
+
+
 def _blend_weights(w: np.ndarray, layer: int, a: np.ndarray) -> None:
     f = w.astype(np.float32) * (1 - a[..., None])
     new = np.floor(f).astype(np.uint8)
@@ -196,7 +199,9 @@ def apply_alpha(st: Stroke, r0, r1, c0, c1, a, layer=None, texture=None, tint=No
             src = texture[np.ix_(np.arange(r0, r1) % th, np.arange(c0, c1) % tw)].astype(np.float32)
         else:
             src = np.array(tint, np.float32)
-        dst[:] = np.rint(dst + (src - dst) * a[..., None]).astype(np.uint8)
+        new = dst + (src - dst) * a[..., None]
+        # zwykłe zaokrąglanie gubi małe przyrosty, więc słaby pędzel nigdy nie dochodziłby do wybranego koloru
+        dst[:] = np.floor(new + _rng.random(a.shape, np.float32)[..., None]).clip(0, 255).astype(np.uint8) if tint is not None else np.rint(new).astype(np.uint8)
         lv.mark_px("color", r0, r1, c0, c1)
 
 
@@ -219,7 +224,7 @@ def terrain_mask(lv: Level, slope=None, height=None):
     return f
 
 
-def paint_everywhere(st: Stroke, mask, strength=1.0, layer=None, texture=None, block=256) -> int:
+def paint_everywhere(st: Stroke, mask, strength=1.0, layer=None, texture=None, tint=None, block=256) -> int:
     """Nakłada warstwę na całą mapę tam, gdzie pozwala maska. Zwraca procent zmienionej powierzchni."""
     lv, n, done = st.lv, st.lv.color.shape[0], 0.0
     ax = (np.arange(n) + 0.5) * lv.px - lv.half
@@ -227,7 +232,7 @@ def paint_everywhere(st: Stroke, mask, strength=1.0, layer=None, texture=None, b
         for c in range(0, n, block):
             a = mask(ax[c:c + block], ax[r:r + block]) * strength
             if a.any():
-                apply_alpha(st, r, r + a.shape[0], c, c + a.shape[1], a, layer, texture)
+                apply_alpha(st, r, r + a.shape[0], c, c + a.shape[1], a, layer, texture, tint)
                 done += float(a.sum())
     return round(100 * done / n / n)
 

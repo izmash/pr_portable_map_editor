@@ -39,6 +39,9 @@ Sterowanie jest opisane w programie pod F12.
 Mapa ma 6 warstw detalu, a kolor i detal to osobne rzeczy. Kolor widać z daleka, a detal z bliska.
 **Maluj detalem** działa w trzech trybach: detal i kolor, tylko detal, tylko kolor.
 
+- Kolor bierze się **z tekstury** albo **z palety**. Paleta jest wspólna z narzędziem **Maluj kolorem**.
+  **Dodaj do palety** zapisuje bieżący kolor, a prawy przycisk myszy na kolorze go usuwa. Program pamięta paletę po zamknięciu.
+- Ctrl + klik wybiera detal spod kursora, a gdy kolor jest z palety, także kolor.
 - Warunek nachylenia lub wysokości ogranicza pędzel, np. skała tylko na zboczach powyżej 25°.
   Przycisk pod warunkami nakłada warstwę na całą mapę naraz.
 - Teksturę detalu, jej wielkość i powierzchnię w grze można zmienić dla każdej warstwy. Tej zmiany nie cofa Ctrl+Z.

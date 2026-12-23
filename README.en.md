@@ -48,6 +48,9 @@ Controls are described in the program under F12.
 A map has 6 detail layers, and colour and detail are separate things. Colour is seen from afar, detail up close.
 **Paint detail** has three modes: detail and colour, detail only, colour only.
 
+- The colour comes **from a texture** or **from the palette**. The palette is shared with the **Paint colour** tool.
+  **Add to palette** stores the current colour and a right click on a colour removes it. The palette is kept after closing.
+- Ctrl + click picks the detail under the cursor, and also the colour when it comes from the palette.
 - A slope or height condition limits the brush, e.g. rock only on slopes above 25°.
   The button under the conditions applies the layer to the whole map at once.
 - The detail texture, its size and the in-game surface can be changed for every layer. Ctrl+Z does not undo this change.

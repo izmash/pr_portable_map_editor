@@ -34,7 +34,6 @@
  "Ostre cięcie": "Sharp cut",
  "Wycina rów o stałej głębokości i stromych ścianach. Z Ctrl usypuje wał.": "Cuts a ditch with constant depth and steep walls. With Ctrl builds a bank.",
  "Kliknij albo przeciągnij, żeby rozrzucić leje po wybuchach w obrębie pędzla.": "Click or drag to scatter explosion craters within the brush.",
- "Maluje teksturę detalu widoczną z bliska, z kolorem albo bez. Ctrl + klik wybiera detal spod kursora.": "Paints the detail texture seen up close, with or without colour. Ctrl + click picks the detail under the cursor.",
  "Barwi colormapę. Ctrl + klik pobiera kolor z terenu.": "Tints the colormap. Ctrl + click picks a colour from the terrain.",
  "Rysuj drogę": "Draw road",
  "Klikaj kolejne punkty. Dwuklik lub Enter kończy, Backspace cofa punkt, Esc anuluje.": "Click point after point. Double-click or Enter finishes, Backspace removes a point, Esc cancels.",
@@ -971,5 +970,12 @@
  "Żółte kółko w widoku 3D to słońce. Powinno leżeć na słońcu namalowanym na niebie. Chmury w podglądzie stoją w miejscu, a ruch wody zobaczysz w grze. Po zmianie słońca policz lightmapy od nowa w BF2Editorze.": "The yellow circle in the 3D view is the sun. It should cover the sun painted on the sky. Clouds do not move in the preview and moving water shows only in the game. After changing the sun, compute the lightmaps again in BF2Editor.",
  "{0}, {1:.0f}° nad horyzontem": "{0}, {1:.0f}° above the horizon",
  "{0}, poniżej horyzontu": "{0}, below the horizon",
- "Spójrz wyżej: słońce musi stać co najmniej 3° nad horyzontem": "Look higher: the sun must be at least 3° above the horizon"
+ "Spójrz wyżej: słońce musi stać co najmniej 3° nad horyzontem": "Look higher: the sun must be at least 3° above the horizon",
+ "Dodaj do palety": "Add to palette",
+ "{0}, {1}, {2}. Prawy przycisk usuwa z palety.": "{0}, {1}, {2}. Right-click removes it from the palette.",
+ "Usuń z palety": "Remove from palette",
+ "z tekstury": "from a texture",
+ "z palety": "from the palette",
+ "Kolor": "Colour",
+ "Maluje teksturę detalu widoczną z bliska, razem z teksturą koloru albo kolorem z palety. Ctrl + klik wybiera detal spod kursora, a przy palecie także kolor.": "Paints the detail texture seen up close, together with a colour texture or a palette colour. Ctrl + click picks the detail under the cursor, and with the palette also the colour."
 }

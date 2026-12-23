@@ -14,7 +14,7 @@ from PySide6.QtCore import QPointF, QProcess, QSize, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPainter, QPalette,
                            QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QColorDialog, QDialog, QDialogButtonBox, QDockWidget,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QVBoxLayout, QWidget)
@@ -27,6 +27,7 @@ from .ui_mech import MechTools
 from .ui_objects import ObjectTools
 from .ui_sky import SkyTools
 from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPage, bold_keys, fit, group, icon
+from .ui_palette import Palette
 from .ui_sound import SoundTools
 from .ui_trench import TrenchTools
 from .view3d import LAYER_COLORS, View3D
@@ -47,7 +48,7 @@ TOOLS = [("raise", _t("Podnieś / obniż"), _t("Lewy przycisk podnosi, z Ctrl ob
          ("cut", _t("Ostre cięcie"), _t("Wycina rów o stałej głębokości i stromych ścianach. Z Ctrl usypuje wał.")),
          ("trench", _t("Okop"), _t("Klikaj kolejne punkty. Dwuklik lub Enter kopie okop, Backspace cofa punkt, Esc anuluje.")),
          ("crater", _t("Kratery"), _t("Kliknij albo przeciągnij, żeby rozrzucić leje po wybuchach w obrębie pędzla.")),
-         ("layer", _t("Maluj detalem"), _t("Maluje teksturę detalu widoczną z bliska, z kolorem albo bez. Ctrl + klik wybiera detal spod kursora.")),
+         ("layer", _t("Maluj detalem"), _t("Maluje teksturę detalu widoczną z bliska, razem z teksturą koloru albo kolorem z palety. Ctrl + klik wybiera detal spod kursora, a przy palecie także kolor.")),
          ("color", _t("Maluj kolorem"), _t("Barwi colormapę. Ctrl + klik pobiera kolor z terenu.")),
          ("road", _t("Rysuj drogę"), _t("Klikaj kolejne punkty. Dwuklik lub Enter kończy, Backspace cofa punkt, Esc anuluje.")),
          ("roadedit", _t("Popraw drogę"), _t("Kliknij drogę, żeby ją wybrać, i przeciągaj punkty. Ctrl + klik na drodze dodaje punkt, na punkcie "
@@ -654,6 +655,7 @@ class MainWindow(QMainWindow):
         self.scatter, self.meshes, self._block, self.trees_on = growth.Scatter(), None, {}, True
         self.trench_pts = []
         self.tool, self.tint, self.poly, self.ramp_a, self.target = "raise", (110, 95, 60), [], None, 0.0
+        self.palettes: list[Palette] = []
         self.view = View3D()
         self.view.road_loader = self._road_images
         self.ext, self.owner = [], {}
@@ -862,7 +864,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(QWidget())
         # --- detal
         p = QWidget()
-        f = QFormLayout(p)
+        f = self.layer_form = QFormLayout(p)
         self.layer_list = QListWidget()
         self.layer_list.setIconSize(QSize(38, 30))
         self.layer_list.currentRowChanged.connect(self._layer_changed)
@@ -870,11 +872,21 @@ class MainWindow(QMainWindow):
         self.paint_what = QComboBox()
         self.paint_what.addItems([_t("Detal i kolor"), _t("Tylko detal"), _t("Tylko kolor")])
         f.addRow(_t("Maluj"), self.paint_what)
+        self.color_from = QComboBox()
+        self.color_from.addItems([_t("z tekstury"), _t("z palety")])
+        self.color_from.setCurrentIndex(int(self.cfg.get("kolor_z_palety") is True))
+        f.addRow(_t("Kolor"), self.color_from)
+        self.palettes.append(Palette(self))
+        f.addRow(self.palettes[0])
+        self.paint_what.currentIndexChanged.connect(self._color_rows)
+        self.color_from.currentIndexChanged.connect(self._color_rows)
+        self.color_from.activated.connect(self._color_from_kept)
         self.tex = QComboBox()
         f.addRow(_t("Tekstura koloru"), self.tex)
         self.tex_view = QLabel(alignment=Qt.AlignCenter)
         f.addRow(self.tex_view)
         self.tex.currentTextChanged.connect(lambda n: self._show_tex(n, self.tex_view))
+        self._color_rows()
         box = QWidget()
         self.where_box = Fold(self, _t("Tylko w wybranych miejscach"), box)
         g = QGridLayout(box)
@@ -913,8 +925,8 @@ class MainWindow(QMainWindow):
         # --- kolor
         p = QWidget()
         f = QFormLayout(p)
-        self.tint_btn = QPushButton(_t("Wybierz kolor…"), clicked=self._pick_tint)
-        f.addRow(self.tint_btn)
+        self.palettes.append(Palette(self))
+        f.addRow(self.palettes[1])
         self.stack.addWidget(p)
         # --- pola
         p = QWidget()
@@ -1353,9 +1365,8 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(_t("Zaznacz nachylenie albo wysokość, żeby określić, gdzie malować"))
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
-        st, what, i = edit.Stroke(self.lv), self.paint_what.currentIndex(), self.layer_list.currentRow()
-        done = edit.paint_everywhere(st, mask, 1.0, i if what != 2 else None,
-                                     self.texture(self.tex.currentText()) if what != 1 else None)
+        st = edit.Stroke(self.lv)
+        done = edit.paint_everywhere(st, mask, 1.0, *self._paint_with())
         QApplication.restoreOverrideCursor()
         if st.before:
             self.history.push(st)
@@ -1364,14 +1375,25 @@ class MainWindow(QMainWindow):
         self._title()
         self.statusBar().showMessage(_t("Pomalowano {0}% mapy").format(done))
 
-    def _pick_tint(self):
-        c = QColorDialog.getColor(QColor(*self.tint), self, _t("Kolor pędzla"))
-        if c.isValid():
-            self._set_tint((c.red(), c.green(), c.blue()))
+    def _paint_with(self):
+        """Czym maluje „Maluj detalem”: (warstwa, tekstura koloru, jednolity kolor)."""
+        what, flat = self.paint_what.currentIndex(), self.color_from.currentIndex() == 1
+        return (self.layer_list.currentRow() if what != 2 else None, self.texture(self.tex.currentText()) if what != 1 and not flat else None,
+                self.tint if what != 1 and flat else None)
+
+    def _color_rows(self, *_):
+        on, flat = self.paint_what.currentIndex() != 1, self.color_from.currentIndex() == 1
+        for q, show in ((self.color_from, on), (self.palettes[0], on and flat), (self.tex, on and not flat), (self.tex_view, on and not flat)):
+            self.layer_form.setRowVisible(q, show)
+
+    def _color_from_kept(self, i):
+        self.cfg["kolor_z_palety"] = i == 1
+        self._save_cfg()
 
     def _set_tint(self, rgb):
         self.tint = tuple(int(v) for v in rgb)
-        self.tint_btn.setStyleSheet("background: rgb(%d,%d,%d)" % self.tint)
+        for p in self.palettes:
+            p.mark()
 
     def _title(self):
         star = "*" if self.dirty else ""
@@ -1659,6 +1681,8 @@ class MainWindow(QMainWindow):
             return
         if self.tool == "layer" and self.invert:
             self.layer_list.setCurrentRow(int(self.lv.weights[self._px(x, z)].argmax()))
+            if self._paint_with()[2]:
+                self._set_tint(self.lv.color[self._px(x, z)])
             return
         if self.tool == "poly":
             self.poly.append((x, z))
@@ -1733,9 +1757,7 @@ class MainWindow(QMainWindow):
         elif k == "ramp":
             self.view.lines = [(self._drape([self.ramp_a, (x, z)]), (1, .8, .2, 1), False)]
         elif k == "layer":
-            what, i = self.paint_what.currentIndex(), self.layer_list.currentRow()
-            rect = edit.paint(st, x, z, r, min(s * dt * 20, 1), h, i if what != 2 else None,
-                              self.texture(self.tex.currentText()) if what != 1 else None, mask=self._mask())
+            rect = edit.paint(st, x, z, r, min(s * dt * 20, 1), h, *self._paint_with(), mask=self._mask())
             self._inv("weights", rect), self._inv("color", rect)
         elif k == "color":
             self._inv("color", edit.paint(st, x, z, r, min(s * dt * 12, 1), h, tint=self.tint))
