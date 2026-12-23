@@ -1,6 +1,17 @@
 {
  "historia": [
   {
+   "wersja": "1.5.0",
+   "pl": ["Obracanie przy stawianiu obiektów: przeciągaj środkowym przyciskiem myszy, a kliknij nim, żeby zmienić oś. Widok przesuwa wtedy Shift + środkowy przycisk.",
+          "Z Ctrl obracanie skacze co 45°, także na okręgach gizma i na kółku myszy.",
+          "Kopiowanie i wklejanie obiektów: Ctrl+C, Ctrl+X i Ctrl+V, także między mapami.",
+          "Kopiowanie położenia i obrotu z jednego obiektu na inne: Ctrl+Shift+C i Ctrl+Shift+V."],
+   "en": ["Rotating while placing objects: drag with the middle mouse button, and click it to change the axis. Shift + middle button then pans the view.",
+          "With Ctrl the rotation jumps by 45°, also on the gizmo rings and the mouse wheel.",
+          "Copying and pasting objects: Ctrl+C, Ctrl+X and Ctrl+V, also between maps.",
+          "Copying the position and rotation of one object to others: Ctrl+Shift+C and Ctrl+Shift+V."]
+  },
+  {
    "wersja": "1.4.1",
    "pl": ["Naprawione: drzewa w podglądzie 3D były wbite w ziemię do połowy pnia. Pliki map były w porządku.",
           "Naprawione: obiekty stawiane pojedynczo, w rzędzie, pędzlem i z OpenStreetMap mogły stanąć za nisko. Te już postawione popraw przyciskiem Na ziemię.",
