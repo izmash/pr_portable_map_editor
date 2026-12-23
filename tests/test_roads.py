@@ -202,3 +202,27 @@ def test_slope_mask_paints_only_slopes(tmp_path):
     assert c(230) == 255 and c(100) == 0 and c(350) == 0 and 8 <= pct <= 15
     edit.paint_everywhere(st, edit.terrain_mask(lv, None, (70, 200)), layer=3)
     assert lv.weights[500, int(350 / lv.px), 3] == 255 and lv.weights[500, int(230 / lv.px), 3] == 0
+
+
+def test_mirrored_texture_folds_at_the_axis(lv, tmp_path):
+    """Jak w siatkach z PR: u = 0 na brzegach i 1 na osi, a wierzchołki leżą na samej osi."""
+    t = roads.Template("lustro", 8, .85, "Tarmac", ("a", "b"), ((1, 1), (1, .5)), (1, 0))
+    r = roads.new_road("a", "lustro", [(-200, -150), (-40, 60), (90, -30), (210, 190)])
+    m = roads.compile_mesh(lv, r, t)
+    P, s = roads.curve(r.ctrl, .05)
+    d = np.array([np.hypot(*(P - q).T).min() for q in m.verts[:, [0, 2]] + m.pos[[0, 2]]])
+    assert np.abs(m.verts[:, 3] - (1 - d / 4)).max() < 0.03 and m.verts[:, 3].max() <= 1 + 1e-6
+    u = m.verts[m.index][..., 3]
+    f = m.verts[m.index][..., 5]                            # druga warstwa bez odbicia: 0..1 w poprzek
+    assert ((f <= .5 + 1e-4).all(1) | (f >= .5 - 1e-4).all(1)).all() and u.min() >= -1e-6
+    v = roads.preview(r, t)
+    assert v[:, 2].max() == pytest.approx(1) and v[:, 2].min() == pytest.approx(0, abs=1e-6)
+    # siatka ze starszej wersji edytora jest rozpoznawana, a nowa nie
+    (lv.path / "Roads").mkdir(parents=True, exist_ok=True)
+    f = lv.path / "Roads" / "a_compiled.mesh"
+    f.write_bytes(m.dump())
+    assert roads.smeared(lv, [r], {"lustro": t}) == set()
+    old = m.verts.copy()
+    old[:, 3] = old[:, 5] * 2
+    f.write_bytes(roads.Mesh(m.pos, old, m.index, m.clusters).dump())
+    assert roads.smeared(lv, [r], {"lustro": t}) == {"a"}

@@ -27,6 +27,7 @@ Samo wypchnięcie kodu nikomu nic nie proponuje. Release na GitHubie nie jest po
 ## Typowa praca
 
 1. **Plik > Nowa mapa z prawdziwego miejsca**: wklej współrzędne albo link z Map Google, kliknij Podgląd, potem Utwórz mapę.
+   Podgląd pokazuje obszar gry (primary) i otoczenie (secondary) z podziałką w metrach i prawdziwymi wysokościami n.p.m.
    Dla gotowego pliku (`.raw`, 16-bitowy `.png`, `.tif`) wybierz **Nowa mapa z heightmapy**.
 2. **Teren > Zakres wysokości i poziom wody**: najniższy i najwyższy punkt mapy w metrach.
 3. Dział **Teren**: podnieś/obniż, wygładź, wyrównaj, nierówności, równy zjazd. Dział **Podłoże**: detal i kolor ziemi.
@@ -72,6 +73,7 @@ Mapa ma 6 warstw detalu, a kolor i detal to osobne rzeczy. Kolor widać z daleka
 - Nowa droga od razu wyrównuje teren i maluje pod sobą podłoże. Obie rzeczy można wyłączyć.
   Po przesunięciu drogi kliknij **Dopasuj teren do tej drogi**. Ślad w starym miejscu zostaje, więc przy dużej
   zmianie lepiej cofnąć (Ctrl+Z) i narysować drogę od nowa.
+- Lista rodzajów dróg pokazuje ich tekstury, a obok wskazanej pozycji duży podgląd.
 - Szerokość wynika z rodzaju drogi, tak jak w BF2Editorze. Droga kończy się na krawędzi mapy.
 - Po zmianie terenu zapis sam dopasowuje siatki dróg, pod którymi teren się ruszył.
 

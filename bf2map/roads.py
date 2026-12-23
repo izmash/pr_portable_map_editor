@@ -38,6 +38,14 @@ class Template:
         sx, sy = self.scale[layer]
         return (2 if self.mirror[layer] else 1) / sx, sx / sy
 
+    def u(self, f, layer: int):
+        """Współrzędna tekstury w poprzek drogi, f: 0 = lewy brzeg, 1 = prawy.
+
+        Lustrzana idzie 0 -> 1 -> 0, tak jak w siatkach z BF2Editora. Gra przycina u do 0..1, więc 0 -> 2 rozmazałoby pół drogi.
+        """
+        f = np.asarray(f, float)
+        return (1 - np.abs(2 * f - 1) if self.mirror[layer] else f) / self.scale[layer][0]
+
 
 def load_templates(objects: str | Path) -> dict[str, Template]:
     """Klucz: nazwa małymi literami."""
@@ -188,12 +196,13 @@ def preview(r: Road, t: Template) -> np.ndarray:
         return np.zeros((0, 7), np.float32)
     L, R, s, a = rb
     k = max(int(np.ceil(t.width / 1.5)), 2)
+    k += k % 2                                                   # wierzchołki na osi, bo tam zawraca lustrzana tekstura
     f = np.linspace(0, 1, k + 1)
     xz = L[:, None] + (R - L)[:, None] * f[None, :, None]
-    (u0, v0), (u1, v1) = t.uv_rate(0), t.uv_rate(1)
+    v0, v1 = t.uv_rate(0)[1], t.uv_rate(1)[1]
     U, S = np.broadcast_to(f, xz.shape[:2]), np.broadcast_to(s[:, None] / t.width, xz.shape[:2])
     A = np.broadcast_to(a[:, None], xz.shape[:2])
-    V = np.concatenate([xz, np.stack([U * u0, S * v0, U * u1, S * v1, A], -1)], -1).astype(np.float32)
+    V = np.concatenate([xz, np.stack([t.u(U, 0), S * v0, t.u(U, 1), S * v1, A], -1)], -1).astype(np.float32)
     q = [V[:-1, :-1], V[1:, :-1], V[:-1, 1:], V[:-1, 1:], V[1:, :-1], V[1:, 1:]]
     return np.stack(q, 2).reshape(-1, 7)
 
@@ -337,17 +346,17 @@ def compile_mesh(lv: Level, r: Road, t: Template, chunk: float = 20.0, holes=())
     A, B = row(L, 0.0), row(R, 1.0)
     P = np.concatenate([np.stack([A[:-1], A[1:], B[:-1]], 1), np.stack([B[:-1], A[1:], B[1:]], 1)])
     P = P[_turn(P) > 1e-6]                      # zawinięte trójkąty w za ciasnych zakrętach odpadają
-    tri = cut(lv, P)
+    tri = cut(lv, P, (lambda q: q[..., 2] - 0.5,) if any(t.mirror) else ())
     for h in holes:
         if len(tri):
             tri = tri[~(edit.polygon_distance(tri[..., 0], tri[..., 1], h) > 0.02).all(1)]
     if not len(tri):
         return None
-    (u0, v0), (u1, v1) = t.uv_rate(0), t.uv_rate(1)
+    v0, v1 = t.uv_rate(0)[1], t.uv_rate(1)[1]
 
     def uva(V):
         q = V[:, 3] / t.width
-        return np.column_stack([V[:, 2] * u0, q * v0, V[:, 2] * u1, q * v1, V[:, 4]])
+        return np.column_stack([t.u(V[:, 2], 0), q * v0, t.u(V[:, 2], 1), q * v1, V[:, 4]])
     return weld(lv, tri, np.minimum((tri[..., 3].mean(1) / chunk).astype(int), 10 ** 6), uva, r.prio)
 
 
@@ -594,6 +603,21 @@ def relink(roads: list[Road], disk: dict[str, Road]) -> None:
     for r in roads:
         r.saved = disk.get(r.name)
         r.spline = r.saved.spline if r.saved else 0
+
+
+def smeared(lv: Level, roads: list[Road], templates: dict[str, Template]) -> set[str]:
+    """Drogi zapisane przez wersje do 1.0.1, w których lustrzana tekstura miała u od 0 do 2. Trzeba je zapisać od nowa."""
+    out = set()
+    for r in roads:
+        t, f = templates.get(r.template.lower()), lv.path / "Roads" / f"{r.name}_compiled.mesh"
+        if t and t.mirror[0] and r.usable and f.exists():
+            try:
+                u = parse_mesh(f.read_bytes()).verts[:, 3] * t.scale[0][0]
+            except (OSError, ValueError, struct.error):
+                continue
+            if (u > 1.05).mean() > 0.25 and (u > 1.999).mean() > 0.05:      # w siatkach BF2Editora to najwyżej pojedyncze strzępy
+                out.add(r.name)
+    return out
 
 
 def export(lv: Level, roads: list[Road], templates: dict[str, Template], bk: Backup,

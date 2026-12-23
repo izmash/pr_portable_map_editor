@@ -33,6 +33,7 @@ The language follows Windows (Polish, otherwise English). Change it in **Help > 
 ## Typical workflow
 
 1. **File > New map from a real place**: paste coordinates or a Google Maps link, click Preview, then Create map.
+   The preview shows the playable area (primary) and the surroundings (secondary) with a scale in metres and real heights above sea level.
    For a ready file (`.raw`, 16-bit `.png`, `.tif`) choose **New map from a heightmap**.
 2. **Terrain > Height range and water level**: the lowest and highest point of the map in metres.
 3. **Terrain** section: raise/lower, smooth, flatten, roughen, even ramp. **Ground** section: ground detail and colour.
@@ -81,6 +82,7 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
 - A new road levels the terrain and paints the ground beneath it. Both can be turned off.
   After moving a road click **Fit the terrain to this road**. The trace in the old place stays, so for a big change it is better
   to undo (Ctrl+Z) and draw the road again.
+- The list of road types shows their textures, with a large preview next to the highlighted one.
 - The width comes from the road type, as in BF2Editor. A road ends at the map edge.
 - After terrain changes, saving refits the meshes of roads whose ground has moved.
 

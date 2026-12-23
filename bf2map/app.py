@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +30,8 @@ from .ui_map import MapTools
 from .ui_mech import MechTools
 from .ui_objects import ObjectTools
 from .ui_sky import SkyTools
+from .ui_preview import AreaPreview
+from .ui_roads import BIG, RoadBox, Thumbs
 from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPage, bold_keys, fit, group, icon
 from .ui_palette import Palette
 from .ui_sound import SoundTools
@@ -196,7 +199,9 @@ class LocationDialog(QDialog):
         self.osm = QCheckBox(_t("Potem wczytaj drogi z OpenStreetMap"))
         self.sat = spin(0.9, 0, 2, 0.05, 2)
         self.bri = spin(0.85, 0.2, 2, 0.05, 2)
-        self.preview = QLabel(_t("Wpisz współrzędne\ni kliknij Podgląd"), alignment=Qt.AlignCenter)
+        self.preview = AreaPreview()
+        self.preview.clear(_t("Wpisz współrzędne\ni kliknij Podgląd"))
+        self.shown = None                               # współrzędne i rozmiar, dla których pobrano podgląd
         if not from_file:
             for w in (self.photo, self.classify, self.osm):
                 w.setChecked(True)
@@ -205,9 +210,15 @@ class LocationDialog(QDialog):
             f.addRow(_t("Nasycenie zdjęcia"), self.sat)
             self.pv = QPushButton(_t("Podgląd"), clicked=self._preview)
             f.addRow("", self.pv)
-            self.preview.setFixedSize(380, 380)
-            self.preview.setStyleSheet("background:#20262a;color:#9ab")
-            lay.addWidget(self.preview)
+            side = QVBoxLayout()
+            lay.addLayout(side)
+            side.addWidget(self.preview)
+            self.far = QCheckBox(_t("Pokaż otoczenie (secondary)"), checked=True)
+            self.far.toggled.connect(self.preview.set_far)
+            side.addWidget(self.far)
+            side.addStretch(1)
+            self.size.currentIndexChanged.connect(self._resized)
+            self._resized()
             note = QLabel(_t("Polska: teren 1 m i ortofotomapa z Geoportalu.\nReszta świata: ok. 10–30 m, zdjęcia Sentinel-2."))
             note.setStyleSheet("color:gray")
             f.addRow("", note)
@@ -218,31 +229,45 @@ class LocationDialog(QDialog):
         if p:
             self.file.setText(p)
 
+    def _resized(self, *_):
+        _, n, s = SIZES[self.size.currentIndex()]
+        self.preview.set_world((n - 1) * s)
+        if self.shown and self.pv.isEnabled():
+            self._preview()
+
     def _preview(self):
         try:
             lat, lon = geo.parse_coords(self.coords.text())
         except ValueError as e:
-            self.preview.setText(str(e))
+            self.preview.clear(str(e))
             return
         _, n, s = SIZES[self.size.currentIndex()]
         w = (n - 1) * s
         self.pv.setEnabled(False)
-        self.preview.setText(_t("Pobieram podgląd…"))
+        self.preview.clear(_t("Pobieram podgląd…"))
+        key = self.coords.text(), self.size.currentIndex()
 
         def job(progress):
             fr = geo.Frame(lat, lon)
-            h, _ = geo.elevation(fr, -w / 2, -w / 2, w, 129, progress, detailed=False)
-            return geo.photo(fr, -w / 2, -w / 2, w, 512, progress), h
+            with ThreadPoolExecutor(3) as ex:           # serwery odpowiadają wolno, więc wszystko naraz
+                h = ex.submit(geo.elevation, fr, -1.5 * w, -1.5 * w, 3 * w, 289, progress, False)
+                far = ex.submit(geo.photo, fr, -1.5 * w, -1.5 * w, 3 * w, 512, progress)
+                near = ex.submit(geo.photo, fr, -w / 2, -w / 2, w, 512, progress)
+                return near.result(), far.result()[0], h.result()[0]
 
         def ok(res):
-            (img, src), h = res
-            self.preview.setPixmap(pixmap(img, 380))
-            self.preview.setToolTip(src)
-            self.setWindowTitle(_t("{0}. Teren ok. {1:.0f}–{2:.0f} m n.p.m.").format(src, h.min(), h.max()))
+            (img, src), far, h = res
             self.pv.setEnabled(True)
+            if key[1] != self.size.currentIndex():      # rozmiar zmieniony w trakcie pobierania
+                self._preview()
+                return
+            self.shown, near = key, h[96:193, 96:193]
+            self.preview.show_data(img, far, near, h)
+            self.preview.setToolTip(src)
+            self.setWindowTitle(_t("{0}. Teren ok. {1:.0f}–{2:.0f} m n.p.m.").format(src, near.min(), near.max()))
 
         def bad(msg):
-            self.preview.setText(msg)
+            self.preview.clear(msg)
             self.pv.setEnabled(True)
         self.worker = Worker(job, self)
         self.worker.done.connect(ok)
@@ -381,15 +406,16 @@ class OsmDialog(QDialog):
         for r, k in enumerate(osm.KINDS, 1):
             px = QPixmap(14, 14)
             px.fill(QColor(KIND_COLORS[k.key]))
-            on, n, combo = QCheckBox(k.label), QLabel("–"), QComboBox()
+            on, n, combo = QCheckBox(k.label), QLabel("–"), RoadBox()
             on.setIcon(QIcon(px))
             n.setMinimumWidth(n.fontMetrics().horizontalAdvance(_t("9999, razem 999.9 km")) + 8)
             on.setChecked(k.on)
             on.toggled.connect(self.redraw)
-            combo.setMaxVisibleItems(25)
             for i in range(win.road_type.count()):
                 combo.addItem(win.road_type.itemText(i), win.road_type.itemData(i))
             combo.setCurrentIndex(max(combo.findData(k.template.lower()), 0))
+            combo.set_thumbs(win.thumbs)
+            combo.setMinimumContentsLength(27)
             for c, w in enumerate((on, n, combo)):
                 g.addWidget(w, r, c)
             self.rows[k.key] = on, n, combo
@@ -981,8 +1007,7 @@ class MainWindow(QMainWindow):
         self.road_list.currentRowChanged.connect(self._road_selected)
         self.road_list.itemDoubleClicked.connect(self._goto_road)
         f.addRow(self.road_list)
-        self.road_type = QComboBox()
-        self.road_type.setMaxVisibleItems(25)
+        self.road_type = RoadBox()
         self.road_type.currentIndexChanged.connect(self._road_type_changed)
         f.addRow(_t("Rodzaj drogi"), self.road_type)
         self.road_view = QLabel(alignment=Qt.AlignCenter)
@@ -1087,8 +1112,7 @@ class MainWindow(QMainWindow):
         self.junc_radius = spin(6, 0, 40, 1, 1, " m")
         self.junc_radius.valueChanged.connect(self._junc_params)
         f.addRow(_t("Promień łuków"), self.junc_radius)
-        self.junc_type = QComboBox()
-        self.junc_type.setMaxVisibleItems(25)
+        self.junc_type = RoadBox()
         self.junc_type.currentIndexChanged.connect(self._junc_params)
         f.addRow(_t("Nawierzchnia"), self.junc_type)
         self.junc_level = QCheckBox(_t("Wyrównuj teren na nowych skrzyżowaniach"))
@@ -1196,12 +1220,15 @@ class MainWindow(QMainWindow):
         self._filling = False
         self.templates = roads.load_templates(self.mod / "objects")
         self.view._road_tex.clear()
+        self.thumbs = Thumbs(self.mod, self.templates)
+        self.road_type.set_thumbs(self.thumbs)
         self._fill_road_types()
         self._filling = True
         self.junc_type.clear()
         self.junc_type.addItem(_t("jak najważniejsza droga"), "")
         for k in sorted(self.templates):
             self.junc_type.addItem(self.templates[k].name, k)
+        self.junc_type.set_thumbs(self.thumbs)
         self._filling = False
         self._looks.clear()
         self.meshes = growth.Meshes(self.mod / "objects")
@@ -1578,6 +1605,7 @@ class MainWindow(QMainWindow):
             redo = {j for j in now.keys() | self.junc_disk.keys() if now.get(j) != self.junc_disk.get(j)}
             under = {n for j in redo for k in (now.get(j), self.junc_disk.get(j)) if k for n in (q[0] for q in k[1])}
             moved |= under & {r.name for r in self.roads}       # pod skrzyżowaniem droga ma wyciętą siatkę
+            moved |= roads.smeared(lv, self.roads, self.templates)
             road_work = self.roads_dirty or moved
             junc_work = redo or self.junc_dirty or "junctions" in lv.dirty or any(
                 q[0] in moved for k in now.values() for q in k[1])
@@ -1957,11 +1985,7 @@ class MainWindow(QMainWindow):
         t = self._tpl()
         self.road_view.clear()
         if t:
-            img = self._road_images(t.name.lower())[0]
-            if img is not None:
-                a = img[..., 3:].astype(np.float32) / 255
-                rgb = (img[..., :3] * a + np.array([74, 82, 52]) * (1 - a)).astype(np.uint8)
-                self.road_view.setPixmap(pixmap(rgb, 130))
+            self.road_view.setPixmap(self.thumbs.get(t.name.lower(), BIG).scaledToWidth(300, Qt.SmoothTransformation))
         self._road_layer_default()
 
     def _road_layer_default(self):

@@ -1005,5 +1005,11 @@
  "GitHub nie udostępnił jeszcze nowych plików. Spróbuj za kilka minut.": "GitHub has not published the new files yet. Try again in a few minutes.",
  "Instaluję biblioteki…": "Installing libraries…",
  "Sprawdzam nową wersję…": "Checking the new version…",
- "Nowa wersja nie uruchamia się na tym komputerze, więc zostaje obecna.\n\n{0}": "The new version does not start on this computer, so the current one stays.\n\n{0}"
+ "Nowa wersja nie uruchamia się na tym komputerze, więc zostaje obecna.\n\n{0}": "The new version does not start on this computer, so the current one stays.\n\n{0}",
+ "Secondary (otoczenie)": "Secondary (surroundings)",
+ "Primary (obszar gry)": "Primary (playable area)",
+ "metry od środka mapy, północ u góry": "metres from the map centre, north at the top",
+ "Pokaż otoczenie (secondary)": "Show surroundings (secondary)",
+ "{0:.0f}–{1:.0f} m n.p.m.": "{0:.0f}–{1:.0f} m a.s.l.",
+ "różnica {0:.0f} m": "difference {0:.0f} m"
 }
