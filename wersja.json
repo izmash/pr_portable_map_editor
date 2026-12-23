@@ -1,6 +1,17 @@
 {
  "historia": [
   {
+   "wersja": "1.3.0",
+   "pl": ["Naprawione: na skrzyżowaniach przy zakrętach zostawały kliny obok łuków. Otwórz mapę ze skrzyżowaniami i zapisz ją jeszcze raz.",
+          "Gizmo do obiektów: strzałki przesuwają (Ctrl+1), okręgi obracają (Ctrl+2).",
+          "Dwuklik na obiekcie otwiera okno z dokładnymi wartościami, także dla kilku zaznaczonych.",
+          "Przyciąganie obiektów do siatki (Ctrl+3) i do sąsiednich obiektów (Ctrl+4)."],
+   "en": ["Fixed: junctions at bends left wedges next to the rounded corners. Open a map with junctions and save it again.",
+          "Object gizmo: arrows move (Ctrl+1), rings rotate (Ctrl+2).",
+          "Double-clicking an object opens a window with exact values, also for several selected objects.",
+          "Objects snap to a grid (Ctrl+3) and to neighbouring objects (Ctrl+4)."]
+  },
+  {
    "wersja": "1.2.0",
    "pl": ["Nowa pusta mapa: równa płaszczyzna od zera, z wybranym rozmiarem, podłożem, wysokością i poziomem wody.",
           "Obrazki roślin w zestawach drzew i trawy: na liście, w zestawach z innych map, w tabeli roślin i na liście modeli.",
