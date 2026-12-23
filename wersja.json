@@ -1,6 +1,15 @@
 {
  "historia": [
   {
+   "wersja": "1.2.0",
+   "pl": ["Nowa pusta mapa: równa płaszczyzna od zera, z wybranym rozmiarem, podłożem, wysokością i poziomem wody.",
+          "Obrazki roślin w zestawach drzew i trawy: na liście, w zestawach z innych map, w tabeli roślin i na liście modeli.",
+          "Naprawione: pnie palm, oliwek i części innych drzew były w podglądzie 3D prawie białe."],
+   "en": ["New blank map: a level plain from scratch, with the size, ground, height and water level you choose.",
+          "Plant pictures in tree and grass sets: on the list, in sets from other maps, in the plant table and in the model list.",
+          "Fixed: trunks of palms, olives and some other trees were almost white in the 3D view."]
+  },
+  {
    "wersja": "1.1.0",
    "pl": ["Naprawione: drogi z lustrzaną teksturą (np. highway, Muttrah) miały w grze rozmazaną połowę. Otwórz mapę z takimi drogami i zapisz ją jeszcze raz.",
           "Podgląd tekstury przy każdym rodzaju drogi na liście.",
