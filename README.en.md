@@ -162,6 +162,8 @@ Code: `bf2map/walk.py`.
 - **Objects > Place buildings from OpenStreetMap**: houses of similar size in their real places. Untick models you do not want.
 - **Trench from objects**: ready-made trench modules laid along a drawn line (see below).
 - **Power line** and **Pipeline**: poles with cables and pipes laid along a drawn line (see below).
+- Objects stand on the ground with the anchor point of the model (`anchor` + `anchorOffset`), as in BF2Editor. The height above ground
+  is measured from it.
 - F7 shows and hides objects. Smoke and fire are in the category “Effects (smoke, fire…)”.
 
 ### Smoke and fire

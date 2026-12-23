@@ -239,7 +239,8 @@ class ValuesDialog(QDialog):
         self.filling = False
 
     def _above(self):
-        self.above.setValue(self.num["y"].value() - float(self.t.lv.height_at(self.num["x"].value(), self.num["z"].value())))
+        o = self.one.moved(**{n: q.value() for n, q in self.num.items()})
+        self.above.setValue(o.y - self.t._rest(o))
 
     def apply(self, k):
         if self.filling:
@@ -248,7 +249,7 @@ class ValuesDialog(QDialog):
         v = {n: q.value() for n, q in self.num.items()}
         if self.one:
             if k == "above":
-                self.num["y"].setValue(self.above.value() + float(self.t.lv.height_at(v["x"], v["z"])))
+                self.num["y"].setValue(self.above.value() + self.t._rest(self.one.moved(**v)))
                 v["y"] = self.num["y"].value()
             else:
                 self._above()

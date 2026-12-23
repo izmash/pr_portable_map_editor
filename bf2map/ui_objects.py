@@ -597,7 +597,7 @@ class ObjectTools(Ext):
             q.setEnabled(one is not None)
             q.setValue(getattr(one, k) if one else 0)
         if one:
-            g = one.y - float(self.lv.height_at(one.x, one.z))
+            g = one.y - self._rest(one)
             t = _t("<b>{0}</b><br>{1:+.2f} m względem ziemi").format(one.name, g)
             if self.lib and one.name.lower() not in self.lib.templates:
                 t += _t("<br>Nie znam tego szablonu. Obiekt zostanie w pliku bez zmian.")
@@ -656,7 +656,10 @@ class ObjectTools(Ext):
         self.change(fn)
 
     def to_ground(self):
-        self.change(lambda o: o.moved(y=float(self.lv.height_at(o.x, o.z))))
+        self.change(lambda o: o.moved(y=self._rest(o)))
+
+    def _rest(self, o) -> float:
+        return ob.rest(self.lv, o, self.lib.base(o.name) if self.lib else 0.0)
 
     def _size(self, name):
         b = self.lib.bounds(name.lower()) if self.lib else None
@@ -665,7 +668,8 @@ class ObjectTools(Ext):
     def to_slope(self):
         def fn(o):
             a = ob.tilt(self.lv, o.x, o.z, o.yaw, self._size(o.name))
-            return o.moved(yaw=a[0], pitch=a[1], roll=a[2], y=float(self.lv.height_at(o.x, o.z)))
+            o = o.moved(yaw=a[0], pitch=a[1], roll=a[2])
+            return o.moved(y=self._rest(o))
         self.change(fn)
 
     def upright(self):
@@ -763,10 +767,11 @@ class ObjectTools(Ext):
         if not n:
             return []
         if self.tool == "objadd":
-            o = ob.place(self.lv, n, *p, self.yaw, self.lift.value(), self.lean.isChecked(), self._size(n))
+            how = self.yaw, self.lift.value(), self.lean.isChecked(), self._size(n), self.lib.base(n)
+            o = ob.place(self.lv, n, *p, *how)
             if not self.busy and (self.snap_grid.isChecked() or self.snap_obj.isChecked()):
                 d = self._snap(ob.arrays([o]), [n])
-                o = ob.place(self.lv, n, o.x + d[0], o.z + d[2], self.yaw, self.lift.value(), self.lean.isChecked(), self._size(n))
+                o = ob.place(self.lv, n, o.x + d[0], o.z + d[2], *how)
             return [o]
         if self.tool == "objline":
             P = self.pts + ([p] if p and (not self.pts or math.dist(p, self.pts[-1]) > 0.5) else [])
@@ -880,7 +885,7 @@ class ObjectTools(Ext):
             new = len(keep) != len(self.objs)
             self.objs = keep
         else:
-            new = self.scatter.dab(self.lv, names, x, z, r, self.space.value(), self.lean.isChecked(), self.lift.value(), self._free)
+            new = self.scatter.dab(self.lv, names, x, z, r, self.space.value(), self.lean.isChecked(), self.lift.value(), self._free, self.lib.base)
             self.objs = self.objs + new
         if new:
             self.refresh()

@@ -98,7 +98,7 @@ houses = [o for o in O if (k := lib.templates.get(o.name.lower())) and "/buildin
 inside, n = None, 0
 for o in houses[:14]:
     V.eye = np.array([o.x, float(lv.height_at(o.x, o.z)) + 1.5, o.z])
-    assert V.start_walk(lib, w.meshes.file)
+    assert V.start_walk(lib, w.meshes.file, w.meshes.anchor)
     s, W = V.soldier, V.soldier.world
     b = lib.bounds(o.name.lower())
     r = float(np.hypot(*np.abs(np.array(b)[:, [0, 2]]).max(0))) + 2

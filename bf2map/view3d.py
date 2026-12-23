@@ -90,14 +90,14 @@ void main(){
   frag = vec4(mix(c, fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, dist) : 0.55 * smoothstep(1500.0, 9000.0, dist)), 1);
 }"""
 _CVS = """#version 330
-uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size;
+uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, sink;
 in vec3 pos, nrm; in vec2 uv; in vec4 inst; out vec2 t; out float sel; out vec3 wp, N;
 void main(){
   float a = radians(inst.z), c = cos(a), s = sin(a);
   vec2 w = inst.xy + vec2(pos.x * c + pos.z * s, -pos.x * s + pos.z * c);
   float n = float(textureSize(hmap, 0).x);
   float h = texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r;
-  wp = vec3(w.x, h + pos.y - 0.25, w.y); gl_Position = mvp * vec4(wp, 1); t = uv; sel = inst.w;
+  wp = vec3(w.x, h + pos.y - sink, w.y); gl_Position = mvp * vec4(wp, 1); t = uv; sel = inst.w;
   N = vec3(nrm.x * c + nrm.z * s, nrm.y, -nrm.x * s + nrm.z * c);
 }"""
 # Liście jak w RaShaderLeaf.fx: alfa razy 2 i światło z obu stron. Zamiast losowych punktów gry miękką krawędź
@@ -1269,14 +1269,14 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         C["mvp"].write(mvp)
         self._light(C)
         C["hmap"].value, C["tex"].value, C["half_size"].value = 0, 1, lv.half
-        C["lit"].value = 0
+        C["lit"].value, C["sink"].value = 0, 0.25
         self._soft(True)
         for name, d in self._clump_data.items():
             if len(d) and name in self._clumps:
                 vao, _, tex = self._clumps[name]
                 tex.use(1)
                 vao.render(moderngl.TRIANGLES, instances=len(d))
-        C["lit"].value = 1
+        C["lit"].value, C["sink"].value = 1, 0.0
         self._draw_trees()
         self._soft(False)
         self._draw_grass(mvp)
@@ -1385,8 +1385,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
     # ---- żołnierz ----
     soldier: walk.Soldier | None = None
 
-    def start_walk(self, lib, tree_file=lambda name: None) -> bool:
-        """Stawia żołnierza tam, gdzie patrzy środek widoku. lib: biblioteka obiektów albo None, tree_file: siatka drzewa."""
+    def start_walk(self, lib, tree_file=lambda name: None, tree_base=lambda name: np.zeros(3)) -> bool:
+        """Stawia żołnierza tam, gdzie patrzy środek widoku. lib: biblioteka obiektów albo None, tree_file: siatka drzewa,
+        tree_base: jego punkt leżący na ziemi."""
         if self.lv is None or self.soldier:
             return False
         lv, e = self.lv, self.eye
@@ -1404,8 +1405,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             if f and len(d):
                 T, zero = W.file(f), np.zeros(len(d))
                 if len(T):
-                    W.add(np.column_stack([d[:, 0], lv.height_at(d[:, 0], d[:, 1]) - 0.25, d[:, 1]]), ob.rotation(d[:, 2], zero, zero),
-                          zero, [name], lambda n, T=T: T)
+                    R = ob.rotation(d[:, 2], zero, zero)
+                    W.add(np.column_stack([d[:, 0], lv.height_at(d[:, 0], d[:, 1]), d[:, 1]]) - R @ tree_base(name), R, zero,
+                          [name], lambda n, T=T: T)
         self.soldier = walk.Soldier(W, np.zeros(3))
         self.soldier.place(x, z)
         self._free = self.eye.copy(), self.yaw, self.pitch

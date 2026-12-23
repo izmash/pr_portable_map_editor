@@ -50,6 +50,25 @@ class Tpl:
         return "/".join(p[:3]) or _t("inne")
 
 
+def anchor(con: Path, name: str) -> np.ndarray:
+    """Punkt modelu, który ma leżeć na ziemi: anchor + anchorOffset z .con i .tweak. Zgadza się co do 3 mm z drzewami
+    skompilowanymi przez BF2Editor (161 modeli) i z tym, jak BF2Editor stawia pojedyncze obiekty."""
+    out, now, name = {"objecttemplate.anchor": (0.0, 0.0, 0.0), "objecttemplate.anchoroffset": (0.0, 0.0, 0.0)}, "", name.lower()
+    for f in (Path(con), Path(con).with_suffix(".tweak")):
+        try:
+            text = f.read_bytes().decode("latin-1")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            q = line.split()
+            k = q[0].lower() if len(q) > 1 else ""
+            if k == "objecttemplate.create" or k.startswith("objecttemplate.active"):
+                now = q[-1].lower()
+            elif k in out and now == name:
+                out[k] = _vec(q[1])
+    return np.sum(list(out.values()), axis=0)
+
+
 def _vec(s: str) -> tuple[float, float, float]:
     try:
         v = [float(q) for q in s.split("/")]
@@ -114,6 +133,7 @@ class Library:
         self.vehicles: Counter = Counter()                  # co stawiają spawnery i na ilu mapach
         self._local: set[str] = set()
         self._bounds: dict[str, tuple | None] = {}
+        self._anchors: dict[str, float] = {}
 
     def _add(self, root: Path, prefix: str, old: dict, progress=lambda s: None, stop=lambda: False) -> dict:
         cons, meshes = _scan(root, stop)
@@ -199,6 +219,7 @@ class Library:
         self.templates, self.meshes = dict(self._base[0]), dict(self._base[1])
         for k in self._local:
             self._bounds.pop(k, None)
+            self._anchors.pop(k, None)
         self._local = set()
         for sub in ("objects", "staticobjects"):
             if path and (path / sub).is_dir():
@@ -236,6 +257,14 @@ class Library:
                 lo, hi = np.minimum(lo, c[:, :3].min(0)), np.maximum(hi, c[:, :3].max(0))
             self._bounds[name] = (lo, hi) if np.isfinite(lo).all() else None
         return self._bounds[name]
+
+    def base(self, name: str) -> float:
+        """Wysokość punktu modelu, który ma leżeć na ziemi. Zwykle ujemna, bo środek modelu bywa w połowie wysokości."""
+        name = name.lower()
+        if name not in self._anchors:
+            t = self.templates.get(name)
+            self._anchors[name] = float(anchor(t.con, name)[1]) if t else 0.0
+        return self._anchors[name]
 
     def placeable(self) -> list[Tpl]:
         out = []
@@ -413,11 +442,17 @@ def tilt(lv: Level, x: float, z: float, yaw: float, size: float = 2.0) -> tuple[
     return angles(np.stack([np.cross(up, f), up, f], 1))
 
 
+def rest(lv: Level, o: Obj, base: float) -> float:
+    """Wysokość, na której obiekt stoi na ziemi. base: Library.base()."""
+    v = rotation(o.yaw, o.pitch, o.roll) @ np.array([0, base, 0])
+    return float(lv.height_at(o.x + v[0], o.z + v[2])) - float(v[1])
+
+
 def place(lv: Level, name: str, x: float, z: float, yaw: float = 0.0, lift: float = 0.0, lean: bool = False,
-          size: float = 2.0) -> Obj:
+          size: float = 2.0, base: float = 0.0) -> Obj:
     a = tilt(lv, x, z, yaw, size) if lean else (yaw, 0.0, 0.0)
-    return Obj(name, 0, 0, 0).moved(x=x, y=float(lv.height_at(x, z)) + lift, z=z, yaw=(a[0] + 180) % 360 - 180, pitch=a[1],
-                                   roll=a[2])
+    o = Obj(name, 0, 0, 0).moved(x=x, z=z, yaw=(a[0] + 180) % 360 - 180, pitch=a[1], roll=a[2])
+    return o.moved(y=rest(lv, o, base) + lift)
 
 
 def along(lv: Level, lib: Library, name: str, pts, spacing: float = 0.0, slope: bool = True, flip: bool = False,
@@ -438,7 +473,7 @@ def along(lv: Level, lib: Library, name: str, pts, spacing: float = 0.0, slope: 
         for v in np.linspace(0, s[-1], n + 1):
             q, e = at(v), at(min(v + 1, s[-1])) - at(max(v - 1, 0))
             yaw = np.degrees(np.arctan2(e[0], e[1])) if ax == 2 else np.degrees(np.arctan2(-e[1], e[0]))
-            out.append(place(lv, name, *q, yaw + 180 * flip, lift))
+            out.append(place(lv, name, *q, yaw + 180 * flip, lift, base=lib.base(name)))
         return out
     for a, c in zip(P[:-1], P[1:]):
         e = c - a
@@ -457,7 +492,7 @@ def along(lv: Level, lib: Library, name: str, pts, spacing: float = 0.0, slope: 
             else:
                 rot = np.degrees(np.arctan2(-sg * e[1], sg * e[0])), 0.0, g * sg
             m = mid.copy()
-            m[1] = 0
+            m[1] = lib.base(name)
             c0 = (p0 + p1) / 2
             k = np.linspace(0, 1, 9)                        # na garbie element idzie trochę wyżej, w dołku niżej
             mean = float(np.mean(lv.height_at(p0[0] + (p1[0] - p0[0]) * k, p0[1] + (p1[1] - p0[1]) * k)))
@@ -472,7 +507,8 @@ class Scatter:
     def __init__(self, taken: np.ndarray, seed: int):
         self.rng, self.taken = np.random.default_rng(seed), [tuple(p) for p in np.asarray(taken, float).reshape(-1, 2)]
 
-    def dab(self, lv: Level, names: list[str], x, z, radius, gap: float, lean=True, lift=0.0, ok=lambda x, z: True) -> list[Obj]:
+    def dab(self, lv: Level, names: list[str], x, z, radius, gap: float, lean=True, lift=0.0, ok=lambda x, z: True,
+            base=lambda name: 0.0) -> list[Obj]:
         out = []
         for _ in range(int(np.clip((radius / max(gap, 0.5)) ** 2 * 2, 1, 60))):
             a, r = self.rng.uniform(0, 2 * np.pi), radius * self.rng.random() ** 0.5
@@ -481,7 +517,8 @@ class Scatter:
             if max(map(abs, p)) > lv.half or (len(near) and np.hypot(near[:, 0] - p[0], near[:, 1] - p[1]).min() < gap) or not ok(*p):
                 continue
             self.taken.append(p)
-            out.append(place(lv, names[int(self.rng.integers(len(names)))], *p, float(self.rng.uniform(-180, 180)), lift, lean))
+            n = names[int(self.rng.integers(len(names)))]
+            out.append(place(lv, n, *p, float(self.rng.uniform(-180, 180)), lift, lean, base=base(n)))
         return out
 
 
@@ -570,7 +607,7 @@ def buildings(lv: Level, lib: Library, outlines: list[np.ndarray], palette: list
         yaw += 180 * int(rng.integers(2))
         q = np.array([c[0], 0, c[1]]) - rotation(yaw, 0, 0) @ np.array([mid[0], 0, mid[2]])
         o = place(lv, lib.templates[n].name, q[0], q[2], yaw)
-        out.append(o.moved(y=float(lv.height_at(*c))))
+        out.append(o.moved(y=float(lv.height_at(*c)) - lib.base(n)))
     return out, skip
 
 
@@ -599,7 +636,7 @@ def flatten(st: edit.Stroke, objs: list[Obj], lib: Library, shoulder: float = 4.
         f = f * f * (3 - 2 * f)
         st.touch("height", lo[1], hi[1], lo[0], hi[0])
         h = lv.height[lo[1]:hi[1], lo[0]:hi[0]]
-        h += (o.y - h) * f.astype(np.float32)
+        h += (o.y + lib.base(o.name) - h) * f.astype(np.float32)
         lv.dirty.add("height")
         r = (lo[1], hi[1], lo[0], hi[0])
         box = r if box is None else (min(box[0], r[0]), max(box[1], r[1]), min(box[2], r[2]), max(box[3], r[3]))
@@ -614,6 +651,9 @@ class Problem:
     x: float
     z: float
     index: int = -1
+
+
+_CABLE = re.compile(r"cables?[_\d]")                       # kable wiszą na słupach, a słup to cablepole
 
 
 def check(lv: Level, lib: Library, objs: list[Obj], road_mask=None) -> list[Problem]:
@@ -655,10 +695,13 @@ def check(lv: Level, lib: Library, objs: list[Obj], road_mask=None) -> list[Prob
         q = g @ rotation(o.yaw, o.pitch, o.roll).T + o.pos
         gap = q[:, 1] - lv.height_at(np.clip(q[:, 0], -lv.half, lv.half), np.clip(q[:, 2], -lv.half, lv.half))
         size = float((hi - lo).max())
-        if gap.min() > max(0.35, size * 0.02) and not supported(i, float(q[:, 1].min())):
+        if gap.min() > max(0.35, size * 0.02) and not _CABLE.match(n) and not supported(i, float(q[:, 1].min())):
             p(_t("Wisi w powietrzu"), _t("{0:.1f} m nad ziemią").format(gap.min()))
         elif gap.max() < -0.1:
             p(_t("Zakopany"), _t("cały pod ziemią, {0:.1f} m").format(-gap.max()))
+        elif lib.base(n) < -1 and "trench" not in n and abs(o.y - float(lv.height_at(o.x, o.z))) < 0.3 \
+                and o.y - rest(lv, o, lib.base(n)) < lib.base(n) * 0.7:
+            p(_t("Za nisko"), _t("środek modelu leży na ziemi, powinien stać {0:.1f} m wyżej (przycisk Na ziemię)").format(-lib.base(n)))
         elif road_mask is not None and hi[1] - lo[1] > 1.2 and 7 < size < 60 and not _ON_ROAD.search(n) and road_mask(o.x, o.z):
             p(_t("Na drodze"), _t("stoi na drodze"))
     return out

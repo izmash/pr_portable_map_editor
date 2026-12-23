@@ -154,6 +154,7 @@ Kod: `bf2map/walk.py`.
 - **Obiekty > Postaw budynki z OpenStreetMap**: domy podobnej wielkości w prawdziwych miejscach. Odznacz modele, których nie chcesz.
 - **Okop z obiektów**: gotowe moduły okopów układane wzdłuż narysowanej linii (opis niżej).
 - **Linia słupów** i **Rurociąg**: słupy z kablami i rury układane wzdłuż narysowanej linii (opis niżej).
+- Obiekty stają na ziemi punktem zaczepienia modelu (`anchor` + `anchorOffset`), tak jak w BF2Editorze. „Nad ziemią” liczy się od niego.
 - F7 włącza i wyłącza obiekty w podglądzie. Dym i ogień są w kategorii „Efekty (dym, ogień…)”.
 
 ### Dym i ogień

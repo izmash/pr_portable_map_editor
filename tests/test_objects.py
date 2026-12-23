@@ -84,7 +84,7 @@ def test_fence_touches_end_to_end(lib, lv, flip):
     ends = []
     for o in objs:
         m = (lo + hi) / 2
-        e = np.array([[lo[0], 0, m[2]], [hi[0], 0, m[2]]]) @ O.rotation(o.yaw, o.pitch, o.roll).T + o.pos
+        e = np.array([[lo[0], lib.base(n), m[2]], [hi[0], lib.base(n), m[2]]]) @ O.rotation(o.yaw, o.pitch, o.roll).T + o.pos
         assert np.abs(e[:, 1] - lv.height_at(e[:, 0], e[:, 2])).max() < 0.35
         ends.append(e[::-1] if flip else e)
     ends = np.array(ends)
@@ -167,3 +167,30 @@ def test_library_load_can_be_stopped(tmp_path):
         O.Library(tmp_path).load(cache, stop=lambda: True)
     assert not cache.exists()
     assert "a" in O.Library(tmp_path).load(cache).templates and cache.exists()
+
+
+def test_object_stands_on_its_anchor(tmp_path, lv):
+    (tmp_path / "wall.con").write_text("ObjectTemplate.create SimpleObject wall\nObjectTemplate.anchor 0/-2/0\ninclude wall.tweak\n"
+                                       "ObjectTemplate.create SimpleObject wall_part\nObjectTemplate.anchor 0/-9/0\n")
+    (tmp_path / "wall.tweak").write_text("ObjectTemplate.activeSafe SimpleObject wall\nObjectTemplate.anchorOffset 0/0.5/0\n")
+    assert O.anchor(tmp_path / "wall.con", "Wall").tolist() == [0, -1.5, 0]
+    assert O.anchor(tmp_path / "wall.con", "wall_part").tolist() == [0, -9, 0]
+    lib = O.Library(tmp_path)
+    lib.templates["wall"] = O.Tpl("wall", "simpleobject", str(tmp_path / "wall.con"), "/objects/staticobjects/wall")
+    lib._bounds["wall"] = np.array([-5, -1.5, -0.2]), np.array([5, 1.5, 0.2])
+    lv.height[:] = 30
+    h = float(lv.height_at(3, 4))
+    assert lib.base("WALL") == -1.5 and lib.base("nieznany") == 0
+    assert abs(O.place(lv, "wall", 3, 4, base=lib.base("wall")).y - h - 1.5) < 1e-6
+    row = O.along(lv, lib, "wall", [(-20, 0), (20, 0)])
+    assert len(row) == 4 and all(abs(o.y - h - 1.5) < 1e-6 for o in row)
+    lv.height += np.arange(lv.n, dtype=np.float32) * lv.scale * 0.2      # stok: dolna krawędź muru dalej leży na ziemi
+    for o in O.along(lv, lib, "wall", [(-20, 0), (20, 0)]):
+        q = o.pos + O.rotation(o.yaw, o.pitch, o.roll) @ np.array([0, -1.5, 0])
+        assert abs(q[1] - float(lv.height_at(q[0], q[2]))) < 0.01 and abs(q[2]) < 0.01
+    low = O.Obj("wall", 0, 0, 0).moved(x=3, z=4, y=float(lv.height_at(3, 4)))
+    good = low.moved(y=O.rest(lv, low, lib.base("wall")))
+    assert len(O.check(lv, lib, [low])) == 1 and not O.check(lv, lib, [good])
+    for n, hangs in (("cables_v2_1x_40-0m", 0), ("cable100m_powerline", 0), ("cablepole", 1)):
+        lib.templates[n], lib._bounds[n] = O.Tpl(n, "simpleobject", str(tmp_path / "x.con"), ""), lib._bounds["wall"]
+        assert len(O.check(lv, lib, [O.Obj(n, 0, 0, 0).moved(x=3, z=4, y=90)])) == hangs, n

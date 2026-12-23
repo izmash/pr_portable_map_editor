@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from .i18n import _t
-from . import dds, edit, roads
+from . import dds, edit, objects, roads
 from . import staticmesh as sm
 from .level import Backup, Level
 
@@ -335,6 +335,7 @@ class Meshes:
 
     def __init__(self, objects: Path):
         self.root, self.index, self.cache, self.tex, self._radius = Path(objects), None, {}, {}, {}
+        self._cons, self._anchors = None, {}
 
     def names(self) -> list[str]:
         if self.index is None:
@@ -355,6 +356,15 @@ class Meshes:
             self._radius[geo] = r
         return self._radius[geo]
 
+    def anchor(self, geo: str) -> np.ndarray:
+        """Punkt modelu, w którym gra wbija roślinę w ziemię. Środek drzewa jest zwykle w połowie pnia."""
+        geo = geo.lower()
+        if geo not in self._anchors:
+            if self._cons is None:
+                self._cons = {f.stem.lower(): f for f in (self.root / "vegitation").rglob("*.con")}
+            self._anchors[geo] = objects.anchor(self._cons[geo], geo) if geo in self._cons else np.zeros(3)
+        return self._anchors[geo]
+
     def _texture(self, name: str):
         if name not in self.tex:
             try:
@@ -371,11 +381,11 @@ class Meshes:
         return self.index.get(geo.lower())
 
     def get(self, geo: str, near: bool = False) -> list[tuple[np.ndarray, np.ndarray]]:
-        """[(wierzchołki (n, 8): pozycja, uv, normalna, po trójkątach, tekstura rgba)]"""
+        """[(wierzchołki (n, 8): pozycja, uv, normalna, po trójkątach, tekstura rgba)]. Wysokość 0 to ziemia."""
         if (geo, near) in self.cache:
             return self.cache[geo, near]
         self.names()
-        out, f = [], self.index.get(geo)
+        out, f, base = [], self.index.get(geo), self.anchor(geo)
         try:
             m = sm.load(f) if f else None
         except (OSError, ValueError):
@@ -401,7 +411,7 @@ class Meshes:
                     img[..., 3] = 255                     # pień i kamień nie są przezroczyste
                 nr = m.offset(sm.USAGE_NORMAL)
                 n = np.nan_to_num(v[:, nr:nr + 3]) if nr is not None else np.tile([0.0, 1.0, 0.0], (len(v), 1))
-                out.append((np.concatenate([v[:, p:p + 3], v[:, uv:uv + 2], n], 1).astype(np.float32),
+                out.append((np.concatenate([v[:, p:p + 3] - base, v[:, uv:uv + 2], n], 1).astype(np.float32),
                             img if img is not None else np.full((4, 4, 4), (90, 120, 60, 255), np.uint8)))
         if not out:                                       # nieznany model: prosty ostrosłup
             q = np.array([[0, 5, 0], [-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]], np.float32)

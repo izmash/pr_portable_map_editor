@@ -86,7 +86,7 @@ class PlantThumbs(QObject):
             del self.want[key, size]
             self.done[key, size] = QPixmap.fromImage(q)
             y = np.concatenate([p[:, 1] for p, _ in parts]) if parts else np.zeros(1)
-            self.size[key] = float(y.max() - y.min())
+            self.size[key] = float(y.max() - (y.min() if key[0] == "under" else 0))     # drzewa: tylko to, co nad ziemią
             n += 1
         if not self.want:
             self.timer.stop()

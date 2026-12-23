@@ -1,4 +1,6 @@
 """Overgrowth i undergrowth: pliki, malowanie, podgląd."""
+import re
+
 import numpy as np
 import pytest
 from conftest import MOD
@@ -98,7 +100,6 @@ def test_save_and_reload(lv, tmp_path):
 
 def test_preview_density_matches_game():
     """Liczba drzew w podglądzie wobec skompilowanych przez BF2Editor na prawdziwych mapach."""
-    import re
     for m in ("belyaevo", "fools_road"):
         p = LEVELS / m
         if not p.exists():
@@ -118,3 +119,22 @@ def test_bark_comes_from_the_second_texture():
     parts = m.get("me_palmtree01", True)
     bark = next(i for _, i in parts if (i[..., 3] == 255).all())
     assert 20 < bark[..., :3].mean() < 110                  # sama barwa z mecolor.dds jest prawie biała
+
+
+def test_trees_stand_where_the_game_puts_them():
+    """Punkt zaczepienia modelu w podglądzie leży na ziemi tak samo jak w plikach skompilowanych przez BF2Editor."""
+    d = MOD / "levels" / "belyaevo"
+    if not (d / "Overgrowth/OvergrowthCollision.con").exists():
+        pytest.skip("brak plików Project Reality")
+    lv, m, gap = level.load(d), G.Meshes(MOD / "objects"), {}
+    rx = r"(?i)Object\.create\s+(\S+)\s+Object\.absoluteTransformation\s+\[[^\]]+\]\[([^\]]+)\]\[[^\]]+\]\[([^\]]+)\]"
+    for n, up, p in re.findall(rx, (d / "Overgrowth/OvergrowthCollision.con").read_text("latin-1"))[:3000]:
+        x, y, z = map(float, p.split("/")[:3])
+        if float(up.split("/")[1]) > 0.999 and max(abs(x), abs(z)) < lv.half - 5:
+            gap.setdefault(n.lower(), []).append(y - float(lv.height_at(x, z)))
+    gap = {n: np.median(v) for n, v in gap.items() if len(v) > 20}
+    assert {"fir_tall", "fir_medium"} <= set(gap)
+    for n, v in gap.items():
+        assert abs(v + m.anchor(n)[1]) < 0.05, n
+    y = np.concatenate([v[:, 1] for v, _ in m.get("fir_tall")])
+    assert 25 < y.max() < 28 and -11 < y.min() < -9         # model 37 m, z czego 10 m korzeni pod ziemią

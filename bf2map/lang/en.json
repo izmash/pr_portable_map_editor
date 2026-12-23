@@ -1087,5 +1087,7 @@
  "około {0} m": "about {0} m",
  "Kable niedopasowane: {0}. Najgorszy ma {1:.1f} m, a między słupami jest {2:.1f} m.": "Cables that do not fit: {0}. The worst is {1:.1f} m long and the poles are {2:.1f} m apart.",
  "Przęsła niżej niż 3 m nad ziemią: {0}": "Spans lower than 3 m above ground: {0}",
- "Ostatni słup dosunąłem o {0:.1f} m, żeby pasował kabel": "The last pole was moved by {0:.1f} m to fit the cable"
+ "Ostatni słup dosunąłem o {0:.1f} m, żeby pasował kabel": "The last pole was moved by {0:.1f} m to fit the cable",
+ "Za nisko": "Too low",
+ "środek modelu leży na ziemi, powinien stać {0:.1f} m wyżej (przycisk Na ziemię)": "the middle of the model is at ground level, it should stand {0:.1f} m higher (To the ground button)"
 }

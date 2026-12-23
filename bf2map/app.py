@@ -2592,7 +2592,7 @@ class MainWindow(QMainWindow):
             if self.lv is None:
                 self.a_walk.setChecked(False)
                 return
-            self.view.start_walk(self.ext[0].lib, self.meshes.file)
+            self.view.start_walk(self.ext[0].lib, self.meshes.file, self.meshes.anchor)
             self.statusBar().showMessage(_t("Chodzisz jako żołnierz. Esc kończy") + (
                 "" if self.ext[0].lib else _t(". Biblioteka obiektów jeszcze się wczytuje, więc na razie przechodzisz przez ściany")))
 
