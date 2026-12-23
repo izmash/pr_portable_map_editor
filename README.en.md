@@ -1,3 +1,5 @@
+<img src="bf2map/ikona/koparka.svg" width="96" alt="">
+
 # BF2 / Project Reality map editor
 
 [Polski](README.md) · **English**
@@ -5,8 +7,14 @@
 A standalone Windows program for making Battlefield 2 / Project Reality maps: terrain, roads with junctions, fields, plants, objects,
 gameplay, sky, sounds and minimap. BF2Editor is needed only at the end, to compile the terrain, tree collisions and lightmaps.
 
-To start, double-click `uruchom.bat`. You can also drag a map folder onto it. It needs Python 3.11 or newer and installs the libraries
-on first run. The game files are not included: you need your own Project Reality and BF2Editor.
+## Download and start
+
+1. Install [Python](https://www.python.org/downloads/) 3.11 or newer and tick **Add python.exe to PATH** in the installer.
+2. On the repository page click **Code > Download ZIP** and unpack the file.
+3. Double-click `uruchom.bat`. The first time it installs the libraries, later it starts right away.
+
+**Help > Create desktop shortcut** makes a shortcut with the excavator icon. You can also drag a map folder onto `uruchom.bat`.
+The game files are not included: you need your own Project Reality and BF2Editor.
 
 The language follows Windows (Polish, otherwise English). Change it in **Help > Język / Language**.
 

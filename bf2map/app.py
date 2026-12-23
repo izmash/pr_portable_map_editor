@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 import traceback
@@ -10,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QPointF, QProcess, QSize, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QPointF, QProcess, QSize, QStandardPaths, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPainter, QPalette,
                            QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (
@@ -34,6 +36,8 @@ from .view3d import LAYER_COLORS, View3D
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "ustawienia.json"
+ICON = Path(__file__).parent / "ikona" / "koparka.ico"
+APP_ID = "izmash.bf2map"                                 # osobna pozycja na pasku zadań, a nie wspólna z Pythonem
 BACKUPS = ROOT / "kopie_zapasowe"
 DEFAULT_MOD = Path(r"C:\Program Files (x86)\Project Reality\Project Reality BF2\mods\pr_repo")
 SIZES = [(_t("512 × 512 m (siatka 2 m)"), 257, 2), (_t("1024 × 1024 m (siatka 2 m)"), 513, 2),
@@ -758,6 +762,7 @@ class MainWindow(QMainWindow):
         self.view.walking.connect(self.a_walk.setChecked)
         m = self.menuBar().addMenu(_t("Pomoc"))
         act(m, _t("Sterowanie i skróty"), self.help, "F12")
+        act(m, _t("Utwórz skrót na pulpicie"), self.shortcut)
         m = m.addMenu("Język / Language")
         g = QActionGroup(self)
         for k, name in LANGUAGES.items():
@@ -1601,6 +1606,13 @@ class MainWindow(QMainWindow):
         self._remember(lv.path)
         self._title()
         return True
+
+    def shortcut(self):
+        try:
+            p = make_shortcut(Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)))
+            self.statusBar().showMessage(_t("Na pulpicie jest skrót „{0}”.").format(p.stem))
+        except (OSError, subprocess.SubprocessError) as e:
+            QMessageBox.warning(self, _t("Utwórz skrót na pulpicie"), _t("Nie udało się utworzyć skrótu: {0}").format(e))
 
     def set_language(self, lang: str):
         """Zapisuje wybór. Teksty wczytują się przy starcie, więc proponuje ponowne uruchomienie."""
@@ -2633,8 +2645,28 @@ class MainWindow(QMainWindow):
             + geo.ATTRIBUTION + "\n" + osm.ATTRIBUTION))
 
 
+def make_shortcut(folder: Path) -> Path:
+    """Skrót z ikoną koparki. Plik .bat nie może mieć własnej ikony."""
+    link = Path(folder) / (_t("Edytor map BF2") + ".lnk")
+    exe = Path(sys.executable)
+    exe = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").exists() else exe
+    # ścieżki idą przez zmienne środowiskowe, więc apostrofy i polskie litery w nich nie szkodzą
+    script = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:L_LINK); $s.TargetPath = $env:L_EXE; "
+              "$s.Arguments = '\"' + $env:L_MAIN + '\"'; $s.WorkingDirectory = $env:L_DIR; $s.IconLocation = $env:L_ICON; $s.Save()")
+    env = {**os.environ, "L_LINK": str(link), "L_EXE": str(exe), "L_MAIN": str(ROOT / "main.py"), "L_DIR": str(ROOT), "L_ICON": str(ICON)}
+    subprocess.run(["powershell", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop'; " + script], env=env, check=True, timeout=30,
+                   capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return link
+
+
 def main():
+    try:                                                # bez tego pasek zadań pokazuje ikonę Pythona
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except (AttributeError, OSError):
+        pass
     app = QApplication(sys.argv)
+    app.setWindowIcon(QIcon(str(ICON)))
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     w = MainWindow()

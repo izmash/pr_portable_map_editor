@@ -977,5 +977,9 @@
  "z tekstury": "from a texture",
  "z palety": "from the palette",
  "Kolor": "Colour",
- "Maluje teksturę detalu widoczną z bliska, razem z teksturą koloru albo kolorem z palety. Ctrl + klik wybiera detal spod kursora, a przy palecie także kolor.": "Paints the detail texture seen up close, together with a colour texture or a palette colour. Ctrl + click picks the detail under the cursor, and with the palette also the colour."
+ "Maluje teksturę detalu widoczną z bliska, razem z teksturą koloru albo kolorem z palety. Ctrl + klik wybiera detal spod kursora, a przy palecie także kolor.": "Paints the detail texture seen up close, together with a colour texture or a palette colour. Ctrl + click picks the detail under the cursor, and with the palette also the colour.",
+ "Edytor map BF2": "BF2 map editor",
+ "Utwórz skrót na pulpicie": "Create desktop shortcut",
+ "Na pulpicie jest skrót „{0}”.": "The shortcut “{0}” is on the desktop.",
+ "Nie udało się utworzyć skrótu: {0}": "Could not create the shortcut: {0}"
 }

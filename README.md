@@ -1,8 +1,16 @@
+<img src="bf2map/ikona/koparka.svg" width="96" alt="">
+
 # Edytor map BF2 / Project Reality
 
 **Polski** · [English](README.en.md)
 
-Uruchomienie: dwuklik na `uruchom.bat`. Można też przeciągnąć na niego folder mapy.
+## Pobranie i uruchomienie
+
+1. Zainstaluj [Python](https://www.python.org/downloads/) 3.11 lub nowszy i zaznacz w instalatorze **Add python.exe to PATH**.
+2. Na stronie repozytorium kliknij **Code > Download ZIP** i rozpakuj plik.
+3. Dwuklik na `uruchom.bat`. Za pierwszym razem sam doinstaluje biblioteki, potem startuje od razu.
+
+Skrót z ikoną koparki zrobisz w menu **Pomoc > Utwórz skrót na pulpicie**. Na `uruchom.bat` można też przeciągnąć folder mapy.
 
 Język programu jest taki jak w Windows (polski, a poza nim angielski). Zmienisz go w **Pomoc > Język / Language**.
 
