@@ -8,12 +8,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from .i18n import _t
+
 
 def read(src: str | Path | bytes) -> np.ndarray:
     """Zwraca obraz RGBA uint8 (wiersze w kolejności pliku)."""
     data = src if isinstance(src, bytes) else Path(src).read_bytes()
     if data[:4] != b"DDS ":
-        raise ValueError("To nie jest plik DDS")
+        raise ValueError(_t("To nie jest plik DDS"))
     h, w = struct.unpack_from("<2I", data, 12)
     flags, _, bits, rm, gm, bm, _ = struct.unpack_from("<7I", data, 80)
     if flags & 0x40 and bits == 32 and (rm, gm, bm) == (0xFF0000, 0xFF00, 0xFF):
@@ -30,7 +32,7 @@ def read_small(path: str | Path, limit: int = 256) -> np.ndarray:
     """RGBA z pierwszej mipmapy nie większej niż limit. Dużo szybsze od rozpakowania całej tekstury."""
     data = Path(path).read_bytes()
     if data[:4] != b"DDS ":
-        raise ValueError("To nie jest plik DDS")
+        raise ValueError(_t("To nie jest plik DDS"))
     h, w = struct.unpack_from("<2I", data, 12)
     mips = struct.unpack_from("<I", data, 28)[0]
     flags, code = struct.unpack_from("<I4s", data, 80)

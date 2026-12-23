@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import _t
 from . import dds, edit
 from . import staticmesh as sm
 from .level import Backup, Level
@@ -46,7 +47,7 @@ class Tpl:
             p = p[1:]
         if p and p[-1] == self.name.lower():
             p = p[:-1]
-        return "/".join(p[:3]) or "inne"
+        return "/".join(p[:3]) or _t("inne")
 
 
 def _vec(s: str) -> tuple[float, float, float]:
@@ -117,7 +118,7 @@ class Library:
         new = {}
         miss = [c for c in cons if old.get(c[0], [None])[0] != [c[1], c[2]]]
         if miss:
-            progress(f"Czytam szablony obiektów ({len(miss)} plików)")
+            progress(_t("Czytam szablony obiektów ({0} plików)").format(len(miss)))
 
         def one(c):
             try:
@@ -151,7 +152,7 @@ class Library:
             except ValueError:
                 pass
         new = self._add(self.mod / "objects", "/objects", old.get("con", {}), progress)
-        progress("Sprawdzam, czego używają mapy PR")
+        progress(_t("Sprawdzam, czego używają mapy PR"))
         lv, was = {}, old.get("levels", {})
         files = [d / "StaticObjects.con" for d in sorted((self.mod / "levels").glob("*")) if d.is_dir()]
 
@@ -625,15 +626,15 @@ def check(lv: Level, lib: Library, objs: list[Obj], road_mask=None) -> list[Prob
             continue
         t = lib.templates.get(n)
         if t is None:
-            p("Brak szablonu", "nie ma takiego obiektu w modzie ani na mapie")
+            p(_t("Brak szablonu"), _t("nie ma takiego obiektu w modzie ani na mapie"))
             continue
         k = (n, round(o.x, 1), round(o.y, 1), round(o.z, 1), round(o.yaw))
         if k in seen:
-            p("Dwa w jednym miejscu", "stoi dokładnie na takim samym obiekcie")
+            p(_t("Dwa w jednym miejscu"), _t("stoi dokładnie na takim samym obiekcie"))
         seen[k] = i
         if max(abs(o.x), abs(o.z)) > lv.half:              # dalej jest otoczenie mapy, tam obiekty stoją celowo
             if max(abs(o.x), abs(o.z)) > lv.half * 3:
-                p("Poza mapą", "leży daleko poza mapą i jej otoczeniem")
+                p(_t("Poza mapą"), _t("leży daleko poza mapą i jej otoczeniem"))
             continue
         b = B[i]
         if b is None or t.type == "effectbundle":
@@ -644,11 +645,11 @@ def check(lv: Level, lib: Library, objs: list[Obj], road_mask=None) -> list[Prob
         gap = q[:, 1] - lv.height_at(np.clip(q[:, 0], -lv.half, lv.half), np.clip(q[:, 2], -lv.half, lv.half))
         size = float((hi - lo).max())
         if gap.min() > max(0.35, size * 0.02) and not supported(i, float(q[:, 1].min())):
-            p("Wisi w powietrzu", f"{gap.min():.1f} m nad ziemią")
+            p(_t("Wisi w powietrzu"), _t("{0:.1f} m nad ziemią").format(gap.min()))
         elif gap.max() < -0.1:
-            p("Zakopany", f"cały pod ziemią, {-gap.max():.1f} m")
+            p(_t("Zakopany"), _t("cały pod ziemią, {0:.1f} m").format(-gap.max()))
         elif road_mask is not None and hi[1] - lo[1] > 1.2 and 7 < size < 60 and not _ON_ROAD.search(n) and road_mask(o.x, o.z):
-            p("Na drodze", "stoi na drodze")
+            p(_t("Na drodze"), _t("stoi na drodze"))
     return out
 
 

@@ -1,6 +1,10 @@
 # Edytor map BF2 / Project Reality
 
+**Polski** · [English](README.en.md)
+
 Uruchomienie: dwuklik na `uruchom.bat`. Można też przeciągnąć na niego folder mapy.
+
+Język programu jest taki jak w Windows (polski, a poza nim angielski). Zmienisz go w **Pomoc > Język / Language**.
 
 ## Typowa praca
 
@@ -45,7 +49,7 @@ Mapa ma 6 warstw detalu, a kolor i detal to osobne rzeczy. Kolor widać z daleka
 - **Rysuj drogę**: klikaj punkty, Enter kończy. Końce przyciągają się do innych dróg.
 - **Popraw drogę**: kliknij drogę i przeciągaj punkty. Ctrl + klik dodaje lub usuwa punkt. Delete usuwa drogę.
 - Nowa droga od razu wyrównuje teren i maluje pod sobą podłoże. Obie rzeczy można wyłączyć.
-  Po przesunięciu drogi kliknij **Zastosuj do wybranej drogi**. Ślad w starym miejscu zostaje, więc przy dużej
+  Po przesunięciu drogi kliknij **Dopasuj teren do tej drogi**. Ślad w starym miejscu zostaje, więc przy dużej
   zmianie lepiej cofnąć (Ctrl+Z) i narysować drogę od nowa.
 - Szerokość wynika z rodzaju drogi, tak jak w BF2Editorze. Droga kończy się na krawędzi mapy.
 - Po zmianie terenu zapis sam dopasowuje siatki dróg, pod którymi teren się ruszył.
@@ -87,7 +91,7 @@ Mapa ma 6 warstw detalu, a kolor i detal to osobne rzeczy. Kolor widać z daleka
 - Pędzel omija drogi, skrzyżowania i pola. Można go ograniczyć do nachylenia, wysokości albo jednej warstwy detalu,
   a przycisk pod warunkami robi to na całej mapie naraz. Mała twardość daje rozproszony brzeg lasu.
 - Kolor na terenie pokazuje, gdzie jest który zestaw. Drzewa w podglądzie (F6) stoją w przybliżonych miejscach,
-  a ich liczba wychodzi od 0,7 do 1,3 tego, co kompiluje BF2Editor. Trawa jest pokazana tylko kolorem.
+  a ich liczba wychodzi od 0,7 do 1,3 tego, co kompiluje BF2Editor.
 - Po zmianie drzew skompiluj overgrowth w BF2Editorze, bo tam powstają kolizje. Po zmianie zestawów trawy zapisz mapę
   w BF2Editorze, żeby powstał `Undergrowth.dat`.
 
@@ -199,6 +203,11 @@ Overpass tylko granice mapy.
     .venv\Scripts\python -m pytest tests
 
 Pliki `tests/gui_*.py` przechodzą przez okno programu. Podawaj im zawsze kopię mapy.
+
+## Tłumaczenia
+
+Teksty w kodzie są po polsku, w `_t("...")`, a angielskie leżą w `bf2map/lang/en.json`. Nowy język: skopiuj ten plik jako
+`bf2map/lang/<kod>.json`, przetłumacz prawą stronę i dopisz kod do `LANGUAGES` w `bf2map/i18n.py`. `tests/test_i18n.py` pilnuje braków.
 
 ## Licencja
 

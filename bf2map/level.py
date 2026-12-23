@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import _t
 from . import dds
 
 # Nazwy z plików BF2: "U" to południe, a "D" północ.
@@ -53,13 +54,13 @@ class Layer:
 
 _T = "common\\terrain\\textures\\"
 DEFAULT_LAYERS = [
-    Layer("Skała", _T + "color\\mountains.dds", _T + "detail\\detail_rock09.dds", "rock", (112, 112, 112), 1, 32, 1, 2,
+    Layer(_t("Skała"), _T + "color\\mountains.dds", _T + "detail\\detail_rock09.dds", "rock", (112, 112, 112), 1, 32, 1, 2,
           (32.0, 16.0)),
-    Layer("Trawa", _T + "color\\grass.dds", _T + "detail\\detail_grass05.dds", "Grass", (62, 78, 36), 1, 64),
-    Layer("Ziemia / pole", _T + "color\\ad_beach.dds", _T + "detail\\fields01.dds", "Dirt", (140, 118, 85), 1, 64),
-    Layer("Asfalt", _T + "color\\tarmac01.dds", _T + "detail\\detail_tarmac01.dds", "Tarmac", (72, 72, 72), 1, 64, 0, 0),
-    Layer("Bruk", _T + "color\\asphalt.dds", _T + "detail\\detail_cobble3.dds", "rock", (102, 102, 102), 1, 48, 0, 0),
-    Layer("Ciemna ziemia", _T + "color\\tarmac02.dds", _T + "detail\\detail_darkdirt01.dds", "Dirt", (68, 58, 43), 1, 64),
+    Layer(_t("Trawa"), _T + "color\\grass.dds", _T + "detail\\detail_grass05.dds", "Grass", (62, 78, 36), 1, 64),
+    Layer(_t("Ziemia / pole"), _T + "color\\ad_beach.dds", _T + "detail\\fields01.dds", "Dirt", (140, 118, 85), 1, 64),
+    Layer(_t("Asfalt"), _T + "color\\tarmac01.dds", _T + "detail\\detail_tarmac01.dds", "Tarmac", (72, 72, 72), 1, 64, 0, 0),
+    Layer(_t("Bruk"), _T + "color\\asphalt.dds", _T + "detail\\detail_cobble3.dds", "rock", (102, 102, 102), 1, 48, 0, 0),
+    Layer(_t("Ciemna ziemia"), _T + "color\\tarmac02.dds", _T + "detail\\detail_darkdirt01.dds", "Dirt", (68, 58, 43), 1, 64),
 ]
 
 
@@ -67,7 +68,7 @@ def _num(text: str, pattern: str, cast=float, default=None):
     m = re.search(pattern, text, re.I)
     if not m:
         if default is None:
-            raise ValueError(f"Brak wpisu pasującego do: {pattern}")
+            raise ValueError(_t("Brak wpisu pasującego do: {0}").format(pattern))
         return default
     return cast(m.group(1))
 
@@ -181,7 +182,7 @@ class Level:
     def remap_heights(self, new_min: float, new_max: float) -> None:
         """Liniowo przeskalowuje teren (z otoczeniem) do podanego zakresu metrów."""
         if not 0 <= new_min < new_max:
-            raise ValueError("Wymagane: 0 ≤ minimum < maksimum")
+            raise ValueError(_t("Wymagane: 0 ≤ minimum < maksimum"))
         lo, hi = float(self.height.min()), float(self.height.max())
         k = (new_max - new_min) / (hi - lo) if hi > lo else 0.0
         self.height[:] = (self.height - lo) * k + new_min
@@ -237,10 +238,10 @@ def load(path: str | Path) -> Level:
         raise ValueError("Heightdata.con nie zawiera heightmap.setScale")
     scale, ys = float(m[1]), float(m[2])
     if _num(prim, r"heightmap\.setBitResolution\s+(\d+)", int, 16) != 16:
-        raise ValueError("Obsługiwane są tylko 16-bitowe główne heightmapy")
+        raise ValueError(_t("Obsługiwane są tylko 16-bitowe główne heightmapy"))
     raw = np.fromfile(path / "HeightmapPrimary.raw", "<u2")
     if raw.size != n * n:
-        raise ValueError(f"HeightmapPrimary.raw ma {raw.size} próbek zamiast {n * n}")
+        raise ValueError(_t("HeightmapPrimary.raw ma {0} próbek zamiast {1}").format(raw.size, n * n))
     warnings = []
     tc = _read(path / "Terrain.con")
     tiles = (n - 1) // _num(tc, r"terrain\.patchSize\s+(\d+)", int, 128)
@@ -266,9 +267,9 @@ def load(path: str | Path) -> Level:
                 if f.exists():
                     weights[box][..., half * 3:half * 3 + 3] = _resize(dds.read(f)[..., _CH], tpx)
     if missing:
-        warnings.append(f"Brak {missing} kafli colormapy, wstawiono szary kolor.")
+        warnings.append(_t("Brak {0} kafli colormapy, wstawiono szary kolor.").format(missing))
     if fallback:
-        warnings.append("Brak Editor/Colormaps, wczytano skompilowane (stratne) tekstury.")
+        warnings.append(_t("Brak Editor/Colormaps, wczytano skompilowane (stratne) tekstury."))
     secondary = {}
     sm = re.search(r"heightmap\.setScale\s+[\d.eE+-]+/([\d.eE+-]+)/", sec, re.I)
     sys_ = float(sm[1]) if sm else ys * 256
@@ -294,7 +295,7 @@ def load(path: str | Path) -> Level:
             d = json.loads(f.read_text("utf-8"))
             lv.geo = float(d["lat"]), float(d["lon"])
         except (ValueError, KeyError, TypeError):
-            warnings.append(f"Nie udało się odczytać {GEO_FILE}.")
+            warnings.append(_t("Nie udało się odczytać {0}.").format(GEO_FILE))
     return lv
 
 
@@ -402,9 +403,9 @@ def blank(path: str | Path, n: int, scale: float, base: float = 20.0, height_max
     """Płaska mapa w pamięci. Pliki powstają dopiero w write_skeleton() i save()."""
     path = Path(path)
     if not re.fullmatch(r"[a-z0-9_]+", path.name):
-        raise ValueError("Nazwa mapy: tylko małe litery a-z, cyfry i podkreślenia")
+        raise ValueError(_t("Nazwa mapy: tylko małe litery a-z, cyfry i podkreślenia"))
     if n not in (257, 513, 1025):
-        raise ValueError("Rozmiar siatki musi wynosić 257, 513 albo 1025")
+        raise ValueError(_t("Rozmiar siatki musi wynosić 257, 513 albo 1025"))
     tiles = (n - 1) // 128
     c = tiles * 512
     color = np.empty((c, c, 3), np.uint8)

@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .i18n import _t
 from .level import Backup, Level
 from .objects import Problem
 
@@ -512,69 +513,69 @@ def check(g: Game, known=None) -> list[Problem]:
         ids = {f.id for f in flags}
 
         def say(text, i=None):
-            out.append(Problem(f"Rozgrywka {l.name}", text, *((i.pos[0], i.pos[2]) if i else (0.0, 0.0))))
+            out.append(Problem(_t("Rozgrywka {0}").format(l.name), text, *((i.pos[0], i.pos[2]) if i else (0.0, 0.0))))
         if not flags:
-            say("nie ma ani jednej flagi")
+            say(_t("nie ma ani jednej flagi"))
             continue
         dup = {f.id for f in flags if sum(q.id == f.id for q in flags) > 1}
         for f in flags:
             if f.id in dup:
-                say(f"{f.name}: numer flagi {f.id} jest użyty więcej niż raz", f)
+                say(_t("{0}: numer flagi {1} jest użyty więcej niż raz").format(f.name, f.id), f)
             if f.name != f.name.lower() or not f.name.startswith("cpname_"):
-                say(f"{f.name}: nazwa flagi powinna być małymi literami i zaczynać się od cpname_", f)
+                say(_t("{0}: nazwa flagi powinna być małymi literami i zaczynać się od cpname_").format(f.name), f)
         for i in g.of(l.id):
             if i.kind != "C" and i.id not in ids:
-                say(f"{i.name}: przypisany do flagi nr {i.id}, której nie ma w tej warstwie", i)
+                say(_t("{0}: przypisany do flagi nr {1}, której nie ma w tej warstwie").format(i.name, i.id), i)
             if i.kind == "O" and known:
                 for v in i.vehicles.values():
                     if not known(v):
-                        say(f"{i.name}: w modzie nie ma pojazdu {v}", i)
+                        say(_t("{0}: w modzie nie ma pojazdu {1}").format(i.name, v), i)
         M = mains(flags)
         if set(l.modes) & {"gpm_cq", "gpm_skirmish", "gpm_insurgency", "gpm_vehicles"}:
             for t in (1, 2):
                 if not M[t] and not (l.modes == ("gpm_insurgency",)):
-                    say(f"drużyna {t} nie ma bazy głównej")
+                    say(_t("drużyna {0} nie ma bazy głównej").format(t))
                 for m in M[t]:
                     if not any(i.kind == "S" and i.id == m.id for i in g.of(l.id)):
-                        say(f"{m.name}: baza główna nie ma żadnego punktu odrodzenia", m)
+                        say(_t("{0}: baza główna nie ma żadnego punktu odrodzenia").format(m.name), m)
         areas = [a for a in g.areas if a.layer in (l.id, 1)]
         if not any(a.team == 0 or not a.inverted for a in areas):
-            say("nie ma granicy mapy (obszar dla obu drużyn)")
+            say(_t("nie ma granicy mapy (obszar dla obu drużyn)"))
         if "gpm_cq" not in l.modes:
             continue
         R = routes(flags)
         if not R:
-            say("żadna flaga nie ma ustawionej kolejności")
+            say(_t("żadna flaga nie ma ustawionej kolejności"))
             continue
         first = min((s[0] for f in flags if not f.main and (s := split(f.sgid))), default=0)
         for m in M[1]:
             if m.sgid != 1 and not (first == 1 and m.sgid == -1):
-                say(f"{m.name}: baza drużyny 1 powinna mieć supplyGroupId 1 (jest {m.sgid})", m)
+                say(_t("{0}: baza drużyny 1 powinna mieć supplyGroupId 1 (jest {1})").format(m.name, m.sgid), m)
         for m in M[2]:
             if m.sgid not in (-1, None):
-                say(f"{m.name}: baza drużyny 2 powinna mieć supplyGroupId -1 (jest {m.sgid})", m)
+                say(_t("{0}: baza drużyny 2 powinna mieć supplyGroupId -1 (jest {1})").format(m.name, m.sgid), m)
         for f in flags:
             if not f.main and split(f.sgid) is None:
-                say(f"{f.name}: flaga nie ma kolejności (supplyGroupId), więc nie wejdzie do gry", f)
+                say(_t("{0}: flaga nie ma kolejności (supplyGroupId), więc nie wejdzie do gry").format(f.name), f)
         start = 1 if M[1] and all(m.sgid == -1 for m in M[1]) else 2
         long = {}
         for c, steps in R.items():
             have = [split(s[0].sgid)[0] for s in steps]
-            name = f"trasa {c}" if c else "kolejność flag"
+            name = _t("trasa {0}").format(c) if c else _t("kolejność flag")
             long[c] = have[-1]
             miss = sorted(set(range(start, have[-1] + 1)) - set(have))
             if miss:
-                say(f"{name}: brakuje kroku {', '.join(map(str, miss))}", steps[0][0])
+                say(_t("{0}: brakuje kroku {1}").format(name, ', '.join(map(str, miss))), steps[0][0])
             for s in steps:
                 for f in s:
                     b = split(f.sgid)[1]
                     if b > sum(split(q.sgid)[1:] == split(f.sgid)[1:] for q in s):
-                        say(f"{f.name}: gra ma losować {b} flag, a w tym kroku jest ich mniej", f)
+                        say(_t("{0}: gra ma losować {1} flag, a w tym kroku jest ich mniej").format(f.name, b), f)
         if any(split(f.sgid)[2] == 0 and split(f.sgid)[0] == max(long.values()) for f in flags if not f.main and split(f.sgid)) \
                 and len(set(long.values())) > 1:
-            say("ostatnia flaga jest wspólna, więc wszystkie trasy muszą mieć tyle samo kroków")
+            say(_t("ostatnia flaga jest wspólna, więc wszystkie trasy muszą mieć tyle samo kroków"))
         if 0 < len(R) < 3:
-            say(f"tras jest {len(R)}, a poradnik zaleca co najmniej 3" if 0 not in R else "jest tylko jedna trasa, a poradnik zaleca co najmniej 3")
+            say(_t("tras jest {0}, a poradnik zaleca co najmniej 3").format(len(R)) if 0 not in R else _t("jest tylko jedna trasa, a poradnik zaleca co najmniej 3"))
     return out
 
 

@@ -1,7 +1,7 @@
 """Próba układu okna, tylko odczyt mapy. Użycie: python tests/gui_ui.py <folder mapy> <folder na zrzuty>"""
 import sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
 import json
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent

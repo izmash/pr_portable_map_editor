@@ -5,10 +5,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .i18n import _t
 from . import edit, roads
 from .level import Level
 
-PATTERNS = {"zigzag": "Zygzak", "traverse": "Blankowy (z poprzecznicami)", "straight": "Prosty"}
+PATTERNS = {"zigzag": _t("Zygzak"), "traverse": _t("Blankowy (z poprzecznicami)"), "straight": _t("Prosty")}
 
 
 def carve(st: edit.Stroke, base: np.ndarray, x, z, radius, depth, up=False):

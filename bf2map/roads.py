@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import _t
 from . import edit
 from .level import Backup, Level
 
@@ -118,7 +119,7 @@ def _lead(end, prev, dist=2.0):
 
 def new_road(name: str, template: str, pts, **kw) -> Road:
     if len(pts) < 2:
-        raise ValueError("Droga musi mieć co najmniej 2 punkty")
+        raise ValueError(_t("Droga musi mieć co najmniej 2 punkty"))
     return Road(name, template, ()).with_pts(pts) if not kw else replace(Road(name, template, ()).with_pts(pts), **kw)
 
 
@@ -257,7 +258,7 @@ class Mesh:
     def dump(self) -> bytes:
         V = self.verts.astype("<f4")
         if len(V) > 65535:
-            raise ValueError("Droga jest za długa na jeden plik. Podziel ją na dwie.")
+            raise ValueError(_t("Droga jest za długa na jeden plik. Podziel ją na dwie."))
         p = V[:, :3].astype(float)
         w = p + self.pos
         o = struct.pack("<2H", 4, 1) + np.r_[self.pos, np.linalg.norm(p, axis=1).max(), w.min(0), w.max(0)].astype(
@@ -274,14 +275,14 @@ class Mesh:
 
 def parse_mesh(b: bytes) -> Mesh:
     if struct.unpack_from("<2H", b) != (4, 1):
-        raise ValueError("Nieznana wersja siatki drogi")
+        raise ValueError(_t("Nieznana wersja siatki drogi"))
     prio, n = struct.unpack_from("<iI", b, 44)
     V, o = np.frombuffer(b, "<f4", n * 8, 52).reshape(n, 8), 52 + n * 32
     ni, = struct.unpack_from("<I", b, o)
     I, o = np.frombuffer(b, "<u2", ni, o + 4).reshape(-1, 3), o + 4 + 2 * ni
     k, = struct.unpack_from("<I", b, o)
     if len(b) != o + 4 + 24 * k:
-        raise ValueError("Uszkodzona siatka drogi")
+        raise ValueError(_t("Uszkodzona siatka drogi"))
     c = np.array([struct.unpack_from("<2I", b, o + 4 + 24 * i) for i in range(k)]).reshape(-1, 2)
     return Mesh(np.frombuffer(b, "<f4", 3, 4).astype(float), V, I, c, prio)
 

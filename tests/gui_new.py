@@ -1,7 +1,7 @@
 """Nowa mapa od zera w oknie: teren, obiekty, rozgrywka, niebo, dźwięk, minimapa. Użycie: gui_new.py <pusty folder>"""
 import sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
 import numpy as np
 from PySide6.QtWidgets import QApplication, QMessageBox
 from bf2map import app as A, gameplay as G, level, minimap as mm, objects as ob, sky as sk, sounds as sd

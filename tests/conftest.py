@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ.setdefault("BF2MAP_LANG", "pl")                 # testy porównują polskie teksty
 MOD = Path(os.environ.get("BF2_MOD", r"C:\Program Files (x86)\Project Reality\Project Reality BF2\mods\pr_repo"))
 
 

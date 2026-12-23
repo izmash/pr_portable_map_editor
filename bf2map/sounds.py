@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import _t
 from .level import Backup, Level
 
 FILE, ROOT = "AmbientObjects.con", "common/sound"
@@ -211,9 +212,9 @@ def auto(lv: Level, forest: np.ndarray, have: list[Sound], kinds: dict[str, tupl
     if n > 8:
         inner = W[4:-4, 4:-4] & W[:-8, 4:-4] & W[8:, 4:-4] & W[4:-4, :-8] & W[4:-4, 8:]
         shore[4:-4, 4:-4] &= ~inner
-    masks = {"woda": shore.ravel(), "las": (wood > 0.45) & ~wet, "teren": (wood < 0.2) & ~wet}
+    masks = {"woda": shore.ravel(), "las": (wood > 0.45) & ~wet, _t("teren"): (wood < 0.2) & ~wet}
     order = np.random.default_rng(5).permutation(len(X))
-    for kind in ("woda", "las", "teren"):
+    for kind in ("woda", "las", _t("teren")):
         if kind not in kinds or not kinds[kind][0]:
             continue
         f, r, v = kinds[kind]

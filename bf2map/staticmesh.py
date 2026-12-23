@@ -7,6 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import _t
+
 # Rozmiar (w bajtach) typów atrybutów wierzchołka D3DDECLTYPE
 _TYPE_SIZE = {0: 4, 1: 8, 2: 12, 3: 16, 4: 4}
 USAGE_POSITION, USAGE_NORMAL, USAGE_TANGENT = 0, 3, 6
@@ -71,7 +73,7 @@ class _Reader:
 
     def raw(self, n: int) -> bytes:
         if self.p + n > len(self.b):
-            raise ValueError("Nieoczekiwany koniec pliku .staticmesh")
+            raise ValueError(_t("Nieoczekiwany koniec pliku .staticmesh"))
         s = self.b[self.p:self.p + n]
         self.p += n
         return s
@@ -92,7 +94,7 @@ def parse(data: bytes, bundled: bool = False) -> StaticMesh:
     head = r.raw(21)
     version = struct.unpack_from("<I", head, 4)[0]
     if version not in (4, 6, 10, 11):
-        raise ValueError(f"Nieobsługiwana wersja .staticmesh: {version}")
+        raise ValueError(_t("Nieobsługiwana wersja .staticmesh: {0}").format(version))
     lodnums = [r.u32() for _ in range(r.u32())]
     attribs = [Attrib(*struct.unpack("<4H", r.raw(8))) for _ in range(r.u32())]
     vertformat, stride, vnum = r.u32(), r.u32(), r.u32()
@@ -118,13 +120,13 @@ def parse(data: bytes, bundled: bool = False) -> StaticMesh:
                                               r.raw(8), *((r.arr("<f4", 3), r.arr("<f4", 3)) if version >= 11
                                                           else (lod.bmin, lod.bmax))))
     if r.p != len(data):
-        raise ValueError(f"Zostało {len(data) - r.p} nieodczytanych bajtów .staticmesh")
+        raise ValueError(_t("Zostało {0} nieodczytanych bajtów .staticmesh").format(len(data) - r.p))
     return StaticMesh(head, attribs, vertformat, stride, vertices, indices, u2, geoms, not bundled)
 
 
 def dump(m: StaticMesh) -> bytes:
     if not m.writable:
-        raise ValueError("Tej siatki nie zapisuję")
+        raise ValueError(_t("Tej siatki nie zapisuję"))
     version = struct.unpack_from("<I", m.head, 4)[0]
     u32 = lambda v: struct.pack("<I", v)
     s = lambda b: u32(len(b)) + b

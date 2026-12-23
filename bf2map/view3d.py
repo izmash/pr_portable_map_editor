@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
+from .i18n import _t
 from . import dds, objects as ob, walk
 from .level import SEC_COLOR_ORDER, SECONDARY, Level
 
@@ -199,8 +200,8 @@ class Overlay(QWidget):
         q.drawPoint(c)
         q.setPen(QPen(QColor(255, 255, 255, 220), 1.6))
         q.drawPoint(c)
-        what = "Płyniesz" if s.swim else ("Stoisz", "Kucasz", "Leżysz")[s.pose]
-        text = f"{what}, oczy {s.eye[1] - s.pos[1]:.2f} m nad ziemią   ·   Shift sprint, Spacja skok, Ctrl kucnij, Z leż   ·   Esc kończy"
+        what = _t("Płyniesz") if s.swim else (_t("Stoisz"), _t("Kucasz"), _t("Leżysz"))[s.pose]
+        text = _t("{0}, oczy {1:.2f} m nad ziemią   ·   Shift sprint, Spacja skok, Ctrl kucnij, Z leż   ·   Esc kończy").format(what, s.eye[1] - s.pos[1])
         m = q.fontMetrics()
         r = QRectF(c.x() - m.horizontalAdvance(text) / 2 - 12, 10, m.horizontalAdvance(text) + 24, m.height() + 12)
         q.setPen(Qt.NoPen)

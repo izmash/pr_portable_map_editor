@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import _t
 from . import staticmesh as sm
 from .edit import polygon_distance
 from .level import Backup, Level
@@ -131,7 +132,7 @@ def pivot(lv: Level, f: Field) -> tuple[float, float, float]:
 def build_mesh(lv: Level, f: Field, crop: Crop) -> tuple[sm.StaticMesh, tuple[float, float, float]]:
     """Scala kępy w jeden mesh. Każdy wierzchołek opada na teren, więc nic nie wisi w powietrzu."""
     if not f.clumps:
-        raise ValueError(f"Pole {f.name} jest puste")
+        raise ValueError(_t("Pole {0} jest puste").format(f.name))
     src, (px, py, pz) = crop.mesh, pivot(lv, f)
     lod = src.geoms[0][0]
     P, N, T = (src.offset(u) for u in (sm.USAGE_POSITION, sm.USAGE_NORMAL, sm.USAGE_TANGENT))

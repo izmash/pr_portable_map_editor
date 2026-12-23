@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import _t
 from . import dds, edit, roads
 from . import staticmesh as sm
 from .level import Backup, Level
@@ -21,10 +22,10 @@ KEYS = {"over": {"geometry": "", "density": "1", "normalScale": "0", "rotationSc
                  "minRadiusToOthers": "0.2"},
         "under": {"Mesh": "hexagon", "Texture": "grass_mix3", "RandomSizeScale": "1 1", "Density": "0.5", "Variation": "1",
                   "TerrainColorScale": "1", "TypeSwayScale": "0.1", "Skew": "0"}}
-LABELS = {"geometry": "Model", "density": "Gęstość", "normalScale": "Pochylenie z terenem", "rotationScale": "Losowe pochylenie",
-          "minRadiusToSame": "Odstęp od takich samych", "minRadiusToOthers": "Odstęp od innych", "Mesh": "Siatka",
-          "Texture": "Tekstura", "RandomSizeScale": "Rozmiar od–do", "Density": "Gęstość", "Variation": "Zmienność",
-          "TerrainColorScale": "Kolor z terenu", "TypeSwayScale": "Kołysanie", "Skew": "Przekrzywienie"}
+LABELS = {"geometry": "Model", "density": _t("Gęstość"), "normalScale": _t("Pochylenie z terenem"), "rotationScale": _t("Losowe pochylenie"),
+          "minRadiusToSame": _t("Odstęp od takich samych"), "minRadiusToOthers": _t("Odstęp od innych"), "Mesh": _t("Siatka"),
+          "Texture": _t("Tekstura"), "RandomSizeScale": _t("Rozmiar od–do"), "Density": _t("Gęstość"), "Variation": _t("Zmienność"),
+          "TerrainColorScale": _t("Kolor z terenu"), "TypeSwayScale": _t("Kołysanie"), "Skew": _t("Przekrzywienie")}
 _HEAD = {"over": "Overgrowth.viewDistance 850\nOvergrowth.viewDistanceScale 1\nOvergrowth.closeDistPercentage 0.15\n",
          "under": "ViewDistance 150\nViewDistanceFadeScale 0.5\nViewDistanceHeightScale 0.4\nViewDistanceHeight2Scale 0.4\n"
                   "ViewDistanceStreamingScale 1\nPatchSubdivide 15\nSwayScale 0.1\nLightingScale 1.4\nAlphaRef 0.2\n"}
