@@ -277,6 +277,8 @@ class Overlay(QWidget):
                 q.drawRoundedRect(r, 3, 3)
                 q.setPen(QColor(*(int(c * 255) for c in col[:3])))
                 q.drawText(r, Qt.AlignCenter, text)
+        if v.gizmo and not v.soldier and v.lv is not None and v.objects_on:
+            v.gizmo.draw(q)
         if v.band:
             a, b = v.band
             q.setPen(QPen(QColor(255, 210, 60), 1.5, Qt.DashLine))
@@ -330,6 +332,7 @@ class View3D(QOpenGLWidget):
         self._timer.start()
         self.labels: list[tuple] = []                                # (punkt, tekst, kolor)
         self.band = None                                             # ramka zaznaczania: dwa punkty ekranu
+        self.gizmo = None                                            # uchwyty zaznaczonych obiektów (ui_gizmo.Gizmo)
         self.sky_clicks = False                                      # klik ponad horyzontem też coś znaczy
         self.env = {"sun_dir": (0.45, 0.65, -0.61), "sun": (0.91, 0.85, 0.72), "sky": (0.97, 0.93, 0.84),
                     "fog_color": (0.73, 0.80, 0.81), "fog": (100.0, 750.0), "fog_on": False, "water": (0.2, 0.32, 0.35)}
@@ -1411,8 +1414,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def mouseDoubleClickEvent(self, e) -> None:
         p = None if self.soldier else self.pick(e.position())
-        if p and e.button() == Qt.LeftButton:
-            self.double_clicked.emit(*p)
+        if e.button() == Qt.LeftButton and (p or (self.sky_clicks and self.lv and not self.soldier)):
+            self.double_clicked.emit(*(p or (math.nan, math.nan)))
 
     def leaveEvent(self, e) -> None:
         if not self._painting:

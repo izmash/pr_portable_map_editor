@@ -28,7 +28,8 @@ def test_everywhere_puts_detail_and_flat_color_together():
     assert (lv.color[:, :32] == 100).all() and (lv.weights[:, :32, 1] == 255).all()
 
 
-def test_weak_brush_reaches_the_exact_color():
+def test_weak_brush_reaches_the_exact_color(monkeypatch):
+    monkeypatch.setattr(edit, "_rng", np.random.default_rng(1))      # losowe rozpraszanie, ale zawsze takie samo
     lv = fake_level()
     st = edit.Stroke(lv)
     for _ in range(1200):

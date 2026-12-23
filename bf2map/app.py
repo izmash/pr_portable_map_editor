@@ -1297,6 +1297,8 @@ class MainWindow(QMainWindow):
         self.bar.addWidget(self.search)
         for t in (_t("Sprawdź mapę…"), _t("Minimapa…")):
             self.bar.addAction(self.a_whole[t])
+        for i in range(1, 5):
+            QShortcut(QKeySequence(f"Ctrl+{i}"), self, lambda i=i: self.ext[0].shortcut(i))
         QShortcut(QKeySequence("Ctrl+F"), self, lambda: (self.search.setFocus(), self.search.selectAll()))
 
     def _go(self, fn):
@@ -1698,6 +1700,9 @@ class MainWindow(QMainWindow):
         if not new and junctions.hook_missing(lv):
             lv.warnings.append(_t("BF2Editor usunął z Init.con wpis o skrzyżowaniach. Zapisz mapę tutaj jeszcze raz, żeby wrócił."))
             lv.dirty.add("junctions")
+        if not new and junctions.outdated(lv):
+            lv.warnings.append(_t("Skrzyżowania tej mapy mają siatki ze starszej wersji edytora, z klinami przy zakrętach. Zapisz mapę, żeby je poprawić."))
+            lv.dirty.add("junctions")
         if not new and fields.hook_missing(lv):
             lv.warnings.append(_t("BF2Editor usunął z Init.con wpis o polach. Zapisz mapę tutaj jeszcze raz, żeby wrócił."))
             lv.dirty.add("fields_hook")
@@ -1735,6 +1740,8 @@ class MainWindow(QMainWindow):
             shapes = self._junction_shapes()
             now = {j: self._shapes[j][0] for j in shapes}
             redo = {j for j in now.keys() | self.junc_disk.keys() if now.get(j) != self.junc_disk.get(j)}
+            if junctions.outdated(lv):
+                redo |= now.keys()
             under = {n for j in redo for k in (now.get(j), self.junc_disk.get(j)) if k for n in (q[0] for q in k[1])}
             moved |= under & {r.name for r in self.roads}       # pod skrzyżowaniem droga ma wyciętą siatkę
             moved |= roads.smeared(lv, self.roads, self.templates)
@@ -2438,7 +2445,7 @@ class MainWindow(QMainWindow):
         p = min(spots, key=lambda p: np.hypot(p[0] - x, p[1] - z))
         j = junctions.Junction(round(p[0], 2), round(p[1], 2), self.junc_radius.value(), self.junc_type.currentData() or "")
         before, st = list(self.junctions), edit.Stroke(self.lv)
-        self.junctions = self.junctions + [j]
+        self.junctions = [k for k in self.junctions if np.hypot(k.x - j.x, k.z - j.z) >= 9] + [j]    # w tym miejscu może być tylko jedno
         sh = self._junction_shapes().get(j)
         if sh is None:
             self.junctions = before
@@ -2889,7 +2896,8 @@ class MainWindow(QMainWindow):
                "Ctrl + lewy: odwrotne działanie (obniż, usyp wał, usuń kępy lub rośliny, pobierz kolor lub detal)\n"
                "Drogi i okopy: Enter kończy, Backspace cofa punkt, Ctrl + klik dodaje lub usuwa punkt, Delete usuwa "
                "drogę\nSkrzyżowanie: klik tworzy albo wybiera, Delete usuwa\nObiekty, rozgrywka, dźwięki: klik "
-               "wybiera, przeciąganie przesuwa, Delete usuwa, przecinek i kropka obracają\nCtrl+K: sprawdź mapę, "
+               "wybiera, przeciąganie przesuwa, Delete usuwa, przecinek i kropka obracają\nObiekty: Ctrl+1 przesuwanie, Ctrl+2 obracanie, "
+               "Ctrl+3 przyciąganie do siatki, Ctrl+4 do obiektów, dwuklik dokładne wartości\nCtrl+K: sprawdź mapę, "
                "Ctrl+M: minimapa\nRuchome: „Zrób ruchomy” i klik w obiekt, potem „Dodaj przycisk”, spacja pokazuje "
                "ruch\nF1–F5: tryby widoku, F6: drzewa, F7: obiekty, F8: światło i mgła jak w grze, F9: trawa, G: "
                "siatka, T: widok z góry\nC: chodzenie jako żołnierz tam, gdzie patrzy środek widoku. W A S D, mysz, "

@@ -19,6 +19,7 @@ from .level import Backup, Level
 
 STATE_FILE, CON = "Editor/skrzyzowania_map_edytor.json", "Skrzyzowania.con"
 PREFIX = "skrzyzowanie_"
+VERSION = 2                                     # rośnie, gdy zmienia się sposób liczenia siatek
 FADE = 2.5                                      # metry, na których łata przechodzi w drogę
 
 
@@ -47,10 +48,10 @@ class Arm:
         v = self.at(np.minimum(d + 0.75, self.s[-1])) - self.at(np.maximum(d - 0.75, 0))
         return v / np.maximum(np.hypot(*v.T), 1e-9)[:, None]
 
-    def edge(self, d, side: int) -> np.ndarray:
-        """Brzeg drogi: side 1 = po lewej patrząc od środka, -1 = po prawej."""
+    def edge(self, d, side: int, half: float | None = None) -> np.ndarray:
+        """Brzeg drogi: side 1 = po lewej patrząc od środka, -1 = po prawej. half: odległość od osi, zwykle pół szerokości."""
         v = self.dir(d)
-        return self.at(d) + np.stack([-v[:, 1], v[:, 0]], 1) * (side * self.t.width / 2)
+        return self.at(d) + np.stack([-v[:, 1], v[:, 0]], 1) * (side * (self.t.width / 2 if half is None else half))
 
 
 class TooTight(ValueError):
@@ -224,13 +225,40 @@ def look(img: np.ndarray | None, t: roads.Template) -> Look:
     return Look(strip, left, left if t.mirror[0] else max((rate - u1) / rate * t.width, 0.0))
 
 
-def _corner(a: Arm, b: Arm, gap: float, radius: float):
+def _meet(a: Arm, b: Arm, ha: float, hb: float) -> tuple[float, float] | None:
+    """Gdzie lewy brzeg a przecina prawy brzeg b (metry wzdłuż osi). Drogi mogą skręcać. ha, hb: pół widocznej szerokości."""
+    def line(r, side, h):
+        d = np.arange(0.0, min(r.s[-1], 60.0) + 0.25, 0.5)
+        P = r.edge(d, side, h)
+        return np.r_[-20.0, d], np.concatenate([P[:1] - r.dir(0) * 20, P])      # droga może kończyć się tuż przed drugą
+    (da, P), (db, Q) = line(a, 1, ha), line(b, -1, hb)
+    u, v = np.diff(P, axis=0)[:, None], np.diff(Q, axis=0)[None]
+    d = Q[None, :-1] - P[:-1, None]
+    den = u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
+    ok = np.abs(den) > 1e-9
+    den = np.where(ok, den, 1)
+    p, q = (d[..., 0] * v[..., 1] - d[..., 1] * v[..., 0]) / den, (d[..., 0] * u[..., 1] - d[..., 1] * u[..., 0]) / den
+    i, k = np.nonzero(ok & (p >= 0) & (p <= 1) & (q >= 0) & (q <= 1))
+    if not len(i):
+        return None
+    A, B = da[i] + np.diff(da)[i] * p[i, k], db[k] + np.diff(db)[k] * q[i, k]
+    n = int((np.abs(A) + np.abs(B)).argmin())
+    return float(A[n]), float(B[n])
+
+
+def _corner(a: Arm, b: Arm, gap: float, radius: float, ha: float, hb: float):
     """Gdzie na ramionach a i b zaczyna się łuk narożnika. gap: kąt od a do b przeciwnie do zegara."""
-    if gap > np.radians(168):
+    if gap > np.radians(168) or (a.road is b.road and a.fwd != b.fwd):
         w = max(a.t.width, b.t.width) / 2
-        return w * 0.6 + 1, w * 0.6 + 1
-    s, c = np.sin(gap), np.cos(gap)
-    ta, tb = (b.t.width / 2 + a.t.width / 2 * c) / s, (a.t.width / 2 + b.t.width / 2 * c) / s
+        return min(w * 0.6 + 1, a.limit - 0.5), min(w * 0.6 + 1, b.limit - 0.5)
+    at = _meet(a, b, ha, hb)
+    if at:
+        ta, tb = at
+        va, vb = a.dir(max(ta, 0) + 1)[0], b.dir(max(tb, 0) + 1)[0]
+        gap = float(np.clip(np.arccos(np.clip(va @ vb, -1, 1)), np.radians(12), np.radians(168)))
+    else:
+        s, c = np.sin(gap), np.cos(gap)
+        ta, tb = (hb + ha * c) / s, (ha + hb * c) / s
     ta, tb = max(ta, 0.0), max(tb, 0.0)
     if ta + 0.8 > a.limit - 0.5 or tb + 0.8 > b.limit - 0.5 or max(ta, tb) > 45:
         raise TooTight
@@ -302,23 +330,26 @@ def build(j: Junction, net: Network, nodes=(), templates=None, looks=lambda name
         raise TooTight
     main = max(range(n), key=lambda i: (arms[i].road.prio, arms[i].t.width, arms[i].s[-1]))
     t = (templates or {}).get(j.template.lower()) or arms[main].t
-    cs = [_corner(arms[i], arms[(i + 1) % n], gaps[i], j.radius) for i in range(n)]
-    ends = [min(max(cs[i][0], cs[i - 1][1]) + 0.3, arms[i].s[-1] - 0.3) for i in range(n)]
     mine = looks(t.name.lower())
-    u_a = mine.strip[0]
 
-    def inset(a: Arm, side: int) -> float:
-        """O ile margines na tym brzegu drogi różni się od lewego marginesu tekstury skrzyżowania."""
+    def half(a: Arm, side: int) -> float:
+        """Od osi do widocznego brzegu drogi, bez przezroczystego marginesu tekstury."""
         k = looks(a.t.name.lower())
-        return (k.left if (side > 0) == a.fwd else k.right) - mine.left
-    band = min(u_a * t.width / (2 if t.mirror[0] else 1), 0.42 * min(a.t.width for a in arms))
+        return max(a.t.width / 2 - (k.left if (side > 0) == a.fwd else k.right), a.t.width * 0.2)
+    cs = [_corner(arms[i], arms[(i + 1) % n], gaps[i], j.radius, half(arms[i], 1), half(arms[(i + 1) % n], -1)) for i in range(n)]
+    ends = [min(max(cs[i][0], cs[i - 1][1]) + 0.3, arms[i].s[-1] - 0.3) for i in range(n)]
+    # obrys idzie widocznym brzegiem dróg; na zewnątrz zostaje wąski pas marginesu tekstury, a do środka pas z linią
+    pad = min(mine.left, 0.5)
+    band = min(mine.strip[0] * t.width / (2 if t.mirror[0] else 1), 0.42 * min(a.t.width for a in arms))
+    band = min(max(band - mine.left, 0.15), 0.8 * min(half(a, k) for a in arms for k in (1, -1)))
     bands, inner_poly, outline, inner = [], [], [], []
     for i in range(n):
         a, b = arms[i], arms[(i + 1) % n]
         fa, fb = cs[i]
         ea, eb = ends[i], ends[(i + 1) % n]
-        A = a.edge(np.linspace(ea, fa, max(int((ea - fa) / 1.5), 1) + 1), 1) if ea - fa > 0.05 else a.edge(fa, 1)
-        B = b.edge(np.linspace(fb, eb, max(int((eb - fb) / 1.5), 1) + 1), -1) if eb - fb > 0.05 else b.edge(fb, -1)
+        ha, hb = half(a, 1), half(b, -1)
+        A = a.edge(np.linspace(ea, fa, max(int((ea - fa) / 1.5), 1) + 1), 1, ha) if ea - fa > 0.05 else a.edge(fa, 1, ha)
+        B = b.edge(np.linspace(fb, eb, max(int((eb - fb) / 1.5), 1) + 1), -1, hb) if eb - fb > 0.05 else b.edge(fb, -1, hb)
         p0, p3, da, db = A[-1], B[0], -a.dir(fa)[0], -b.dir(fb)[0]
         den = da[0] * db[1] - da[1] * db[0]
         chord = float(np.hypot(*(p3 - p0)))
@@ -340,29 +371,30 @@ def build(j: Junction, net: Network, nodes=(), templates=None, looks=lambda name
         ta = np.array([min(ea + FADE, a.s[-1])])
         tb = np.array([min(eb + FADE, b.s[-1])])
         s = np.r_[0, np.cumsum(np.hypot(*np.diff(E, axis=0).T))]
-        full = np.concatenate([a.edge(ta, 1), E, b.edge(tb, -1)])
-        I = _offset(E, band)                   # obrys biegnie do środka ramieniem a, wnętrze jest po lewej
+        full = np.concatenate([a.edge(ta, 1, ha), E, b.edge(tb, -1, hb)])
+        wa, wb = a.dir(ta)[0], b.dir(tb)[0]
         va, vb = a.dir(ea)[0], b.dir(eb)[0]    # końce równo w poprzek dróg, żeby pasy sąsiadów się stykały
-        I[0], I[-1] = E[0] + np.array([va[1], -va[0]]) * band, E[-1] + np.array([-vb[1], vb[0]]) * band
-        va, vb = a.dir(ta)[0], b.dir(tb)[0]
-        out_i = np.concatenate([[full[0] + np.array([va[1], -va[0]]) * band], I,
-                                [full[-1] + np.array([-vb[1], vb[0]]) * band]])
+
+        def moved(by):
+            """Obrys odsunięty o by metrów do środka (obrys biegnie do środka ramieniem a, wnętrze jest po lewej)."""
+            I = _offset(E, by)
+            I[0], I[-1] = E[0] + np.array([va[1], -va[0]]) * by, E[-1] + np.array([-vb[1], vb[0]]) * by
+            return I, np.concatenate([[full[0] + np.array([wa[1], -wa[0]]) * by], I, [full[-1] + np.array([-wb[1], wb[0]]) * by]])
+        (I, out_i), (O, out_o) = moved(band), moved(-pad)
+        vb = wb
         S = np.r_[s[0] - np.hypot(*(full[1] - full[0])), s, s[-1] + np.hypot(*(full[-1] - full[-2]))]
         al = np.r_[0.0, np.ones(len(E)), 0.0]
-        q = np.clip(s / s[-1], 0, 1)
-        q = q * q * (3 - 2 * q)
-        sa, sb = inset(a, 1), inset(b, -1)
-        shift = np.r_[sa, sa + (sb - sa) * q, sb]      # brzeg tekstury przechodzi gładko między drogami
-        X = np.column_stack([full, -shift, S, al])
-        Y = np.column_stack([out_i, band - shift, S, al])
+        X = np.column_stack([out_o, np.full(len(S), mine.left - pad), S, al])
+        Y = np.column_stack([out_i, np.full(len(S), mine.left + band), S, al])
         bands += [np.stack([X[:-1], X[1:], Y[:-1]], 1), np.stack([Y[:-1], X[1:], Y[1:]], 1)]
-        outline.append(E)
+        outline.append(O)
         inner_poly.append(I)
         # środek pasa zanikania na ramieniu b (między pasami brzegowymi)
-        r0 = b.edge(eb, -1)[0] + np.array([-b.dir(eb)[0][1], b.dir(eb)[0][0]]) * band
-        l0 = b.edge(eb, 1)[0] - np.array([-b.dir(eb)[0][1], b.dir(eb)[0][0]]) * band
-        r1 = b.edge(tb, -1)[0] + np.array([-vb[1], vb[0]]) * band
-        l1 = b.edge(tb, 1)[0] - np.array([-vb[1], vb[0]]) * band
+        hl = half(b, 1)
+        r0 = b.edge(eb, -1, hb)[0] + np.array([-b.dir(eb)[0][1], b.dir(eb)[0][0]]) * band
+        l0 = b.edge(eb, 1, hl)[0] - np.array([-b.dir(eb)[0][1], b.dir(eb)[0][0]]) * band
+        r1 = b.edge(tb, -1, hb)[0] + np.array([-vb[1], vb[0]]) * band
+        l1 = b.edge(tb, 1, hl)[0] - np.array([-vb[1], vb[0]]) * band
         r0, l0, r1, l1 = np.r_[r0, 1], np.r_[l0, 1], np.r_[r1, 0], np.r_[l1, 0]
         inner += [np.stack([r0, r1, l0])[None], np.stack([l0, r1, l1])[None]]
     # obrys: ramię a (lewy brzeg) -> ramię b (prawy brzeg) i dalej, czyli przeciwnie do zegara
@@ -480,8 +512,18 @@ def load_state(lv: Level) -> list[Junction]:
     f = lv.path / STATE_FILE
     if not f.exists():
         return []
-    return [Junction(float(d["x"]), float(d["z"]), float(d.get("radius", 6)), str(d.get("template", "")))
-            for d in json.loads(f.read_text("utf-8"))]
+    out = []
+    for d in json.loads(f.read_text("utf-8")):
+        j = Junction(float(d["x"]), float(d["z"]), float(d.get("radius", 6)), str(d.get("template", "")))
+        if all(np.hypot(j.x - k.x, j.z - k.z) > 1 for k in out):    # dwa w jednym punkcie migotałyby w grze
+            out.append(j)
+    return out
+
+
+def outdated(lv: Level) -> bool:
+    """Siatki z wcześniejszej wersji edytora, do policzenia od nowa przy zapisie."""
+    f = lv.path / CON
+    return f.exists() and "loadMesh" in (t := f.read_text("latin-1")) and f"ksztalt {VERSION} " not in t
 
 
 def shapes(js: list[Junction], rs, templates, looks) -> tuple[dict[Junction, Shape], list[Junction]]:
@@ -537,7 +579,7 @@ def export(lv: Level, js: list[Junction], sh: dict[Junction, Shape], looks, bk: 
     p = lv.path
     if not built and not (p / CON).exists() and not js:
         return 0
-    text, keep = "rem *** Skrzyzowania z edytora map ***\n\n", set()
+    text, keep = f"rem *** Skrzyzowania z edytora map, ksztalt {VERSION} ***\n\n", set()
     (p / "Roads").mkdir(exist_ok=True)
     for i, (name, m, data) in enumerate(built, 1):
         f = p / "Roads" / f"{PREFIX}{i}_compiled.mesh"

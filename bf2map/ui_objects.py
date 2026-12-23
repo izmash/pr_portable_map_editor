@@ -12,12 +12,13 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
-    QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget)
+    QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSizePolicy, QTableWidget,
+    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import _t
-from . import edit, geo, growth, objects as ob, osm
+from . import edit, geo, growth, objects as ob, osm, snap
 from .ext import Ext
+from .ui_gizmo import MOVE, ROT, TURN, Gizmo, ValuesDialog
 from .ui_shell import Fold
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,8 +46,8 @@ def _mask(text: str):
 
 class ObjectTools(Ext):
     SECTION, KEY, BRUSH = _t("Obiekty"), "objects", {"objbrush"}
-    TOOLS = [("obj", _t("Zaznacz / przesuń"), _t("Klik zaznacza, przeciąganie przesuwa po terenie, Ctrl + przeciąganie kopiuje. Shift dodaje do "
-                                             "zaznaczenia, ramka z pustego miejsca zaznacza wiele. Przecinek i kropka obracają (z Shift o 1°), "
+    TOOLS = [("obj", _t("Zaznacz / przesuń"), _t("Klik zaznacza, strzałki i okręgi przesuwają i obracają (Ctrl+1, Ctrl+2), dwuklik otwiera okno z dokładnymi "
+                                             "wartościami. Przeciąganie obiektu przesuwa go po terenie, z Ctrl kopiuje. Shift dodaje do zaznaczenia, ramka z pustego miejsca zaznacza wiele. Przecinek i kropka obracają (z Shift o 1°), "
                                              "PageUp i PageDown zmieniają wysokość, Delete usuwa, Ctrl+D powiela.")),
              ("objadd", _t("Postaw obiekt"), _t("Wybierz obiekt z listy i kliknij miejsce. Przytrzymaj i przeciągnij, żeby go obrócić. Obracają też "
                                             "przecinek i kropka oraz Shift + kółko.")),
@@ -61,6 +62,7 @@ class ObjectTools(Ext):
         self.pose, self.kind, self.names = np.zeros((0, 6)), np.zeros(0, int), []
         self.pts, self.yaw, self.mv, self.band0, self.groups = [], 0.0, None, None, {}
         self.scatter, self.busy, self.filling, self.disk, self.want, self.worker = None, None, False, "", "", None
+        self.gizmo, self.giz, self.snapped = None, None, None
         super().__init__(win)
 
     # ---- panel ----
@@ -74,6 +76,7 @@ class ObjectTools(Ext):
         f = QFormLayout(b)
         self.info = QLabel(_t("Nic nie zaznaczono"), wordWrap=True)
         f.addRow(self.info)
+        f.addRow(self._gizmo_box(spin))
         self.sel_body = QWidget()                       # liczby i przyciski dopiero, gdy jest co zmieniać
         f.addRow(self.sel_body)
         f = QFormLayout(self.sel_body)
@@ -99,6 +102,7 @@ class ObjectTools(Ext):
                 (_t("Powiel (Ctrl+D)"), self.duplicate, ""), (_t("Usuń (Delete)"), self.delete, ""),
                 (_t("Zaznacz takie same"), self.select_same, _t("Wszystkie takie obiekty na mapie")),
                 (_t("Zapisz jako grupę…"), self.save_group, _t("Do wstawiania jednym kliknięciem")),
+                (_t("Dokładne wartości…"), self.values, _t("To samo otwiera dwuklik na obiekcie")),
                 (_t("Wyprostuj"), self.upright, _t("Usuwa pochylenie i przechył")),
                 (_t("Zamień na z biblioteki"), self.swap, _t("Podmienia na obiekt wybrany w „Postaw obiekt”")),
                 (_t("Weź do stawiania"), self.pick_up, _t("Wybiera ten sam obiekt w bibliotece")),
@@ -178,7 +182,7 @@ class ObjectTools(Ext):
             "objbrush": ("palette", "pal_btns", "space", "avoid", "lean", "lift"), "objgroup": ("group", "each", "del_group")}
 
     def select(self, tool):
-        self.pts, self.mv, self.band0 = [], None, None
+        self.pts, self.mv, self.band0, self.giz, self.snapped = [], None, None, None, None
         self.view.sky_clicks = tool == "obj"
         self.box_sel.setVisible(tool == "obj")
         self.box_lib.setVisible(tool in ("objadd", "objline", "objbrush"))
@@ -193,7 +197,7 @@ class ObjectTools(Ext):
 
     def leave(self):
         self.view.sky_clicks, self.view.band, self.pts = False, None, []
-        self.view.labels = []
+        self.view.labels, self.view.gizmo, self.giz = [], None, None
         self.view.set_ghost([])
         self.sel = set()
         self._tint()
@@ -316,6 +320,202 @@ class ObjectTools(Ext):
         p.end()
         self.pic.setPixmap(px)
 
+    # ---- gizmo i przyciąganie ----
+    STEPS = (("teren", 1.0), ("teren", 0.5), ("", 0.1), ("", 0.25), ("", 0.5), ("", 1.0), ("", 2.0), ("", 4.0), ("", 8.0))
+
+    def _gizmo_box(self, spin):
+        cfg = {"tryb": MOVE, "osie": False, "siatka": False, "krok": 0, "kat": 15.0, "obiekty": False, **self.win.cfg.get("gizmo", {})}
+        w = QWidget()
+        g = QGridLayout(w)
+        g.setContentsMargins(0, 4, 0, 4)
+        self.b_mode = {}
+        for i, (k, t, tip) in enumerate(((MOVE, _t("Przesuwanie"), "Ctrl+1"), (TURN, _t("Obracanie"), "Ctrl+2"))):
+            b = self.b_mode[k] = QToolButton(text=t, checkable=True, toolTip=tip, objectName="tool", clicked=lambda _=0, k=k: self.set_mode(k))
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            b.setChecked(k == cfg["tryb"])
+            g.addWidget(b, 0, i)
+        self.local = QCheckBox(_t("Osie obiektu"), checked=cfg["osie"], toolTip=_t("Strzałki idą wzdłuż ścian obiektu, a nie wzdłuż osi mapy"))
+        g.addWidget(self.local, 1, 0)
+        self.snap_obj = QCheckBox(_t("Przyciągaj do obiektów"), checked=cfg["obiekty"], toolTip=_t("Dosuwa rogi i boki do sąsiednich obiektów (Ctrl+4)"))
+        g.addWidget(self.snap_obj, 1, 1)
+        self.snap_grid = QCheckBox(_t("Przyciągaj do siatki"), checked=cfg["siatka"], toolTip=_t("Położenie i kąt skaczą co wybrany krok (Ctrl+3)"))
+        g.addWidget(self.snap_grid, 2, 0, 1, 2)
+        self.step = QComboBox()
+        for k, v in self.STEPS:
+            self.step.addItem(_t("{0:g} m").format(v) if not k else _t("Siatka terenu") if v == 1 else _t("Pół siatki terenu"))
+        self.step.setCurrentIndex(cfg["krok"])
+        self.turn = spin(cfg["kat"], 0.5, 90, 5, 1, "°")
+        g.addWidget(self.step, 3, 0)
+        g.addWidget(self.turn, 3, 1)
+        for q in (self.local, self.snap_obj, self.snap_grid):
+            q.toggled.connect(self._gizmo_set)
+        self.step.currentIndexChanged.connect(self._gizmo_set)
+        self.turn.valueChanged.connect(self._gizmo_set)
+        self._gizmo_rows()
+        return w
+
+    def _gizmo_rows(self):
+        self.step.setEnabled(self.snap_grid.isChecked())
+        self.turn.setEnabled(self.snap_grid.isChecked())
+
+    def _gizmo_set(self, *_):
+        self._gizmo_rows()
+        self.win.cfg["gizmo"] = {"tryb": next(k for k, b in self.b_mode.items() if b.isChecked()), "osie": self.local.isChecked(),
+                                 "siatka": self.snap_grid.isChecked(), "krok": self.step.currentIndex(), "kat": self.turn.value(),
+                                 "obiekty": self.snap_obj.isChecked()}
+        self.win._save_cfg()
+        self._gizmo()
+
+    def set_mode(self, k):
+        for n, b in self.b_mode.items():
+            b.setChecked(n == k)
+        self._gizmo_set()
+
+    def shortcut(self, i):
+        """Ctrl+1 przesuwanie, Ctrl+2 obracanie, Ctrl+3 siatka, Ctrl+4 obiekty, z każdego narzędzia."""
+        if self.lv is None or self.giz or self.mv or self.view.soldier:
+            return
+        if not self.active:
+            self.win._select_tool("obj")
+        elif i < 3 and self.tool != "obj":
+            self.win._select_tool("obj")
+        if i < 3:
+            self.set_mode((MOVE, TURN)[i - 1])
+            return
+        q = (self.snap_grid, self.snap_obj)[i - 3]
+        q.toggle()
+        self.say(f"{q.text()}: " + (_t("włączone") if q.isChecked() else _t("wyłączone")))
+
+    def grid_step(self) -> float:
+        k, v = self.STEPS[max(self.step.currentIndex(), 0)]
+        return v * self.lv.scale if k else v
+
+    def _gizmo(self):
+        """Ustawia uchwyty na środku zaznaczenia."""
+        if self.tool != "obj" or not self.sel or self.lv is None:
+            self.view.gizmo = None
+            self.view.overlay.update()
+            return
+        if self.gizmo is None:
+            self.gizmo = Gizmo(self.view)
+        g, s = self.gizmo, sorted(self.sel)
+        A = self.pose[s]
+        g.mode = next(k for k, b in self.b_mode.items() if b.isChecked())
+        g.local = self.local.isChecked()
+        if not (self.giz and g.mode == TURN):               # podczas obracania środek nie ucieka
+            g.pivot = A[0, :3].copy() if len(s) == 1 else np.array([(A[:, 0].min() + A[:, 0].max()) / 2, A[:, 1].mean(), (A[:, 2].min() + A[:, 2].max()) / 2])
+        g.euler = tuple(A[0, 3:6]) if len(s) == 1 else (0.0, 0.0, 0.0)
+        self.view.gizmo = g
+        self.view.update()
+
+    def put(self, new: dict):
+        """Podmienia obiekty bez wpisu w historii, np. w trakcie przeciągania."""
+        for i, o in new.items():
+            self.objs[i] = o
+            self.pose[i] = (*o.pos, o.yaw, o.pitch, o.roll)
+        self._tint()
+
+    def shifted(self, start, move, yaw=0.0, turn=None) -> dict:
+        """Zaznaczone obiekty ze stanu start przesunięte i obrócone wokół wspólnego środka. turn: macierz zamiast yaw."""
+        s = sorted(self.sel)
+        P = np.array([start[i].pos for i in s])
+        c = np.array([(P[:, 0].min() + P[:, 0].max()) / 2, P[:, 1].mean(), (P[:, 2].min() + P[:, 2].max()) / 2])
+        R, out = ob.rotation(yaw, 0, 0) if turn is None else turn, {}
+        for i, p in zip(s, P):
+            o = start[i]
+            q = c + R @ (p - c) + move
+            if turn is None and self.follow.isChecked():
+                q[1] += float(self.lv.height_at(q[0], q[2]) - self.lv.height_at(p[0], p[2]))
+            if turn is None and not (o.pitch or o.roll):
+                a = (o.yaw + yaw + 180) % 360 - 180, 0.0, 0.0
+            else:
+                a = ob.angles(R @ ob.rotation(o.yaw, o.pitch, o.roll))
+            out[i] = o.moved(x=q[0], y=q[1], z=q[2], yaw=a[0], pitch=a[1], roll=a[2])
+        return out
+
+    def _reach(self, p) -> float:
+        """Z jak daleka przyciąga: ok. 14 pikseli, ale nie więcej niż 3 m."""
+        px = 2 * math.tan(math.radians(30)) * float(np.linalg.norm(np.asarray(p) - self.view.eye)) / max(self.view.height(), 1)
+        return float(np.clip(14 * px, 0.15, 3.0))
+
+    def _around(self, P, skip):
+        """Sąsiednie obiekty z modelem: [(pozycja, pudełko)]."""
+        if not len(self.pose) or self.lib is None:
+            return []
+        d = np.hypot(self.pose[:, 0] - P[:, 0].mean(), self.pose[:, 2] - P[:, 2].mean())
+        r = float(np.hypot(P[:, 0] - P[:, 0].mean(), P[:, 2] - P[:, 2].mean()).max())
+        out = []
+        for i in np.argsort(d)[:400]:
+            if d[i] > r + 80 or len(out) >= 60:
+                break
+            b = None if i in skip else self.lib.bounds(self.names[self.kind[i]])
+            if b is not None and d[i] <= r + 5 + float(np.hypot(*np.abs(np.array(b))[:, [0, 2]].max(0))):
+                out.append((self.pose[i], b))
+        return out
+
+    def _snap(self, poses, names, axis=None, skip=frozenset()) -> np.ndarray:
+        """Poprawka przesunięcia dla obiektów w nowych miejscach. axis: tylko wzdłuż tej osi."""
+        self.snapped, fix = None, np.zeros(3)
+        c = np.asarray(poses, float)
+        if self.snap_obj.isChecked() and self.lib is not None:
+            mine = [(p, b) for p, b in ((p, self.lib.bounds(n.lower())) for p, n in zip(c, names)) if b is not None][:30]
+            if mine:
+                C = [snap.corners(p, b) for p, b in mine]
+                P, reach = np.concatenate(C), self._reach(c[0, :3])
+                near = self._around(P, skip)
+                if axis is not None and abs(axis[1]) > 0.99:
+                    hit = snap.height(*mine[0], near, reach)
+                else:
+                    A = np.concatenate([snap.anchors(q) for q in C])
+                    D = [snap.corners(p, b) for p, b in near]
+                    B = np.concatenate([snap.anchors(q) for q in D]) if D else np.zeros((0, 3))
+                    if axis is not None:
+                        hit = snap.along(A, B, axis, reach)
+                    else:
+                        hit = snap.points(A, B, reach) or (snap.faces(C[0], D, reach) if len(C) == 1 else None)
+                if hit:
+                    self.snapped = np.asarray(hit[1], float)
+                    return np.asarray(hit[0], float)
+        if self.snap_grid.isChecked():
+            q = c[0, :3] if len(c) == 1 else np.array([(c[:, 0].min() + c[:, 0].max()) / 2, c[:, 1].mean(), (c[:, 2].min() + c[:, 2].max()) / 2])
+            fix = snap.to_grid(q, self.grid_step()) - q
+            if axis is None:
+                fix[1] = 0
+            else:                                           # na skośnej osi liczy się odległość od środka mapy wzdłuż niej
+                s = float(q @ axis)
+                fix = np.asarray(axis) * float(snap.to_grid(s, self.grid_step()) - s)
+        return fix
+
+    def _gizmo_drag(self):
+        g, m = self.gizmo, self.giz
+        s, start = m["ids"], m["before"]
+        if g.mode == MOVE:
+            d = g.moved(self._cursor())
+            P = m["pose"].copy()
+            P[:, :3] += d
+            axis = g.k_axis
+            d = d + self._snap(P, [start[i].name for i in s], axis, set(s))
+            new = {}
+            for i, p in zip(s, m["pose"]):
+                q = p[:3] + d
+                if self.follow.isChecked() and (axis is None or abs(axis[1]) < 0.5):
+                    q[1] += float(self.lv.height_at(q[0], q[2]) - self.lv.height_at(p[0], p[2])) - (0 if axis is None else d[1])
+                new[i] = start[i].moved(x=q[0], y=q[1], z=q[2])
+            g.text = (f"{d @ axis:+.2f} m" if axis is not None else f"{d[0]:+.2f}, {d[2]:+.2f} m")
+        else:
+            a, k, one = g.angle(self._cursor()), ROT[g.held], start[s[0]] if len(s) == 1 else None
+            if self.snap_grid.isChecked():
+                base = getattr(one, k) if one else 0.0
+                a = float(snap.to_grid(base + a, self.turn.value())) - base
+            if one:
+                v = (getattr(one, k) + a + 180) % 360 - 180
+                new = {s[0]: one.moved(**{k: v})}
+                g.text = f"{v:.1f}°  ({a:+.1f}°)"
+            else:
+                new = self.shifted(start, 0, a) if k == "yaw" else self.shifted(start, 0, turn=ob.rotation(0, *((a, 0) if k == "pitch" else (0, a))))
+                g.text = f"{a:+.1f}°"
+        self.put(new)
+
     # ---- dane ----
     def set_level(self, lv, new):
         self.doc, self.objs = ob.Doc(), []
@@ -374,11 +574,14 @@ class ObjectTools(Ext):
     def _marks(self):
         """Obiekty bez modelu (dym, ogień) pokazujemy punktami z nazwą."""
         self.view.lines = []
+        self._gizmo()
         if self.lib is None or self.lv is None:
             return
         bare = [k for k, n in enumerate(self.names) if self.lib.bounds(n) is None]
         i = np.flatnonzero(np.isin(self.kind, bare)) if bare else np.zeros(0, int)
         self.view.marks = [(self.pose[i, :3] + (0, 0.5, 0), (1, .5, .15, 1), 9.0)] if len(i) else []
+        if self.snapped is not None:
+            self.view.marks = self.view.marks + [(self.snapped[None] + (0, 0.05, 0), (.3, 1, .5, 1), 10.0)]
         self.view.labels = [(self.pose[j, :3] + (0, 1, 0), self.objs[j].name, (1, .75, .4)) for j in i[:200]]
         self.view.update()
 
@@ -556,7 +759,11 @@ class ObjectTools(Ext):
         if not n:
             return []
         if self.tool == "objadd":
-            return [ob.place(self.lv, n, *p, self.yaw, self.lift.value(), self.lean.isChecked(), self._size(n))]
+            o = ob.place(self.lv, n, *p, self.yaw, self.lift.value(), self.lean.isChecked(), self._size(n))
+            if not self.busy and (self.snap_grid.isChecked() or self.snap_obj.isChecked()):
+                d = self._snap(ob.arrays([o]), [n])
+                o = ob.place(self.lv, n, o.x + d[0], o.z + d[2], self.yaw, self.lift.value(), self.lean.isChecked(), self._size(n))
+            return [o]
         if self.tool == "objline":
             P = self.pts + ([p] if p and (not self.pts or math.dist(p, self.pts[-1]) > 0.5) else [])
             return ob.along(self.lv, self.lib, n, P, self.gap.value(), self.slope.isChecked(), self.flip.isChecked(),
@@ -575,6 +782,11 @@ class ObjectTools(Ext):
                     self.say(_t("{0} obiektów, {1:.0f} m").format(len(made), np.hypot(*np.diff(P, axis=0).T).sum()))
 
     def hover(self, p):
+        if self.view.gizmo and not self.giz:
+            hot = self.gizmo.find(self._cursor())
+            if hot != self.gizmo.hot:
+                self.gizmo.hot = hot
+                self.view.update()
         if p:
             self._ghost(p)
 
@@ -588,6 +800,21 @@ class ObjectTools(Ext):
             self.say(_t("Biblioteka obiektów jeszcze się wczytuje"))
             return
         if t == "obj":
+            k = self.gizmo.find(self._cursor()) if self.view.gizmo and not shift else None
+            if k:
+                s = sorted(self.sel)
+                if ctrl and self.gizmo.mode == MOVE:        # kopia zostaje w ręku, oryginał na miejscu
+                    before, n = self.state(), len(self.objs)
+                    self.objs = self.objs + [ob.replace(self.objs[i], src=-1) for i in s]
+                    self.sel = set(range(n, len(self.objs)))
+                    self.refresh()
+                    s = sorted(self.sel)
+                else:
+                    before = self.state()
+                self.gizmo.grab(k, self._cursor())
+                self.giz = {"undo": before, "before": self.state(), "ids": s, "pose": self.pose[s].copy()}
+                self.view.update()
+                return
             i = self.view.pick_object(self._cursor())
             if i is None:
                 self.band0 = self._cursor(), set(self.sel) if shift else set()
@@ -655,7 +882,9 @@ class ObjectTools(Ext):
             self.refresh()
 
     def drag(self, x, z, dt):
-        if self.tool == "obj" and self.band0:
+        if self.giz:
+            self._gizmo_drag()
+        elif self.tool == "obj" and self.band0:
             a, b = self.band0[0], self._cursor()
             if (a - b).manhattanLength() > 4:
                 self.view.band = (a.x(), a.y()), (b.x(), b.y())
@@ -689,6 +918,8 @@ class ObjectTools(Ext):
         P = m["pose"].copy()
         P[:, 0] += x - m["at"][0]
         P[:, 2] += z - m["at"][1]
+        if self.snap_grid.isChecked() or self.snap_obj.isChecked():
+            P[:, [0, 2]] += self._snap(P, [self.objs[i].name for i in m["ids"]], None, set(m["ids"].tolist()))[[0, 2]]
         if self.follow.isChecked():
             P[:, 1] += self.lv.height_at(P[:, 0], P[:, 2]) - self.lv.height_at(m["pose"][:, 0], m["pose"][:, 2])
         self.pose[m["ids"]] = P
@@ -697,7 +928,16 @@ class ObjectTools(Ext):
         self._tint()
 
     def release(self):
-        if self.band0:
+        self.snapped = None
+        if self.giz:
+            m, self.giz = self.giz, None
+            self.gizmo.held, self.gizmo.text = None, ""
+            if self.objs != m["before"]:
+                self.push(m["undo"])
+            elif self.objs != m["undo"]:                    # Ctrl i samo kliknięcie: bez kopii w tym samym miejscu
+                self.objs, self.sel = list(m["undo"]), set()
+            self.refresh()
+        elif self.band0:
             band, self.view.band = self.view.band, None
             base = self.band0[1]
             self.band0 = None
@@ -734,6 +974,19 @@ class ObjectTools(Ext):
     def double(self, x, z):
         if self.tool == "objline":
             self.finish()
+        elif self.tool == "obj":
+            i = self.view.pick_object(self._cursor())
+            if i is not None:
+                if i not in self.sel:
+                    self.sel = {i}
+                    self._tint()
+                QTimer.singleShot(0, self.values)
+
+    def values(self):
+        """Okno z dokładnymi wartościami zaznaczonych obiektów."""
+        if self.sel and self.tool == "obj":
+            ValuesDialog(self).exec()
+            self.view.setFocus()                            # klawisze WASD i skróty wracają do mapy
 
     def wheel(self, k):
         if self.tool in ("objadd", "objgroup"):

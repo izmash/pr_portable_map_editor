@@ -97,6 +97,7 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
 - A red point marks a place where the roads no longer meet or there is too little room.
 - BF2Editor does not show these junctions, and when saving it may remove `run Skrzyzowania.con` from `Init.con`.
   Open the map here afterwards: the program notices this and puts the entry back when you save.
+- Saving in version 1.3 rebuilds meshes from older versions: bends no longer leave wedges next to the corners.
 
 ### Roads from OpenStreetMap
 
@@ -151,6 +152,11 @@ Code: `bf2map/walk.py`.
 ## Objects
 
 - **Select / move**: click or drag a box; dragging moves objects and follows the terrain height.
+- **Gizmo**: arrows move (Ctrl+1), rings rotate (Ctrl+2), the yellow square moves horizontally. With Ctrl an arrow makes a copy.
+  “Object axes” turns the arrows along its walls.
+- **Double-click** an object for a window with exact values. With several selected it moves and rotates them together.
+- **Snapping**: to a grid (Ctrl+3, with a chosen step and angle, including the terrain grid and half of it) and to corners, sides and tops of
+  neighbouring objects (Ctrl+4). It also works when placing new ones.
 - **Place object**: models from all of PR with a picture and a search box.
 - **Row of objects**: fences, walls, poles. **Scatter with brush**: random rocks and rubble. **Insert group**: a saved set of objects.
 - **Objects > Place buildings from OpenStreetMap**: houses of similar size in their real places. Untick models you do not want.

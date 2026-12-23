@@ -120,3 +120,46 @@ def test_files_survive_bf2editor(tmp_path, templates):
     assert J.hook_missing(lv) and J.hook(lv, bk) and not J.hook_missing(lv)
     J.export(lv, [], {}, looks, bk)
     assert not list((lv.path / "Roads").glob("skrz*")) and J.load_state(lv) == []
+
+
+def _uncovered(s, looks):
+    """Ile metrów widocznej drogi zostaje na zewnątrz widocznego brzegu łaty."""
+    T, I, mine, worst = s.tri, s.inner, looks(s.t.name.lower()).left, 0.0
+
+    def inside(P, a, b, c):
+        cr = lambda u, v, w: (v[:, 0] - u[:, 0]) * (w[1] - u[:, 1]) - (v[:, 1] - u[:, 1]) * (w[0] - u[:, 0])
+        w = np.stack([cr(b, c, P), cr(c, a, P), cr(a, b, P)], 1)
+        w = w / np.where(np.abs(w.sum(1)) < 1e-9, 1, w.sum(1))[:, None]
+        return w, (w > -1e-6).all(1) & (np.abs(w.sum(1) - 1) < 1e-6)
+    for a, e in zip(s.arms, s.ends):
+        k = looks(a.t.name.lower())
+        for side in (1, -1):
+            m = k.left if (side > 0) == a.fwd else k.right
+            for p in a.edge(np.linspace(0, e, 40), side, a.t.width / 2 - m - 0.02):
+                if inside(p, I[:, 0], I[:, 1], I[:, 2])[1].any():
+                    continue
+                w, ok = inside(p, T[:, 0], T[:, 1], T[:, 2])
+                worst = max(worst, mine - max((w[ok] * T[ok, :, 2]).sum(1)) if ok.any() else 9.0)
+    return worst
+
+
+@pytest.mark.parametrize("bend", (-1, 0, 1))
+@pytest.mark.parametrize("dx", (-25, 0, 25))
+def test_side_road_at_a_bend_leaves_no_wedges(templates, bend, dx):
+    """Główna droga skręca na skrzyżowaniu; dawniej łuk ścinał wtedy róg do środka (zgłoszone na Fading Reach)."""
+    R = [N("a", "paved1lane", [(-40, bend * 22), (-15, bend * 5), (0, 0), (15, bend * 5), (40, bend * 22)], prio=2),
+         N("b", "RR_Suburbs_XP2", [(0, 0), (dx / 2, -20), (dx, -45)])]
+    look = lambda n: J.Look((0.23, 0.44), 0.5, 1.5) if n == "paved1lane" else J.Look((0.28, 0.45), 0.04, 0.04)
+    js, bad = J.find(R, templates, 2.0)
+    assert len(js) == 1 and not bad
+    sh, gone = J.shapes(js, R, templates, look)
+    assert not gone and _uncovered(sh[js[0]], look) < 0.1
+
+
+def test_two_in_one_place_and_old_meshes(tmp_path):
+    lv = level.blank(tmp_path / "m", 257, 2.0)
+    (lv.path / "Editor").mkdir(parents=True)
+    (lv.path / J.STATE_FILE).write_text('[{"x": 1, "z": 2, "radius": 2}, {"x": 1, "z": 2, "radius": 6}, {"x": 50, "z": 2}]')
+    assert [j.x for j in J.load_state(lv)] == [1, 50] and not J.outdated(lv)
+    (lv.path / J.CON).write_text("rem *** Skrzyzowania z edytora map ***\nobject.geometry.loadMesh x\n")
+    assert J.outdated(lv)

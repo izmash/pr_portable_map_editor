@@ -89,6 +89,7 @@ Mapa ma 6 warstw detalu, a kolor i detal to osobne rzeczy. Kolor widać z daleka
 - Czerwony punkt oznacza miejsce, gdzie drogi już się nie schodzą albo jest za ciasno.
 - BF2Editor nie pokazuje tych skrzyżowań (widać je w tym edytorze i w grze), a przy zapisie może usunąć z `Init.con`
   wpis `run Skrzyzowania.con`. Otwórz potem mapę tutaj: program to wykryje i przy zapisie doda wpis z powrotem.
+- Po zapisie w wersji 1.3 siatki ze starszych wersji liczą się od nowa: na zakrętach nie zostają już kliny obok łuków.
 
 ### Drogi z OpenStreetMap
 
@@ -143,6 +144,11 @@ Kod: `bf2map/walk.py`.
 ## Obiekty
 
 - **Zaznacz / przesuń**: klik albo ramka, przeciąganie przesuwa razem z wysokością terenu.
+- **Gizmo**: strzałki przesuwają (Ctrl+1), okręgi obracają (Ctrl+2), żółty kwadrat przesuwa w poziomie. Z Ctrl strzałka robi kopię.
+  „Osie obiektu” ustawia strzałki wzdłuż jego ścian.
+- **Dwuklik** na obiekcie otwiera okno z dokładnymi wartościami. Przy kilku zaznaczonych przesuwa i obraca je razem.
+- **Przyciąganie**: do siatki (Ctrl+3, krok i kąt do wyboru, także siatka terenu i jej połowa) i do rogów, boków i wierzchów sąsiednich
+  obiektów (Ctrl+4). Działa też przy stawianiu nowych.
 - **Postaw**: modele z całego PR z obrazkiem i wyszukiwarką, która rozumie też polskie słowa (dom, płot, kamień).
 - **Wzdłuż linii**: płoty, mury, słupy. **Pędzel**: losowo rozrzucone kamienie i gruz. **Grupa**: zapisany zestaw obiektów.
 - **Obiekty > Postaw budynki z OpenStreetMap**: domy podobnej wielkości w prawdziwych miejscach. Odznacz modele, których nie chcesz.
