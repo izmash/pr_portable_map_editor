@@ -1,6 +1,15 @@
 {
  "historia": [
   {
+   "wersja": "1.1.0",
+   "pl": ["Naprawione: drogi z lustrzaną teksturą (np. highway, Muttrah) miały w grze rozmazaną połowę. Otwórz mapę z takimi drogami i zapisz ją jeszcze raz.",
+          "Podgląd tekstury przy każdym rodzaju drogi na liście.",
+          "Podgląd nowej mapy pokazuje obszar gry (primary) i otoczenie (secondary) z podziałką w metrach i wysokościami."],
+   "en": ["Fixed: roads with a mirrored texture (e.g. highway, Muttrah) had one half smeared in the game. Open a map with such roads and save it again.",
+          "Texture preview next to every road type on the list.",
+          "The new map preview shows the playable area (primary) and surroundings (secondary) with a scale in metres and heights."]
+  },
+  {
    "wersja": "1.0.1",
    "pl": ["Naprawione: program zamknięty tuż po uruchomieniu kończył się awarią.",
           "Okop z obiektów: gotowe moduły układane wzdłuż narysowanej linii (wymaga zestawu izmash_pack).",
