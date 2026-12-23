@@ -1,0 +1,9 @@
+{
+ "historia": [
+  {
+   "wersja": "1.0.0",
+   "pl": ["Program sam sprawdza, czy jest nowsza wersja, i aktualizuje się jednym kliknięciem.", "Angielska wersja językowa.", "Ikona koparki i skrót na pulpit."],
+   "en": ["The program checks for a newer version and updates itself with one click.", "English version.", "Excavator icon and desktop shortcut."]
+  }
+ ]
+}

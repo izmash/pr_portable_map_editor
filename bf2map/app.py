@@ -6,13 +6,14 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QPointF, QProcess, QSize, QStandardPaths, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QPointF, QProcess, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPainter, QPalette,
                            QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
 from .i18n import LANG, LANGUAGES, _t, table
-from . import dds, digging, edit, fields, geo, grass, growth, junctions, level, newlevel, osm, roads
+from . import dds, digging, edit, fields, geo, grass, growth, junctions, level, newlevel, osm, roads, updates
 from .ui_game import GameTools
 from .ui_map import MapTools
 from .ui_mech import MechTools
@@ -763,6 +764,14 @@ class MainWindow(QMainWindow):
         m = self.menuBar().addMenu(_t("Pomoc"))
         act(m, _t("Sterowanie i skróty"), self.help, "F12")
         act(m, _t("Utwórz skrót na pulpicie"), self.shortcut)
+        m.addSeparator()
+        act(m, _t("Sprawdź aktualizacje…"), self.check_updates)
+        self.a_auto = act(m, _t("Sprawdzaj aktualizacje przy starcie"), self._auto_updates, on=self.cfg.get("aktualizacje", True))
+        self.b_update = QPushButton(objectName="update", clicked=lambda: self.offer_update(self.news))
+        self.b_update.hide()
+        self.menuBar().setCornerWidget(self.b_update)
+        self.news: list[dict] = []
+        m.addSeparator()
         m = m.addMenu("Język / Language")
         g = QActionGroup(self)
         for k, name in LANGUAGES.items():
@@ -1627,8 +1636,78 @@ class MainWindow(QMainWindow):
         b.addButton(tr(_LANG_LATER), QMessageBox.RejectRole)
         b.exec()
         if b.clickedButton() is now and self.close():
-            path = [str(self.lv.path)] if self.lv and Path(self.lv.path).exists() else []
-            QProcess.startDetached(sys.executable, [str(ROOT / "main.py"), *path], str(ROOT))
+            self._restart()
+
+    def _restart(self):
+        path = [str(self.lv.path)] if self.lv and Path(self.lv.path).exists() else []
+        QProcess.startDetached(sys.executable, [str(ROOT / "main.py"), *path], str(ROOT))
+
+    # ---- aktualizacje ----
+    def _auto_updates(self, on: bool):
+        self.cfg["aktualizacje"] = bool(on)
+        self._save_cfg()
+
+    def watch_updates(self):
+        """Ciche sprawdzenie przy starcie. Brak internetu nie przeszkadza, a zamknięcie okna na nic nie czeka."""
+        if not self.a_auto.isChecked():
+            return
+        got = []
+
+        def ask():
+            try:
+                got.append(updates.check())
+            except Exception:                           # bez sieci po prostu nie ma wiadomości
+                got.append([])
+
+        def look():
+            if got:
+                t.stop()
+                self._news(got[0])
+        t = QTimer(self, interval=500, timeout=look)
+        threading.Thread(target=ask, daemon=True).start()
+        t.start()
+
+    def _news(self, new: list[dict]):
+        self.news = new
+        self.b_update.setVisible(bool(new))
+        if new:
+            self.b_update.setText(_t("Nowa wersja {0}").format(new[0]["wersja"]))
+            self.menuBar().setCornerWidget(self.b_update)     # bez tego pasek nie robi miejsca na ukryty dotąd przycisk
+            self.b_update.show()
+
+    def check_updates(self):
+        def ok(new):
+            self._news(new)
+            if new:
+                self.offer_update(new)
+            else:
+                QMessageBox.information(self, _t("Aktualizacja"), _t("Masz najnowszą wersję ({0}).").format(updates.current()))
+        self._run(_t("Sprawdzam aktualizacje…"), lambda say: updates.check(), ok)
+
+    def offer_update(self, new: list[dict]):
+        b = QMessageBox(QMessageBox.Question, _t("Aktualizacja"), _t("Jest nowa wersja {0}. Masz {1}.").format(new[0]["wersja"], updates.current()), parent=self)
+        b.setTextFormat(Qt.PlainText)
+        b.setInformativeText("\n".join("• " + str(t) for h in new for t in h.get(LANG) or h.get("en") or [])
+                             + "\n\n" + _t("Mapy, kopie zapasowe i ustawienia zostają. Program sam uruchomi się ponownie."))
+        now = b.addButton(_t("Zaktualizuj"), QMessageBox.AcceptRole)
+        b.addButton(_t("Później"), QMessageBox.RejectRole)
+        b.exec()
+        if b.clickedButton() is now:
+            self._run(_t("Pobieram nową wersję…"), updates.prepare, self._install)
+
+    def _install(self, new: Path):
+        app = QApplication.instance()
+        app.setQuitOnLastWindowClosed(False)            # po zamknięciu okna trzeba jeszcze podmienić pliki
+        if not self.close():
+            app.setQuitOnLastWindowClosed(True)
+            self.statusBar().showMessage(_t("Aktualizacja przerwana. Możesz ją uruchomić później."))
+            return
+        try:
+            updates.apply(new)
+        except OSError as e:
+            QMessageBox.critical(None, _t("Aktualizacja"), _t("Nie udało się podmienić plików, więc zostaje poprzednia wersja.\n\n{0}").format(e))
+        self._restart()
+        app.quit()
 
     def closeEvent(self, e):
         if self.worker and self.worker.isRunning():
@@ -2671,6 +2750,7 @@ def main():
     app.setStyleSheet(STYLE)
     w = MainWindow()
     w.show()
+    w.watch_updates()
     if len(sys.argv) > 1:
         w.open_level(Path(sys.argv[1]))
     return app.exec()

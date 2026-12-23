@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox, QComboBox, QCompleter, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton,
     QSlider, QToolButton, QVBoxLayout, QWidget)
 
+from . import updates
 from .i18n import _t
 from .ext import Ext
 
@@ -32,6 +33,7 @@ QToolBar#rail QToolButton {{padding: 5px 2px; min-width: 66px;}}
 QToolBar#rail QToolButton:checked {{background: {BLUE}; color: white; font-weight: bold;}}
 QToolButton#tool {{border: 1px solid rgba(127, 140, 155, 90); border-radius: 4px; padding: 5px 6px;}}
 QToolButton#tool:hover {{background: rgba(127, 140, 155, 60);}}
+QPushButton#update {{background: {BLUE}; color: white; font-weight: bold; border: none; border-radius: 4px; padding: 3px 12px; margin: 2px 8px;}}
 QToolButton#tool:checked {{background: {BLUE}; border-color: {BLUE}; color: white; font-weight: bold;}}
 QToolButton#fold {{border: 0; padding: 4px 2px; font-weight: bold;}}
 QToolButton#fold:hover {{background: rgba(127, 140, 155, 45);}}
@@ -231,6 +233,7 @@ class StartPage(QWidget):
         t = QLabel(_t("Edytor map BF2 / Project Reality"))
         t.setStyleSheet("font-size: 24px; font-weight: bold")
         lay.addWidget(t)
+        lay.addWidget(QLabel(_t("Wersja {0}").format(updates.current()), objectName="hint"))
         lay.addSpacing(8)
         for name, text, tip, fn in (
                 ("minimapa", _t("Nowa mapa z prawdziwego miejsca"), _t("Podajesz współrzędne albo link z Map Google. Teren, zdjęcie i drogi pobiorą się same."),
@@ -270,7 +273,8 @@ class StartPage(QWidget):
             t.setStyleSheet("font-weight: bold; margin-top: 8px")
             self.recent.addWidget(t)
         for p in R:
-            b = QPushButton(f"{p.name}    (…\\{'\\'.join(p.parent.parts[-2:])})", flat=True, toolTip=str(p),
+            where = "\\".join(p.parent.parts[-2:])         # osobno, bo Python 3.11 nie zna \\ wewnątrz f-stringa
+            b = QPushButton(f"{p.name}    (…\\{where})", flat=True, toolTip=str(p),
                             clicked=lambda _=0, p=p: self.win.open_recent(p))
             b.setStyleSheet("text-align: left; padding: 5px 10px")
             b.setCursor(Qt.PointingHandCursor)

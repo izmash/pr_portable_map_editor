@@ -16,6 +16,16 @@ gameplay, sky, sounds and minimap. BF2Editor is needed only at the end, to compi
 **Help > Create desktop shortcut** makes a shortcut with the excavator icon. You can also drag a map folder onto `uruchom.bat`.
 The game files are not included: you need your own Project Reality and BF2Editor.
 
+### Updates
+
+At startup the program checks GitHub for a newer version and then shows a blue button in the top right corner. One click downloads it,
+checks that it starts, replaces the program files and restarts. Maps, settings, groups and backups stay, and the previous version is kept in
+`.aktualizacja/stara`. You can turn the check off in the **Help** menu. It only downloads files from this repository and sends nothing
+about you or your maps. Your own changes to the program code will be replaced.
+
+To publish a new version, add an entry with a higher number at the top of `historia` in `wersja.json` and push to `main`.
+Pushing code alone offers nothing to anyone. No GitHub release is needed.
+
 The language follows Windows (Polish, otherwise English). Change it in **Help > Język / Language**.
 
 > Maps made with this program have not been tested in BF2Editor or in the game yet. Work on a copy and report what breaks.

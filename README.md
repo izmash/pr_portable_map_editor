@@ -14,6 +14,16 @@ Skrót z ikoną koparki zrobisz w menu **Pomoc > Utwórz skrót na pulpicie**. N
 
 Język programu jest taki jak w Windows (polski, a poza nim angielski). Zmienisz go w **Pomoc > Język / Language**.
 
+### Aktualizacje
+
+Program sprawdza przy starcie, czy na GitHubie jest nowsza wersja, i pokazuje wtedy niebieski przycisk w prawym górnym rogu.
+Po kliknięciu pobiera ją, sprawdza, czy się uruchamia, podmienia pliki programu i włącza się ponownie. Mapy, ustawienia, grupy
+i kopie zapasowe zostają, a poprzednia wersja leży w `.aktualizacja/stara`. Sprawdzanie wyłączysz w menu **Pomoc**.
+Pobiera tylko pliki z tego repozytorium i niczego o Tobie ani o mapach nie wysyła. Własne zmiany w kodzie programu zostaną zastąpione.
+
+Wydanie nowej wersji: dopisz wpis z wyższym numerem na początku `historia` w `wersja.json` i wypchnij na `main`.
+Samo wypchnięcie kodu nikomu nic nie proponuje. Release na GitHubie nie jest potrzebny.
+
 ## Typowa praca
 
 1. **Plik > Nowa mapa z prawdziwego miejsca**: wklej współrzędne albo link z Map Google, kliknij Podgląd, potem Utwórz mapę.
