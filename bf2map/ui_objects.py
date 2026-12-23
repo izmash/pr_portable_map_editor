@@ -202,14 +202,21 @@ class ObjectTools(Ext):
     # ---- biblioteka ----
     def load_library(self):
         from .app import Worker
+        self.stop()
         mod = self.win.mod
         self.lib = None
         self.count.setText(_t("Wczytuję bibliotekę obiektów…"))
-        w = self.worker = Worker(lambda pr: ob.Library(mod).load(CACHE, pr), self.win)
+        w = self.worker = Worker(lambda pr: ob.Library(mod).load(CACHE, pr, w.isInterruptionRequested), self.win)
         w.progress.connect(self.count.setText)
         w.done.connect(self._library)
         w.failed.connect(lambda m: self.count.setText(_t("Nie wczytałem biblioteki: {0}").format(m)))
         w.start()
+
+    def stop(self):
+        """Przerywa wczytywanie. Program zamknięty w jego trakcie kończyłby się awarią (QThread zniszczony w biegu)."""
+        if self.worker and self.worker.isRunning():
+            self.worker.requestInterruption()
+            self.worker.wait()
 
     def _library(self, lib):
         self.lib = lib

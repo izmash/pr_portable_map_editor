@@ -98,6 +98,8 @@ class Worker(QThread):
     def run(self):
         try:
             self.done.emit(self.fn(self.progress.emit))
+        except InterruptedError:                     # przerwane na życzenie, np. przy zamykaniu programu
+            pass
         except Exception as e:                       # błąd trafia do okna komunikatu
             traceback.print_exc()
             self.failed.emit(str(e) or type(e).__name__)

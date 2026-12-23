@@ -155,3 +155,15 @@ def test_dxt1(tmp_path):
     b = dds.read(tmp_path / "a.dds")
     assert (tmp_path / "a.dds").stat().st_size == 256 * 256 // 2 + 128
     assert np.abs(b[..., :3].astype(int) - a).mean() < 3
+
+
+def test_library_load_can_be_stopped(tmp_path):
+    """Przerwane wczytywanie nie zostawia niepełnej pamięci podręcznej."""
+    (tmp_path / "objects" / "a").mkdir(parents=True)
+    (tmp_path / "objects" / "a" / "a.con").write_text("ObjectTemplate.create SimpleObject a\n")
+    (tmp_path / "levels").mkdir()
+    cache = tmp_path / "c.json"
+    with pytest.raises(InterruptedError):
+        O.Library(tmp_path).load(cache, stop=lambda: True)
+    assert not cache.exists()
+    assert "a" in O.Library(tmp_path).load(cache).templates and cache.exists()

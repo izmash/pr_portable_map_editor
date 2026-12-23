@@ -76,10 +76,12 @@ def _parse_con(data: bytes) -> list:
     return list(out.values())
 
 
-def _scan(root: Path) -> tuple[list, dict[str, str]]:
+def _scan(root: Path, stop=lambda: False) -> tuple[list, dict[str, str]]:
     """Pliki .con z rozmiarem i datą oraz siatki po nazwie."""
     cons, meshes, stack = [], {}, [str(root)]
     while stack:
+        if stop():
+            raise InterruptedError
         d = stack.pop()
         try:
             it = list(os.scandir(d))
@@ -113,20 +115,24 @@ class Library:
         self._local: set[str] = set()
         self._bounds: dict[str, tuple | None] = {}
 
-    def _add(self, root: Path, prefix: str, old: dict, progress=lambda s: None) -> dict:
-        cons, meshes = _scan(root)
+    def _add(self, root: Path, prefix: str, old: dict, progress=lambda s: None, stop=lambda: False) -> dict:
+        cons, meshes = _scan(root, stop)
         new = {}
         miss = [c for c in cons if old.get(c[0], [None])[0] != [c[1], c[2]]]
         if miss:
             progress(_t("Czytam szablony obiektów ({0} plików)").format(len(miss)))
 
         def one(c):
+            if stop():
+                return c, []
             try:
                 return c, _parse_con(Path(c[0]).read_bytes())
             except OSError:
                 return c, []
         with ThreadPoolExecutor(8) as ex:
             fresh = {c[0]: r for c, r in ex.map(one, miss)}
+        if stop():
+            raise InterruptedError
         n = len(str(root))
         for path, size, mt in cons:
             items = fresh.get(path)
@@ -143,7 +149,8 @@ class Library:
         self.meshes.update(meshes)
         return new
 
-    def load(self, cache: Path | None = None, progress=lambda s: None) -> "Library":
+    def load(self, cache: Path | None = None, progress=lambda s: None, stop=lambda: False) -> "Library":
+        """stop: gdy zwróci True, wczytywanie kończy się wyjątkiem InterruptedError i nie zapisuje niepełnej pamięci podręcznej."""
         old = {}
         if cache and cache.exists():
             try:
@@ -151,12 +158,14 @@ class Library:
                 old = d if d.get("v") == CACHE_VERSION and d.get("mod") == str(self.mod) else {}
             except ValueError:
                 pass
-        new = self._add(self.mod / "objects", "/objects", old.get("con", {}), progress)
+        new = self._add(self.mod / "objects", "/objects", old.get("con", {}), progress, stop)
         progress(_t("Sprawdzam, czego używają mapy PR"))
         lv, was = {}, old.get("levels", {})
         files = [d / "StaticObjects.con" for d in sorted((self.mod / "levels").glob("*")) if d.is_dir()]
 
         def count(f):
+            if stop():
+                return None
             try:
                 s = f.stat()
             except OSError:
@@ -172,6 +181,8 @@ class Library:
             return f.parent.name, [sig, dict(names), sorted(cars)]
         with ThreadPoolExecutor(4) as ex:
             lv = dict(r for r in ex.map(count, files) if r)
+        if stop():
+            raise InterruptedError
         self.by_level = {k: v[1] for k, v in lv.items()}
         for v in lv.values():
             self.vehicles.update(v[2])
