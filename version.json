@@ -1,6 +1,18 @@
 {
  "history": [
   {
+   "version": "2.0.0",
+   "changes": [
+    "The program is now called BF2 Portable Map Editor and is in English only. Start it with start.bat instead of uruchom.bat. Settings, backups and map files get English names by themselves.",
+    "Saving also compiles the map for the game: terrain, ground textures, trees with collisions and grass. BF2Editor is needed only for lightmaps. This has not been tested in the game yet, so try it on a copy of your map. It can be turned off in File > Compile when saving.",
+    "Save selected parts (Ctrl+Shift+S): terrain, textures, roads, overgrowth, undergrowth, objects and so on separately.",
+    "Objects, factions and tickets for one game mode only, e.g. other bases in AAS Alt.",
+    "All settings of flags, vehicle spawners and player spawn points after a double-click.",
+    "Combat areas: for everyone or one team, on foot or in chosen vehicles, as a border or a no-entry area.",
+    "Factions have the names used in Project Reality."
+   ]
+  },
+  {
    "version": "1.5.0",
    "changes": [
     "Rotating while placing objects: drag with the middle mouse button, and click it to change the axis. Shift + middle button then pans the view.",

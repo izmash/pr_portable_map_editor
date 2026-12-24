@@ -1,6 +1,27 @@
 {
  "historia": [
   {
+   "wersja": "2.0.0",
+   "pl": [
+    "Program nazywa się teraz BF2 Portable Map Editor i jest tylko po angielsku. Uruchamiaj go przez start.bat zamiast uruchom.bat. Ustawienia, kopie zapasowe i pliki map same dostaną angielskie nazwy.",
+    "Zapis także kompiluje mapę do gry: teren, tekstury ziemi, drzewa z kolizjami i trawę. BF2Editor jest potrzebny tylko do lightmap. Nie sprawdzano tego jeszcze w grze, więc wypróbuj to na kopii mapy. Można to wyłączyć w File > Compile when saving.",
+    "Zapis wybranych części (Ctrl+Shift+S): osobno teren, tekstury, drogi, overgrowth, undergrowth, obiekty i inne.",
+    "Obiekty, frakcje i tickety tylko dla jednego trybu, np. inne bazy w AAS Alt.",
+    "Wszystkie ustawienia flag, spawnerów pojazdów i punktów odrodzenia graczy po dwukliku.",
+    "Combat area: dla wszystkich lub jednej drużyny, pieszo lub w wybranych pojazdach, jako granica albo strefa zakazana.",
+    "Frakcje mają nazwy używane w Project Reality."
+   ],
+   "en": [
+    "The program is now called BF2 Portable Map Editor and is in English only. Start it with start.bat instead of uruchom.bat. Settings, backups and map files get English names by themselves.",
+    "Saving also compiles the map for the game: terrain, ground textures, trees with collisions and grass. BF2Editor is needed only for lightmaps. This has not been tested in the game yet, so try it on a copy of your map. It can be turned off in File > Compile when saving.",
+    "Save selected parts (Ctrl+Shift+S): terrain, textures, roads, overgrowth, undergrowth, objects and so on separately.",
+    "Objects, factions and tickets for one game mode only, e.g. other bases in AAS Alt.",
+    "All settings of flags, vehicle spawners and player spawn points after a double-click.",
+    "Combat areas: for everyone or one team, on foot or in chosen vehicles, as a border or a no-entry area.",
+    "Factions have the names used in Project Reality."
+   ]
+  },
+  {
    "wersja": "1.5.0",
    "pl": ["Obracanie przy stawianiu obiektów: przeciągaj środkowym przyciskiem myszy, a kliknij nim, żeby zmienić oś. Widok przesuwa wtedy Shift + środkowy przycisk.",
           "Z Ctrl obracanie skacze co 45°, także na okręgach gizma i na kółku myszy.",
