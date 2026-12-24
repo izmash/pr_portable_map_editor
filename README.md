@@ -1,6 +1,6 @@
 <img src="bf2map/icon/excavator.svg" width="96" alt="">
 
-# BF2 Portable Map Editor
+# PR Portable Map Editor
 
 A standalone Windows program for making Battlefield 2 / Project Reality maps: terrain, roads with junctions, fields, plants, objects,
 gameplay, sky, sounds and minimap. It also compiles the terrain, its textures and the plant atlases. BF2Editor is needed only for lightmaps.
@@ -230,16 +230,35 @@ water sheets in waterfalls (mesh particles) and lights are not shown. Their soun
 
 ### Trench from objects
 
-Needs the `izmash_pack` set in the mod: folders `trenches` and `textures` in `objects/staticobjects/izmash_pack`.
+**Set** chooses the models:
+
+| Set | Models | Usual width and depth |
+|---|---|---|
+| izmash_pack modules | whole trench sections from `objects/staticobjects/izmash_pack` (folders `trenches` and `textures`) | fixed |
+| PR trenches | `pr/trench`: `trench_15m`, `5m`, `corner`, `end`, light (`_v1`) or dark (`_v2`) earth | 3 m, 1.15 m |
+| Ason's trenches | `ason_test/trenches_v2`: `ason_trench_10m`, `5m`, corners, bunker | 1.5 m, 0.9 m |
+| Ukrainian trenches | `ukraine_trench_4m`, `ukraine_mg_nest_sandbags` | 2 m, 1.2 m |
+
+The last three are single walls with a bank behind them. The program stands them in two rows facing each other and digs the floor in between.
+Widths and depths come from how PR maps use these models; both can be changed.
+
+- **Rounded bends** or **Angular bends**. In an angular layout right angles (± 12°) get the set's corner pieces, other sharp turns a wall across
+  the corner. The Ukrainian set has no corner piece.
+- **Start** and **End**: ramp down, dead end, open, and a bunker (Ason) or an MG nest (Ukrainian).
+- These sets make no junctions. To join two trenches delete the walls that stand in the way.
+- The earth of the models has its own colour, so pick a similar detail texture under **More about the terrain**.
+
+For all sets:
 
 - Click point after point, Enter places. A yellow outline shows the modules before anything changes. Ctrl+Z undoes objects and terrain together.
 - The ground under the floor goes down and at the sides it climbs onto the bank, so there are no gaps under the trench. **Slope width** is
   the distance over which the terrain returns to its old height.
-- A line that starts or ends on an existing trench makes a branch (T), and a second one at the same place a crossing (X). A line from an open
+- izmash_pack only: a line that starts or ends on an existing trench makes a branch (T), and a second one at the same place a crossing (X). A line from an open
   end continues the trench. If both ends touch a trench, only the start is connected.
-- **Enemy** is the side that firing bays and sandbags face.
+- izmash_pack only: **Enemy** is the side that firing bays and sandbags face.
 - Works best on a 1–2 m terrain grid. On 4 m (4 km maps) the dug area can be wider than the bank.
-- After changing the models refresh the data: `python -m bf2map.trench_data <trenches folder> <okopy_src folder>`. Code: `bf2map/trenches.py`.
+- After changing the models refresh the data: `python -m bf2map.trench_data <trenches folder> <okopy_src folder>`
+  for izmash_pack, `python -m bf2map.trench_walls <mod>/objects/staticobjects` for the other sets. Code: `bf2map/trenches.py`, `bf2map/trench_walls.py`.
 
 ## Gameplay
 

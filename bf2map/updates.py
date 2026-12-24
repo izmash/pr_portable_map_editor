@@ -24,7 +24,7 @@ import requests
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO, BRANCH = "izmash/bf2_map_edytor", "main"
+REPO, BRANCH = "izmash/pr_portable_map_editor", "main"
 INFO = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/version.json"
 ZIP = f"https://github.com/{REPO}/archive/refs/heads/{BRANCH}.zip"
 WORK = ".update"
@@ -55,7 +55,7 @@ def current(root: Path | None = None) -> str:
 
 def _get(url: str, limit: int) -> bytes:
     try:
-        with requests.get(url, headers={"User-Agent": "bf2-map-editor"}, timeout=(8, 30), stream=True) as r:
+        with requests.get(url, headers={"User-Agent": "pr-portable-map-editor"}, timeout=(8, 30), stream=True) as r:
             r.raise_for_status()
             out = bytearray()
             for part in r.iter_content(1 << 16):

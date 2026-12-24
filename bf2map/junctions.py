@@ -579,7 +579,7 @@ def export(lv: Level, js: list[Junction], sh: dict[Junction, Shape], looks, bk: 
     p = lv.path
     if not built and not (p / CON).exists() and not js:
         return 0
-    text, keep = f"rem *** Junctions made by BF2 Portable Map Editor, shape {VERSION} ***\n\n", set()
+    text, keep = f"rem *** Junctions made by PR Portable Map Editor, shape {VERSION} ***\n\n", set()
     (p / "Roads").mkdir(exist_ok=True)
     for i, (name, m, data) in enumerate(built, 1):
         f = p / "Roads" / f"{PREFIX}{i}_compiled.mesh"

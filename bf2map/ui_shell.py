@@ -229,7 +229,7 @@ class StartPage(QWidget):
         t = QLabel(alignment=Qt.AlignLeft)
         t.setPixmap(QIcon(str(Path(__file__).parent / "icon" / "excavator.ico")).pixmap(QSize(72, 72)))
         lay.addWidget(t)
-        t = QLabel("BF2 Portable Map Editor")
+        t = QLabel("PR Portable Map Editor")
         t.setStyleSheet("font-size: 24px; font-weight: bold")
         lay.addWidget(t)
         lay.addWidget(QLabel("Version {0}".format(updates.current()), objectName="hint"))

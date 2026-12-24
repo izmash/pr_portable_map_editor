@@ -8,18 +8,19 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QPushButton, QWidget
 
-from . import edit, trenches as tr
+from . import edit, trench_walls as tw, trenches as tr
 from .ext import Ext
 from .ui_shell import Fold
 
 YELLOW = (1, .8, .2, 1)
+KITS = {"izmash": "izmash_pack modules", **{k: s.label for k, s in tw.SETS.items()}}
 
 
 class TrenchTools(Ext):
     SECTION, KEY = "Objects", "trenches"
     TOOLS = [("objtrench", "Trench from objects", ("Click point after point. Double-click or Enter places the modules and fits "
                                                    "the terrain, Backspace removes a point, Esc cancels. Start or end on an "
-                                                   "existing trench to make a branch."))]
+                                                   "existing trench to make a branch (izmash_pack only)."))]
 
     def __init__(self, win):
         self.pts, self.plan, self.seed = [], None, 1
@@ -29,21 +30,34 @@ class TrenchTools(Ext):
     def build(self):
         from .app import spin
         w = QWidget()
-        f = QFormLayout(w)
+        f = self.form = QFormLayout(w)
         o = tr.Options()
-        self.style, self.front, self.first, self.last, self.season = (QComboBox() for _ in range(5))
-        for q, items, now in ((self.style, tr.STYLES, o.style), (self.front, {False: "left of the line", True: "right of the line"}, o.right),
-                              (self.first, tr.ENDS, o.start), (self.last, tr.ENDS, o.end), (self.season, {False: "normal", True: "winter"}, o.winter)):
-            for k, name in items.items():
-                q.addItem(name, k)
-            q.setCurrentIndex(q.findData(now))
+        self.kit = QComboBox(toolTip="izmash_pack has whole trench sections. The other sets are single walls: the program puts\n"
+                                     "them on both sides of the line and digs the floor between them.")
+        for k, name in KITS.items():
+            self.kit.addItem(name, k)
+        self.kit.setCurrentIndex(max(self.kit.findData(self.win.cfg.get("trench_kit", "izmash")), 0))
+        self.kit.currentIndexChanged.connect(self._kit)
+        f.addRow("Set", self.kit)
+        self.style, self.front, self.first, self.last, self.season = boxes = [QComboBox() for _ in range(5)]
+        for k, name in {False: "left of the line", True: "right of the line"}.items():
+            self.front.addItem(name, k)
+        for q in boxes:
             q.currentIndexChanged.connect(self._later)
         f.addRow("Layout", self.style)
         f.addRow("Enemy", self.front)
         f.addRow("Start", self.first)
         f.addRow("End", self.last)
         f.addRow("Version", self.season)
-        f.addRow(QPushButton("Shuffle the layout", clicked=self._again))
+        self.width, self.depth = spin(3, 1, 8, .1, 1, " m"), spin(1.15, .5, 2.5, .05, 2, " m")
+        self.width.setToolTip("Between the walls")
+        self.depth.setToolTip("From the ground to the floor. The usual depth lets a standing soldier shoot over the bank")
+        for q in (self.width, self.depth):
+            q.valueChanged.connect(self._later)
+        f.addRow("Width", self.width)
+        f.addRow("Depth", self.depth)
+        self.shuffle = QPushButton("Shuffle the layout", clicked=self._again)
+        f.addRow(self.shuffle)
         self.shoulder, self.tuck = spin(o.shoulder, 1, 20, 1, 0, " m"), spin(o.tuck * 100, 0, 30, 1, 0, " cm")
         self.terrain, self.paint, self.clear = (QCheckBox(t, checked=True) for t in (
             "Fit the terrain to the trench", "Paint the ground", "Remove trees and grass from here"))
@@ -59,15 +73,54 @@ class TrenchTools(Ext):
         f.addRow(Fold(self.win, "More about the terrain", body))
         self.info = QLabel(wordWrap=True, objectName="hint")
         f.addRow(self.info)
+        self._fill()
         return w
+
+    def _fill(self):
+        """Choices of the selected set."""
+        k = self.kit.currentData()
+        s, o = tw.SETS.get(k), tr.Options()
+        ends = tw.ends(k) if s else tr.ENDS
+        for q, items, now in ((self.style, tw.STYLES if s else tr.STYLES, "round" if s else o.style),
+                              (self.first, ends, "ramp" if s else o.start), (self.last, ends, "cap" if s else o.end),
+                              (self.season, s.versions if s else {False: "normal", True: "winter"}, None)):
+            q.blockSignals(True)
+            q.clear()
+            for key, name in items.items():
+                q.addItem(name, key)
+            q.setCurrentIndex(max(q.findData(now), 0))
+            q.blockSignals(False)
+        for q in (self.width, self.depth):
+            q.blockSignals(True)
+        if s:
+            self.depth.setMaximum(s.deepest)
+            self.width.setValue(s.width)
+            self.depth.setValue(s.depth)
+        for q in (self.width, self.depth):
+            q.blockSignals(False)
+            self.form.setRowVisible(q, bool(s))
+        self.form.setRowVisible(self.front, not s)
+        self.form.setRowVisible(self.shuffle, not s)
+        self.form.setRowVisible(self.season, self.season.count() > 1)
+
+    def _kit(self):
+        self.win.cfg["trench_kit"] = self.kit.currentData()
+        self._fill()
+        self.plan = None
+        self.view.set_ghost([])
+        if self._ready():
+            self._later()
 
     @property
     def objects(self):
         return self.win.ext[0]
 
     def options(self) -> tr.Options:
+        k, v = self.kit.currentData(), self.season.currentData()
+        walls = k in tw.SETS
         return tr.Options(self.style.currentData(), self.front.currentData(), self.first.currentData(), self.last.currentData(),
-                          self.season.currentData(), self.shoulder.value(), self.tuck.value() / 100, self.seed)
+                          False if walls else v, self.shoulder.value(), self.tuck.value() / 100, self.seed,
+                          k, v if walls else "", self.width.value(), self.depth.value())
 
     def select(self, tool):
         i = self.layer.currentIndex()
@@ -99,9 +152,13 @@ class TrenchTools(Ext):
         if lib is None:
             self.info.setText("The object library is still loading")
             return False
-        if "okop_prosty_8m" not in lib.templates:
+        k = self.kit.currentData()
+        if k in tw.SETS and tw.first_model(k) not in lib.templates:
+            self.info.setText("The mod does not have this set ({0})".format(tw.first_model(k)))
+            return False
+        if k == "izmash" and "okop_prosty_8m" not in lib.templates:
             self.info.setText(("The mod has no trenches. Copy the trenches and textures folders of izmash_pack to "
-                               "objects/staticobjects/izmash_pack in the mod and restart the program."))
+                               "objects/staticobjects/izmash_pack in the mod and restart the program, or choose another set."))
             return False
         if not self.pts:
             self.info.setText("The yellow outline shows the modules. The terrain changes only after Enter.")
@@ -132,9 +189,10 @@ class TrenchTools(Ext):
         A = np.array(P, float).reshape(-1, 2)
         self.view.lines = [(self.ground_line(A), (1, 1, 1, 1), False)] if len(A) > 1 else []
         if self.plan:
-            self.view.lines += [(self.ground_line(q.outline, True), YELLOW, True) for q in self.plan.pieces]
-            self.view.set_ghost(self.plan.objects(self.season.currentData()))
-            self.info.setText("\n".join(["Modules: {0}, length {1:.0f} m".format(len(self.plan.pieces), self.plan.length)] + self.plan.notes))
+            O = self.plan.objects(self.options().winter)
+            self.view.lines += [(self.ground_line(q.outline, True), YELLOW, True) for q in self.plan.pieces if q.name]
+            self.view.set_ghost(O)
+            self.info.setText("\n".join(["Modules: {0}, length {1:.0f} m".format(len(O), self.plan.length)] + self.plan.notes))
         else:
             self.view.set_ghost([])
         self.view.update()
@@ -184,7 +242,7 @@ class TrenchTools(Ext):
             self.say("A trench needs at least 2 points and 6 m of length")
             return
         st, before, notes = edit.Stroke(self.lv), T.state(), list(p.notes)
-        near = [q for i, q in tr.existing(T.objs).items() if i not in p.drop]
+        near = [q for i, q in tr.existing(T.objs, True).items() if i not in p.drop]
         if self.terrain.isChecked():
             rect, more = tr.fit(st, p.pieces, near, o)
             notes += more
@@ -195,12 +253,13 @@ class TrenchTools(Ext):
                 self.win._inv("weights", q), self.win._inv("color", q)
         if self.clear.isChecked():
             self.win._cleared(tr.clear_plants(st, p.pieces))
-        T.objs = [q for i, q in enumerate(T.objs) if i not in p.drop] + p.objects(o.winter)
+        O = p.objects(o.winter)
+        T.objs = [q for i, q in enumerate(T.objs) if i not in p.drop] + O
         T.sel = set()
         T.push(before, st)
         T.refresh()
         self.seed += 1
-        text = "Trench: {0} modules, {1:.0f} m. Ctrl+Z undoes it.".format(len(p.pieces), p.length)
+        text = "Trench: {0} modules, {1:.0f} m. Ctrl+Z undoes it.".format(len(O), p.length)
         self.info.setText("\n".join([text] + notes))
         self.say(text)
         self.view.update()

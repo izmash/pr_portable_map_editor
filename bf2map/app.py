@@ -47,7 +47,7 @@ SETTINGS = ROOT / "settings.json"
 ICON = Path(__file__).parent / "icon" / "excavator.ico"
 APP_ID = "izmash.bf2map"                                 # osobna pozycja na pasku zadań, a nie wspólna z Pythonem
 BACKUPS = ROOT / "backups"
-NAME = "BF2 Portable Map Editor"
+NAME = "PR Portable Map Editor"
 DEFAULT_MOD = Path(r"C:\Program Files (x86)\Project Reality\Project Reality BF2\mods\pr_repo")
 SIZES = [("512 × 512 m (2 m grid)", 257, 2), ("1024 × 1024 m (2 m grid)", 513, 2),
          ("2048 × 2048 m (2 m grid)", 1025, 2), ("4096 × 4096 m (4 m grid)", 1025, 4),
@@ -2934,7 +2934,7 @@ def make_shortcut(folder: Path) -> Path:
 
 def main():
     updates.rename_old_files()
-    for n in ("Edytor map BF2.lnk", "BF2 map editor.lnk"):      # its icon file has moved
+    for n in ("Edytor map BF2.lnk", "BF2 map editor.lnk", "BF2 Portable Map Editor.lnk"):      # its icon file has moved
         old = Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)) / n
         try:
             if old.exists():

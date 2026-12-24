@@ -157,6 +157,14 @@ def test_objects_roundtrip_and_winter(tmp_path):
     assert y[:, 1].min() > .85                               # nic nie leży na boku
 
 
+def test_frames_where_the_slope_breaks(tmp_path):
+    lv = ground(tmp_path, kind="flat")
+    X = (np.arange(lv.n) - lv.n // 2) * lv.scale
+    lv.height[:] = 40 + np.clip(X, 0, None) * .3
+    p = T.plan(lv, [], [(-60, 0), (60, 0)], T.Options())
+    assert p.joiners and [o.name for o in p.objects()].count(T.JOINER) == len(p.joiners)
+
+
 def test_sparse_grid_stays_sane(tmp_path):
     lv = ground(tmp_path, 4)
     before = lv.height.copy()

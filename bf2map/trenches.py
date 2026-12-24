@@ -48,6 +48,7 @@ class Part:
     outline: np.ndarray
     under: np.ndarray            # (n, 3): x, y, wysokość, powyżej której teren by przebijał
     edge: np.ndarray             # brzeg nasypu, który ma przykryć ziemia
+    ground: float = 0.0          # height of the ground level in the model
 
     @property
     def depth(self) -> float:
@@ -85,10 +86,11 @@ class Piece:
     name: str
     R: np.ndarray
     pos: np.ndarray
+    shape: Part | None = None    # for walls and dug floors, which are not modules of the kit
 
     @property
     def part(self) -> Part:
-        return kit()[self.name]
+        return self.shape or kit()[self.name]
 
     @property
     def slope(self) -> np.ndarray:
@@ -121,16 +123,21 @@ class Piece:
 
     def obj(self, winter=False) -> ob.Obj:
         y, p, r = ob.angles(self.R)
-        return ob.Obj(self.name + WINTER * winter, 0, 0, 0).moved(x=self.pos[0], y=self.pos[1], z=self.pos[2], yaw=y, pitch=p, roll=r)
+        x = self.pos - self.R[:, 1] * (self.shape.ground if self.shape else 0)
+        return ob.Obj(self.name + WINTER * (winter and self.shape is None), 0, 0, 0).moved(x=x[0], y=x[1], z=x[2], yaw=y, pitch=p, roll=r)
 
 
-def existing(objs) -> dict[int, Piece]:
-    """Okopy, które już stoją na mapie: {numer obiektu: moduł}."""
+def existing(objs, walls=False) -> dict[int, Piece]:
+    """Okopy, które już stoją na mapie: {numer obiektu: moduł}. Z walls także pojedyncze ściany innych zestawów."""
+    from . import trench_walls as W
     out = {}
     for i, o in enumerate(objs):
         n = o.name.lower().removesuffix(WINTER)
         if n in kit():
             out[i] = Piece(n, ob.rotation(o.yaw, o.pitch, o.roll), np.array(o.pos, float))
+        elif walls and (b := W.base_name(o.name)):
+            R, s = ob.rotation(o.yaw, o.pitch, o.roll), W.part(b, 1.0)
+            out[i] = Piece(n, R, np.array(o.pos, float) + R[:, 1] * s.ground, s)
     return out
 
 
@@ -144,6 +151,10 @@ class Options:
     shoulder: float = 4.0        # na tylu metrach teren wraca do dawnej wysokości
     tuck: float = 0.08           # jak wysoko ziemia zachodzi na brzeg nasypu
     seed: int = 1
+    kit: str = "izmash"          # or a set of trench_walls
+    version: str = ""
+    width: float = 3.0           # these two only for walls
+    depth: float = 1.15
 
 
 @dataclass
@@ -156,18 +167,24 @@ class Plan:
     joined: bool = False
 
     def objects(self, winter=False) -> list[ob.Obj]:
-        return [p.obj(winter) for p in self.pieces + self.joiners]
+        return [p.obj(winter) for p in self.pieces + self.joiners if p.name]
 
 
 # ---------------------------------------------------------------- linia
+def rounded(pts, smooth: int = 3) -> np.ndarray:
+    """Chaikin: ręczna kreska robi się łagodna."""
+    P = np.asarray(pts, float)
+    P = P[np.r_[True, np.hypot(*np.diff(P, axis=0).T) > 0.05]]
+    for _ in range(smooth if len(P) > 2 else 0):
+        a, b = P[:-1], P[1:]
+        Q = np.stack([a * .75 + b * .25, a * .25 + b * .75], 1).reshape(-1, 2)
+        P = np.vstack([P[:1], Q[1:-1], P[-1:]])
+    return P
+
+
 class Line:
     def __init__(self, pts, smooth: int = 3):
-        P = np.asarray(pts, float)
-        P = P[np.r_[True, np.hypot(*np.diff(P, axis=0).T) > 0.05]]
-        for _ in range(smooth if len(P) > 2 else 0):         # Chaikin: ręczna kreska robi się łagodna
-            a, b = P[:-1], P[1:]
-            Q = np.stack([a * .75 + b * .25, a * .25 + b * .75], 1).reshape(-1, 2)
-            P = np.vstack([P[:1], Q[1:-1], P[-1:]])
+        P = rounded(pts, smooth)
         s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
         self.L = float(s[-1])
         self.step = 0.25
@@ -347,6 +364,9 @@ def _variety(chain, o: Options):
 
 def plan(lv: Level, objs, pts, o: Options) -> Plan | None:
     """Układa okop wzdłuż linii. Nic nie zmienia na mapie."""
+    if o.kit != "izmash":
+        from . import trench_walls
+        return trench_walls.plan(lv, objs, pts, o)
     pts = np.asarray(pts, float).reshape(-1, 2)
     if len(pts) < 2 or np.hypot(*np.diff(pts, axis=0).T).sum() < 6:
         return None
@@ -490,8 +510,9 @@ def fit(st: edit.Stroke, pieces: list[Piece], others: list[Piece], o: Options):
     H += (want - H) * f
     deep = np.where(mass > 0, H - DEEP, H)
     # odległość wierzchołków od dna okopu: blisko dna kopiemy chętnie, na bokach niechętnie
+    B = [q for q in B if q.shape is None]                    # single walls stood on the map before: only don't touch the ground there
     for q in pieces + B:
-        p = q.part.under[q.part.under[:, 2] < -.9]
+        p = q.part.under[q.part.under[:, 2] < (-.9 if q.shape is None else -.3)]
         w = window(q, 1)
         if len(p) and floor[w].size:
             P = q.world(p)
@@ -499,6 +520,10 @@ def fit(st: edit.Stroke, pieces: list[Piece], others: list[Piece], o: Options):
             floor[w] = np.minimum(floor[w], d)
     dig, rise = 1 / (1 + (floor / 1.2) ** 2) ** 2 + 1e-4, 1 - np.exp(-(floor / 1.5) ** 2) + .02
     (I, W, top), (J, V, bottom) = (_local(q, lv.n, r0, c0, shape) for q in _limits(pieces + B, lv, o.tuck))
+    if any(q.shape is not None for q in pieces):             # vertices that hold the floor can't cover a bank too: they would grow spikes and pits
+        free = ~((floor.ravel()[J] < 1.25 * lv.scale) & (V > .02)).any(1)
+        J, V, bottom = J[free], V[free], bottom[free]
+        deep = np.where(mass > 0, np.maximum(deep, np.minimum(H, want) - 1.2 - 1.2 * o.depth), deep)
     h, dig, rise, deep, roof = (a.ravel().copy() for a in (H, dig, rise, deep, roof))
 
     def moves(I, W, z, ease, sign):

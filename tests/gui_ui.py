@@ -26,6 +26,7 @@ w.open_recent(L); t = time.time()
 while (w.lv is None or w.ext[0].lib is None) and time.time() - t < 45: spin(.05)
 assert w.lv and not w.start.isVisible() and w.dock.isVisible() and w.rail.isVisible() and w.a_save.isEnabled() and not w.a_undo.isEnabled()
 # klawisze 1-0 wybierają działy, a dział pamięta ostatnie narzędzie
+w.activateWindow(); w.raise_(); spin(.3); assert w.isActiveWindow(), 'another window took the focus'
 w.view.setFocus(); names = list(w.sections)
 for i, n in enumerate(names):
     key(getattr(Qt, f"Key_{(i + 1) % 10}")); assert w.head.text() == n and w.tool in w.sections[n], (n, w.head.text())

@@ -15,12 +15,12 @@ from . import staticmesh as sm
 OUT = Path(__file__).parent / "trench_kit"
 
 
-def top(f: Path, step: float = 0.25):
+def top(f: Path, step: float = 0.25, only: bytes | None = b"okop_ziemia"):
     """Najwyższa powierzchnia ziemi modułu: (x, y, wysokość)."""
     m = sm.load(f)
     o, rows = m.offset(0), {}
     for t in m.geoms[0][0].materials:
-        if b"okop_ziemia" not in t.maps[0]:
+        if only is not None and only not in t.maps[0] or only is None and b"common_01" in t.maps[0]:      # boards are not earth
             continue
         idx = m.indices[t.istart:t.istart + t.inum].astype(int) + t.vstart
         T = m.vertices[idx, o:o + 3].reshape(-1, 3, 3)[:, :, [0, 2, 1]].astype(float)
