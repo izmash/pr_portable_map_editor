@@ -1,6 +1,23 @@
 {
  "historia": [
   {
+   "wersja": "2.2.0",
+   "pl": [
+    "Naprawione: pola i ruchome obiekty zrobione w edytorze nie pokazywały się w grze. Ich modele trafiają teraz do archiwów, które gra czyta. Otwórz mapę i zapisz ją jeszcze raz (Ctrl+S) przy wyłączonej grze.",
+    "Naprawione: mapy malowane w wersjach sprzed 2.0.0 mogły mieć w grze stary teren i stare tekstury ziemi. Program zauważa to teraz przy otwieraniu mapy, a zapis je kompiluje.",
+    "Odbicia (envmapy): rozstawiane co podaną liczbę metrów i generowane w edytorze, w Finish > Reflections.",
+    "Siła i kierunek wiatru mapy, w oknie nieba.",
+    "Podmuchy wiatru idą po trawie, zbożu i drzewach w widoku 3D. To tylko podgląd, gra tak nie wygląda. Wyłączysz je w View > Gusts of wind."
+   ],
+   "en": [
+    "Fixed: fields and moving objects made here did not show up in the game. Their models are now packed into the archives the game reads. Open your map and save it again (Ctrl+S) with the game closed.",
+    "Fixed: maps painted in versions before 2.0.0 could keep old terrain and ground textures in the game. The program now notices this when you open the map, and saving compiles them.",
+    "Reflections (environment maps): placed every given number of metres and generated here, in Finish > Reflections.",
+    "Wind strength and direction of the map, in the sky window.",
+    "Gusts of wind travel over grass, crops and trees in the 3D view. This is a preview only, the game does not look like that. Turn it off in View > Gusts of wind."
+   ]
+  },
+  {
    "wersja": "2.1.0",
    "pl": [
     "Program nazywa się teraz PR Portable Map Editor. Stary skrót na pulpicie zamieni się sam.",

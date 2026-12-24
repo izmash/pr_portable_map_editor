@@ -1,6 +1,16 @@
 {
  "history": [
   {
+   "version": "2.2.0",
+   "changes": [
+    "Fixed: fields and moving objects made here did not show up in the game. Their models are now packed into the archives the game reads. Open your map and save it again (Ctrl+S) with the game closed.",
+    "Fixed: maps painted in versions before 2.0.0 could keep old terrain and ground textures in the game. The program now notices this when you open the map, and saving compiles them.",
+    "Reflections (environment maps): placed every given number of metres and generated here, in Finish > Reflections.",
+    "Wind strength and direction of the map, in the sky window.",
+    "Gusts of wind travel over grass, crops and trees in the 3D view. This is a preview only, the game does not look like that. Turn it off in View > Gusts of wind."
+   ]
+  },
+  {
    "version": "2.1.0",
    "changes": [
     "The program is now called PR Portable Map Editor. The old desktop shortcut is replaced by itself.",
