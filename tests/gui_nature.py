@@ -196,7 +196,7 @@ g = growth.load(fresh)
 print("rośliny z pliku:", bool((fresh.over == lv.over).all()), bool((fresh.under == lv.under).all()), g["over"].mats == w.growth["over"].mats)
 worst = 0
 for f in (lvl / "Roads").glob("*_compiled.mesh"):
-    if not (f.stem.startswith("skrz") or f.stem.startswith("droga_")):
+    if not (f.stem.startswith("skrz") or f.stem.startswith("road_")):
         continue
     m = roads.parse_mesh(f.read_bytes())
     W = m.verts[:, :3] + m.pos

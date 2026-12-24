@@ -97,6 +97,9 @@ look(X, Z, 45)
 until(lambda: not V.loading, 20)
 spin(0.3)
 g = V.gizmo
+# also on a map without a single orange label, such as every new one
+L_, V.labels = V.labels, []; V.repaint(); one = V.grab().toImage(); V.gizmo = None; V.repaint(); two = V.grab().toImage(); V.gizmo, V.labels = g, L_
+assert one != two, "no gizmo without labels"
 assert g and g.mode == "move"
 w.grab().save(str(out / "1_przesuwanie.png"))
 get = lambda: O.objs[i]

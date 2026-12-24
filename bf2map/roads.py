@@ -132,9 +132,9 @@ def new_road(name: str, template: str, pts, **kw) -> Road:
 
 def unique_name(roads: list[Road]) -> str:
     used, i = {r.name.lower() for r in roads}, 1
-    while f"droga_{i}" in used:
+    while f"road_{i}" in used:
         i += 1
-    return f"droga_{i}"
+    return f"road_{i}"
 
 
 def curve(ctrl, step: float = 0.5) -> tuple[np.ndarray, np.ndarray]:

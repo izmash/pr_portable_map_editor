@@ -286,7 +286,7 @@ class Overlay(QWidget):
 
     def paintEvent(self, _) -> None:
         v = self.view
-        if v.lv is None or not (v.labels or v.band or v.soldier or v.sun_mark):
+        if v.lv is None or not (v.labels or v.band or v.soldier or v.sun_mark or v.gizmo):
             return
         q = QPainter(self)
         q.setRenderHint(QPainter.Antialiasing)

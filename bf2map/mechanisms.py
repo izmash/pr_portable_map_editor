@@ -345,12 +345,12 @@ def new_mover(mech: Mech, o: ob.Obj, b, preset: str | None = None) -> Mover:
 
 
 def new_button(mech: Mech, pos, targets=(), sound: str = "") -> Button:
-    b = Button(unique(mech, "Triggerable_przycisk"), tuple(round(float(v), 3) for v in pos), targets=tuple(targets), sound=sound)
+    b = Button(unique(mech, "Triggerable_button"), tuple(round(float(v), 3) for v in pos), targets=tuple(targets), sound=sound)
     return replace(b, pause=mech.need(b))
 
 
 def clean(n: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_]", "", n)[:32] or "obiekt"
+    return re.sub(r"[^A-Za-z0-9_]", "", n)[:32] or "object"
 
 
 def unique(mech: Mech, base: str) -> str:

@@ -146,7 +146,7 @@ print("zapis:", w.save(), round(time.time() - t0, 1), "s |", w.statusBar().curre
 b = roads.load_state(lv)
 print("ponowne wczytanie zgodne:", len(b), all(np.allclose(x.ctrl, y.ctrl, atol=2e-3) for x, y in zip(
     sorted(b, key=lambda r: r.name), sorted(w.roads, key=lambda r: r.name))), name in {r.name for r in b})
-m = roads.parse_mesh((lvl / "Roads" / "droga_1_compiled.mesh").read_bytes())
+m = roads.parse_mesh((lvl / "Roads" / "road_1_compiled.mesh").read_bytes())
 W = m.verts[:, :3] + m.pos
 print("siatka na terenie, błąd [m]:", round(float(np.abs(W[:, 1] - roads.surface(lv, W[:, 0], W[:, 2])).max()), 4))
 t0 = time.perf_counter()

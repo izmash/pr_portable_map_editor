@@ -229,7 +229,7 @@ def load(path: str | Path) -> Level:
     path = Path(path)
     hd = _read(path / "Heightdata.con")
     if not hd:
-        raise FileNotFoundError(f"W folderze {path} nie ma pliku Heightdata.con")
+        raise FileNotFoundError(f"The folder {path} has no Heightdata.con file")
     prim, _, sec = hd.partition("loadHeightData")
     n = _num(prim, r"heightmap\.setSize\s+(\d+)", int)
     m = re.search(r"heightmap\.setScale\s+([\d.eE+-]+)/([\d.eE+-]+)/", prim, re.I)
