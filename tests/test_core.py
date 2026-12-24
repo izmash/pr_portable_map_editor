@@ -1,4 +1,5 @@
 import hashlib
+import shutil
 
 import numpy as np
 import pytest
@@ -168,7 +169,7 @@ def test_fading_fields_become_objects(fading, crops, tmp_path):
     again = fields.load_state(lv, crops)                  # ponowne wczytanie bez dublowania
     assert sum(len(f.clumps) for f in again) == 13335
     fields.export(lv, again[1:], crops, bk)
-    assert not (fading / "objects/staticobjects/fields" / fs[0].name / f"{fs[0].name}.con").exists()
+    assert not (fading / "objects/vegitation/fields" / fs[0].name).exists()
     assert (fading / "Init.con").read_text("latin-1").count("run Fields.con") == 1
 
 
@@ -187,6 +188,38 @@ def test_empty_elevation_tiles_use_coarser_level(monkeypatch):
         return b.getvalue()
     monkeypatch.setattr(geo, "_get", fake)
     assert np.allclose(geo._terrarium_tile(13, 4551, 2800), 600)
+
+
+def test_fields_are_leaves_in_the_game(fading, crops, tmp_path):
+    """See-through, evenly lit and still: what the engine and RaShaderLeaf.fx make of the files."""
+    lv = level.load(fading)
+    X, Z = np.meshgrid(np.arange(lv.n), np.arange(lv.n))
+    lv.height[:] = 40 + 0.1 * X                                                 # a slope, 5% on a 2 m grid
+    c = crops["wheat_clump_01"]
+    f, g = fields.Field("field_a", c.name), fields.Field("field_b", c.name)
+    fields.paint(f, c, 0, 0, 20), fields.paint(g, c, 0, 200, 150)
+    for q, most in ((f, .05), (g, .1)):
+        m, (_, py, _) = fields.build_mesh(lv, q, c)
+        y, n = m.vertices[:, m.offset(staticmesh.USAGE_POSITION) + 1], m.offset(staticmesh.USAGE_NORMAL)
+        assert (m.vertices[:, n:n + 3] == (0, 1, 0)).all()
+        assert ((2 + y) ** 2 / 1024).max() < most and np.abs(2 + y).min() > .002
+        a = q.array()
+        assert abs(y.min() + py + fields.SINK - lv.height_at(a[:, 0] - c.radius, a[:, 1]).min()) < .3        # still on the ground
+        for t in m.geoms[0][0].materials:
+            assert np.allclose(t.bmin[1], y[t.vstart:t.vstart + t.vnum].min())
+    # a map saved by 2.2.0
+    bk = level.Backup(tmp_path / "bk", lv.path)
+    fields.export(lv, [f], crops, bk)
+    new, old = fading / "objects/vegitation/fields/field_a", fading / "objects/staticobjects/fields/field_a"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(new, old)
+    (old.parent / "mine.txt").write_text("x")
+    k = fading / "Fields.con"
+    k.write_bytes(k.read_bytes().replace(b"/vegitation/", b"/staticobjects/"))
+    assert fields.outdated(lv)
+    fields.export(lv, fields.load_state(lv, crops), crops, bk)
+    assert not fields.outdated(lv) and not old.exists() and (old.parent / "mine.txt").exists() and (new / "Meshes/field_a.staticmesh").exists()
+    assert b"run /objects/vegitation/fields/field_a/field_a.con" in k.read_bytes()
 
 
 def test_field_hook_lost_in_bf2editor(fading, crops, tmp_path):

@@ -15,6 +15,10 @@ from .level import Backup, Level, state_file
 SINK = 0.25                    # kępy PR są zagłębione o 25 cm (sprawdzone na Fading Reach)
 MAX_CHUNK = 65535              # indeksy 16-bitowe: limit wierzchołków na materiał
 STATE_FILE = "Editor/bf2pme_fields.json"
+# The engine draws models as leaves (see-through, no shine, RaShaderLeaf.fx) only when their path has "vegitation" in it.
+# Elsewhere the same material is a solid wall. Up to 2.2.0 fields were in the second place.
+FOLDER, OLD_FOLDER = "vegitation/fields", "staticobjects/fields"
+CALM = 7.0                     # RaShaderLeaf.fx moves vertices by (2 + y)^2 / 1024 m: at most 5 cm this far from y = -2
 
 
 @dataclass
@@ -128,6 +132,12 @@ def pivot(lv: Level, f: Field) -> tuple[float, float, float]:
     return float(x), float(lv.height[int(i[1]), int(i[0])]), float(z)
 
 
+def _calm_height(y: float, lo: float, hi: float) -> float:
+    """The height of the pivot nearest to y at which a field between lo and hi does not slide in the wind. On high slopes: the least."""
+    a, b = hi + 2 - CALM, lo + 2 + CALM
+    return float(np.clip(y, a, b)) if a <= b else (lo + hi) / 2 + 2
+
+
 def build_mesh(lv: Level, f: Field, crop: Crop) -> tuple[sm.StaticMesh, tuple[float, float, float]]:
     """Scala kępy w jeden mesh. Każdy wierzchołek opada na teren, więc nic nie wisi w powietrzu."""
     if not f.clumps:
@@ -151,6 +161,8 @@ def build_mesh(lv: Level, f: Field, crop: Crop) -> tuple[sm.StaticMesh, tuple[fl
                 if o is not None:
                     a, b = v[None, :, o].astype(np.float64), v[None, :, o + 2].astype(np.float64)
                     out[..., o], out[..., o + 2] = a * cs + b * sn, -a * sn + b * cs
+            if N is not None:                               # up, as the ground: all sides equally bright, whatever the sun
+                out[..., N:N + 3] = 0, 1, 0
             wx, wz = out[..., P] + c[:, None, 0], out[..., P + 2] + c[:, None, 1]
             out[..., P + 1] = v[None, :, P + 1] + lv.height_at(wx, wz) - SINK - py
             out[..., P], out[..., P + 2] = wx - px, wz - pz
@@ -163,6 +175,13 @@ def build_mesh(lv: Level, f: Field, crop: Crop) -> tuple[sm.StaticMesh, tuple[fl
             vbase += k * m.vnum
             ibase += k * m.inum
     V = np.concatenate(verts).astype(np.float32)
+    calm = round(_calm_height(py, py + float(V[:, P + 1].min()), py + float(V[:, P + 1].max())), 3)
+    V[:, P + 1] += py - calm
+    V[np.abs(V[:, P + 1] + 2) < .003, P + 1] = -1.997       # the shader divides by y + 2
+    for m in mats:
+        q = V[m.vstart:m.vstart + m.vnum, P:P + 3]
+        m.bmin, m.bmax = q.min(0), q.max(0)
+    py = calm
     lo, hi = V[:, P:P + 3].min(0), V[:, P:P + 3].max(0)
     out = sm.StaticMesh(src.head, src.attribs, src.vertformat, src.stride, V, np.concatenate(idx), src.u2,
                         [[sm.Lod(lo, hi, lod.nodes, mats)]])
@@ -265,6 +284,24 @@ def load_state(lv: Level, crops: dict[str, Crop]) -> list[Field]:
     return out
 
 
+def _remove(root: Path, name: str, bk: Backup) -> None:
+    """Deletes the files made for a field, and the folders if nothing else is in them."""
+    d = root / name
+    for g in list(d.rglob("*")):
+        if g.is_file() and g.name.startswith(name + "."):
+            bk.keep(g).unlink()
+    for g in (d / "Meshes", d, root):
+        if g.is_dir() and not any(g.iterdir()):
+            g.rmdir()
+
+
+def outdated(lv: Level) -> bool:
+    """Fields saved up to 2.2.0, which the game draws as solid walls."""
+    f = lv.path / "Fields.con"
+    return (state_file(lv.path, STATE_FILE).exists() and f.exists()
+            and f"run /objects/{OLD_FOLDER}/" in f.read_bytes().decode("latin-1").lower())
+
+
 def export(lv: Level, fields: list[Field], crops: dict[str, Crop], bk: Backup, layer: int = 6) -> dict:
     """Zapisuje każde pole jako jeden obiekt i Fields.con z ich położeniem."""
     fields = [f for f in fields if f.clumps]
@@ -273,14 +310,12 @@ def export(lv: Level, fields: list[Field], crops: dict[str, Crop], bk: Backup, l
     src = p / "Fields.con"
     rest = read_clumps(src.read_bytes().decode("latin-1"), crops)[1] if src.exists() else ""
     old = p / STATE_FILE
-    base = p / "objects" / "staticobjects" / "fields"
+    base = p / "objects" / FOLDER
     if old.exists():
         keep = {f.name for f in fields}
         for d in json.loads(old.read_text("utf-8")):      # usuwa tylko pliki, które sam utworzył
-            if d["name"] not in keep:
-                for g in (base / d["name"]).rglob("*"):
-                    if g.is_file() and g.name.startswith(d["name"] + "."):
-                        bk.keep(g).unlink()
+            for root in [p / "objects" / OLD_FOLDER] + [base] * (d["name"] not in keep):
+                _remove(root, d["name"], bk)
     runs, objs, total = [], [], 0
     for f, mesh, (x, y, z) in built:
         d = base / f.name
@@ -290,7 +325,7 @@ def export(lv: Level, fields: list[Field], crops: dict[str, Crop], bk: Backup, l
         bk.keep(d / "Meshes" / f"{f.name}.staticmesh").write_bytes(data)
         for ext, text in (("con", _con(f.name)), ("tweak", _tweak(f.name))):
             bk.keep(d / f"{f.name}.{ext}").write_bytes(text.replace("\n", "\r\n").encode("latin-1"))
-        runs.append(f"run /objects/staticobjects/fields/{f.name}/{f.name}.con")
+        runs.append(f"run /objects/{FOLDER}/{f.name}/{f.name}.con")
         objs.append(f"rem *** {f.name} ***\nObject.create {f.name}\nObject.absolutePosition {x:.3f}/{y:.3f}/{z:.3f}\n"
                     f"Object.rotation 0.0/0.0/0.0\nObject.layer {layer}\n")
     text = "if v_arg1 == BF2Editor\nconsole.allowMultipleFileLoad 0\n" + "\n".join(runs)

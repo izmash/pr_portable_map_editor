@@ -15,7 +15,7 @@ from .level import Backup, Level, state_file
 
 SERVER = {"con", "tweak", "collisionmesh", "inc", "ske", "baf"}
 CLIENT = {"staticmesh", "bundledmesh", "skinnedmesh", "dds", "tga", "png", "dat", "occ", "ogg", "wav"}
-OURS = re.compile(r"^staticobjects/(?:.+/)?(?:field|pole|mech)_[^/]+/")
+OURS = re.compile(r"^(?:staticobjects|vegitation)/(?:.+/)?(?:field|pole|mech)_[^/]+/")
 MADE = ("Editor/bf2pme_fields.json", "Editor/bf2pme_moving.json")
 LOCKED = "{0} could not be written, so the game will not show the map's own objects. Close the game and save again"
 

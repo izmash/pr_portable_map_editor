@@ -1750,6 +1750,10 @@ class MainWindow(QMainWindow, Saving):
         if not new and fields.hook_missing(lv):
             lv.warnings.append("BF2Editor removed the fields entry from Init.con. Save the map here once more to bring it back.")
             lv.dirty.add("fields_hook")
+        if not new and fields.outdated(lv) and all(f.crop in self.crops for f in self.fields):
+            lv.warnings.append(("The fields on this map were saved by an older version of the editor. In the game they are solid walls without "
+                                "transparency. Save the map (Ctrl+S) with the game closed to fix them."))
+            self.field_lag = True
         old = compiler.outdated(lv) if not new else {}
         if old:
             lv.warnings.append(("The game still has older versions of: {0}. They were saved without compiling, so in the game you would not "

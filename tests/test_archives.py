@@ -29,7 +29,7 @@ def test_fields_reach_the_archives(fading, crops, tmp_path):
     assert archives.pack(lv, bk) == [] and not archives.missing(lv)
     assert (bk.dir / "objects_client.zip").exists()
     c, s = names(lv, "objects_client.zip"), names(lv, "objects_server.zip")
-    r = "staticobjects/fields/field_0/"
+    r = "vegitation/fields/field_0/"
     assert c[r + "meshes/field_0.staticmesh"] == (fading / "objects" / r / "Meshes/field_0.staticmesh").read_bytes()
     assert b"Object" in s[r + "field_0.con"] and r + "field_0.tweak" in s
     assert c["staticobjects/other/textures/a.dds"] == b"abc" and not any(n.endswith((".con", ".tweak")) for n in c)

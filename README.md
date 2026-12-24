@@ -364,7 +364,7 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - plants: `Overgrowth/Overgrowth.raw` and `.con`, `Undergrowth.raw` and `.cfg`
 - detail layers: `Editor/GroundProperties.con`
 - `Editor/bf2pme_location.json`: coordinates of the map centre
-- fields: `objects/staticobjects/fields/<name>/`, `Fields.con` and `run Fields.con` in the game part of `Init.con`
+- fields: `objects/vegitation/fields/<name>/` (the game draws leaves see-through only in a folder of that name), `Fields.con` and `run Fields.con` in the game part of `Init.con`
 - models of fields, poles and moving objects for the game: `objects_server.zip`, `objects_client.zip`
 - `Editor/bf2pme_fields.json`: field clumps, so that fields can be edited later
 - compiled files: see “Saving and compiling”; `Editor/bf2pme_uncompiled.json` lists what was saved but not compiled yet
