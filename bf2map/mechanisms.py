@@ -688,7 +688,7 @@ def save(lv: Level, lib: ob.Library, text: tuple[str, str], old: Mech, new: Mech
         if not sound_file(lv.path, lib.mod, s):
             notes.append("sound file {0} is missing".format(s))
     if not re.search(r"(?im)^\s*run\s+TriggerableTemplates\.con", _file(lv, "Init.con")):
-        notes.append("Init.con nie wczytuje TriggerableTemplates.con" if not _hook_templates(lv, bk) else "")
+        notes.append("Init.con does not run TriggerableTemplates.con" if not _hook_templates(lv, bk) else "")
     return out, new, [n for n in notes if n]
 
 

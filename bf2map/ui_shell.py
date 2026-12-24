@@ -298,6 +298,8 @@ class FinishTools(Ext):
                  [("Sky, sun, fog and water…", lambda: e[2].open())]),
                 ("Map check", "Looks for objects in the air and on roads, flag errors, missing files.",
                  [("Check map…", lambda: e[0].check())]),
+                ("Reflections", "Environment maps for windows, vehicles and water: placed evenly and generated here.",
+                 [("Reflections…", self.reflections)]),
                 ("Minimap", "Topographic map or top view, with the PR grid.", [("Minimap…", lambda: e[3].open())]),
                 ("Saving and compiling", ("Saving also compiles what has changed: terrain, ground textures, trees and grass. "
                                           "Previous versions of the files go to the backups."),
@@ -317,6 +319,23 @@ class FinishTools(Ext):
             lay.addWidget(f)
         lay.addStretch(1)
         return w
+
+    def reflections(self):
+        from .ui_envmaps import EnvDialog
+        if not self.lv:
+            self.say("First open or create a map")
+        elif self.win.ext[0].lib is None:
+            self.say("Object models are still loading")
+        else:
+            self.dlg = EnvDialog(self.win)
+            self.dlg.show()
+
+    def problems(self):
+        from . import envmaps
+        from .objects import Problem
+        objs = [o for o in self.win.ext[0].objs if envmaps.is_env(o)] if self.lv else []
+        n = envmaps.missing(self.lv, objs)
+        return [Problem("Reflections", f"{n} of {len(objs)} environment maps have no picture from where they stand. Finish > Reflections generates them", objs[0].x, objs[0].z)] if n else []
 
     def folder(self):
         if self.lv and Path(self.lv.path).exists():

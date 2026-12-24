@@ -94,14 +94,30 @@ void main(){
 _WIND = """uniform float time, girth;
 vec3 wind(vec3 p){ if (girth <= 0.0) return p; float r = max(girth + p.y, 0.1); return p + sin(time / r * 5.0) * r * r / 1024.0; }
 """
+# Gusts that travel over the map. The game has nothing like this: its shaders do not know where a plant stands or do not get the time.
+# gust: direction (x, z), speed in m/s, strength 0-1, or -1 when the plants move as in the game.
+_GUST = """uniform vec4 gust;
+float dice(vec2 p){ vec3 q = fract(p.xyx * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise(vec2 p){ vec2 i = floor(p), f = p - i; f *= f * (3.0 - 2.0 * f);
+  return mix(mix(dice(i), dice(i + vec2(1, 0)), f.x), mix(dice(i + vec2(0, 1)), dice(i + vec2(1, 1)), f.x), f.y); }
+float gusts(vec2 w){ vec2 q = vec2(dot(w, gust.xy) - time * gust.z, dot(w, vec2(-gust.y, gust.x)));
+  return smoothstep(0.25, 0.8, noise(q * vec2(0.075, 0.032)) * 0.65 + noise(q * vec2(0.21, 0.09) + 7.3) * 0.35); }
+vec2 crown(vec3 p, float girth, vec2 w){ float r = max(girth + p.y, 0.1), k = gusts(w);      // the higher, the further
+  return gust.xy * gust.w * (min(r * r / 380.0, r * 0.07) * (0.2 + 1.1 * k) + 0.05 * min(r * 0.25, 1.0) * (0.4 + k) * sin(time * 6.0 + p.x * 1.7 + p.z * 2.1)); }
+"""
 _CVS = """#version 330
-uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, sink;
-in vec3 pos, nrm; in vec2 uv; in vec4 inst; out vec2 t; out float sel; out vec3 wp, N;
-""" + _WIND + """void main(){
-  vec3 pos = wind(pos); float a = radians(inst.z), c = cos(a), s = sin(a);
+uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, sink, tall;
+in vec3 pos, nrm; in vec2 uv; in vec4 inst; out vec2 t; out float sel, shade; out vec3 wp, N;
+""" + _WIND + _GUST + """void main(){
+  bool blow = gust.w >= 0.0; vec3 pos = blow ? pos : wind(pos); shade = 1.0; float a = radians(inst.z), c = cos(a), s = sin(a);
   vec2 w = inst.xy + vec2(pos.x * c + pos.z * s, -pos.x * s + pos.z * c);
   float n = float(textureSize(hmap, 0).x);
   float h = texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r;
+  if (blow && girth > 0.0) w += crown(pos, girth, inst.xy);
+  if (blow && tall > 0.0) {                                    // crops
+    float up = clamp(pos.y / tall, 0.0, 1.0), k = gusts(w), v = gust.w * up * (0.12 + 0.6 * k + 0.05 * sin(time * 7.0 + dot(w, vec2(1.3, 1.9))));
+    w += gust.xy * pos.y * sin(v); pos.y *= cos(v); shade = 1.0 + 0.75 * (k - 0.45) * up * gust.w;
+  }
   wp = vec3(w.x, h + pos.y - sink, w.y); gl_Position = mvp * vec4(wp, 1); t = uv; sel = inst.w;
   N = vec3(nrm.x * c + nrm.z * s, nrm.y, -nrm.x * s + nrm.z * c);
 }"""
@@ -118,7 +134,7 @@ vec3 leaf(vec3 c, vec3 N){
 }
 """
 _CFS = """#version 330
-uniform sampler2D tex; uniform vec3 fog_col, fog, eye; uniform int lit; in vec2 t; in float sel; in vec3 wp, N; out vec4 frag;""" + _LEAF + """
+uniform sampler2D tex; uniform vec3 fog_col, fog, eye; uniform int lit; in vec2 t; in float sel, shade; in vec3 wp, N; out vec4 frag;""" + _LEAF + """
 void main(){
   vec4 c; float k;
   if (lit == 1) { c = texture(tex, t, 1.0); k = cover(c.a * dense, 0.25); c.rgb = leaf(c.rgb, N); }
@@ -127,24 +143,28 @@ void main(){
     float lod = 0.5 * log2(max(max(dot(x, x), dot(y, y)), 1e-8)); k = cover(c.a * (1.0 + max(lod, 0.0) * 0.6), 0.35);
   }
   if (k <= 0.0) discard;
-  frag = vec4(mix(mix(c.rgb, vec3(1.0, 0.75, 0.2), sel * 0.25), fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0), k); }"""
+  frag = vec4(mix(mix(c.rgb * shade, vec3(1.0, 0.75, 0.2), sel * 0.25), fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0), k); }"""
 # Trawa jak w Undergrowth.fx: kolor z terenu pod kępą, podstawa na ziemi, a na końcu zasięgu kępy maleją do zera.
 _GVS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, range; uniform vec3 eye, sun_dir, sun_col, sky_col;
 uniform float time, sway;
 in vec3 pos; in vec2 uv; in float bend; in vec4 inst; in vec3 more; out vec2 t, p; out vec3 wp, light; flat out float own;
-float H(vec2 w){ float n = float(textureSize(hmap, 0).x); return texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r; }
+""" + _GUST + """float H(vec2 w){ float n = float(textureSize(hmap, 0).x); return texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r; }
 void main(){
   float a = radians(inst.z), c = cos(a), s = sin(a); vec3 q = pos * inst.w;
   vec2 w = inst.xy + vec2(q.x * c + q.z * s, -q.x * s + q.z * c), w0 = w; float h = H(inst.xy);
-  if (sway * more.z > 0.0) {
+  float blade = q.y, shade = 1.0;
+  if (gust.w >= 0.0 && sway * more.z > 0.0) {
+    float flex = min(sqrt(sway * more.z / 0.015), 1.4), k = gusts(w), v = 1.2 * gust.w * flex * (0.15 + 0.85 * k + 0.08 * sin(time * 7.0 + dot(inst.xy, vec2(1.3, 1.9))));
+    v = min(v, 1.3) * (0.35 + 0.65 * bend); w += gust.xy * q.y * sin(v); blade *= cos(v); shade += 0.9 * (k - 0.45) * bend * min(flex, 1.0) * gust.w;
+  } else if (sway * more.z > 0.0) {
     float k = floor(fract(sin(dot(inst.xy, vec2(12.9898, 78.233))) * 43758.5453) * 16.0);
     w += vec2(sin(time * (1.1 + 0.06 * k) + k * 2.4), cos(time * (0.9 + 0.05 * k) + k * 1.7)) * sway * bend * more.z * 3.0;
   }
   float grow = clamp((range - distance(vec3(inst.x, h, inst.y), eye)) / (range * 0.25), 0.0, 1.0); h = H(w0);
-  wp = vec3(w.x, h + more.y + q.y * grow, w.y); gl_Position = grow > 0.0 ? mvp * vec4(wp, 1) : vec4(2, 2, 2, 1);
+  wp = vec3(w.x, h + more.y + blade * grow, w.y); gl_Position = grow > 0.0 ? mvp * vec4(wp, 1) : vec4(2, 2, 2, 1);
   vec3 N = normalize(vec3(H(w - vec2(1, 0)) - H(w + vec2(1, 0)), 2.0, H(w - vec2(0, 1)) - H(w + vec2(0, 1))));
-  light = 0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0);
+  light = (0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0)) * shade;
   t = uv; p = (w0 + half_size) / (2.0 * half_size); own = more.x;
 }"""
 _GFS = """#version 330
@@ -174,8 +194,9 @@ void main(){
 _OVS = """#version 330
 uniform mat4 mvp; in vec3 pos, nrm; in vec2 uv0, uv1, uv2; in vec4 r0, r1, r2; in float tint;
 out vec2 a, b, d; out vec3 N, wp; flat out float sel;
-""" + _WIND + """void main(){
-  vec4 p = vec4(wind(pos), 1); wp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
+""" + _WIND + _GUST + """void main(){
+  bool blow = gust.w >= 0.0; vec4 p = vec4(blow ? pos : wind(pos), 1); wp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
+  if (blow && girth > 0.0) wp.xz += crown(pos, girth, vec2(r0.w, r2.w));
   N = vec3(dot(r0.xyz, nrm), dot(r1.xyz, nrm), dot(r2.xyz, nrm)); a = uv0; b = uv1; d = uv2; sel = tint;
   gl_Position = mvp * vec4(wp, 1);
 }"""
@@ -637,7 +658,7 @@ class View3D(QOpenGLWidget):
             O[f"t{i}"].value = i + 1
         self._light(O, True)
         self._soft(True)
-        O["time"].value = self._moment()
+        O["time"].value, O["gust"].value = self._moment(), self._gust()
         for parts, ins, data, n, r in self._batches:
             ins.orphan(len(data))
             ins.write(data)
@@ -652,6 +673,13 @@ class View3D(QOpenGLWidget):
 
     def _moment(self) -> float:
         return (time.perf_counter() - self._fx_t0) % 3600.0
+
+    wind, gusts_on = None, True                             # wind: (strength, direction) from the map
+
+    def _gust(self) -> tuple[float, float, float, float]:
+        s, a = self.wind or (1.5, 90.0)
+        a = np.radians(a)
+        return float(np.sin(a)), float(np.cos(a)), min(3.5 + 1.2 * s, 14.0), float(1 - np.exp(-.7 * s)) if self.gusts_on and self._sways() else -1.0
 
     def _sways(self) -> bool:
         return self.sway_on and not self._all_near
@@ -681,7 +709,8 @@ class View3D(QOpenGLWidget):
             self._sky_tex[f] = t
         return self._sky_tex[f]
 
-    def _draw_sky(self) -> None:
+    def _draw_sky(self, axes=None) -> None:
+        """axes: (right, up, ahead) of a square picture 90° wide, None: the camera."""
         d = self.env.get("dome")
         if not d:
             return
@@ -689,9 +718,9 @@ class View3D(QOpenGLWidget):
         for k in [k for k in self._sky_tex if k and k not in used]:        # przeglądanie listy nie zapycha karty
             self._sky_tex.pop(k).release()
         clouds = (d["clouds"] + [(None, 0.0)] * 2)[:2]
-        P, (r, u, f) = self.sprog, self._axes()
-        t = math.tan(0.55 if self.soldier else math.radians(30))
-        for k, v in (("right", r * t * self.width() / max(self.height(), 1)), ("up", u * t), ("ahead", f), ("weight", [k[1] for k in clouds]), ("fade", d["fade"])):
+        P, (r, u, f) = self.sprog, axes or self._axes()
+        t = 1.0 if axes else math.tan(0.55 if self.soldier else math.radians(30))
+        for k, v in (("right", r * t * (1.0 if axes else self.width() / max(self.height(), 1))), ("up", u * t), ("ahead", f), ("weight", [k[1] for k in clouds]), ("fade", d["fade"])):
             P[k].value = tuple(map(float, v))
         P["rot"].value = math.radians(d["rot"])
         for i, (n, k) in enumerate((("sky", d["sky"]), ("c1", clouds[0][0]), ("c2", clouds[1][0]))):
@@ -964,8 +993,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 if count:
                     for vao, t, wide in parts:
                         t.use(1)
-                        self.cprog["girth"].value = wide if self.sway_trees and self._sways() else 0.0
-                        self._sway_seen |= self.sway_trees and self._sways()
+                        moves = (self.sway_trees or self.gusts_on) and self._sways()
+                        self.cprog["girth"].value = wide if moves else 0.0
+                        self._sway_seen |= moves
                         vao.render(moderngl.TRIANGLES, instances=count)
 
     def _above(self) -> float:
@@ -1024,7 +1054,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         G["hmap"].value, G["tex"].value, G["cmap"].value = 0, 1, 2
         G["half_size"].value, G["range"].value = self.lv.half, max(self._grass_range - 8, 1.0)
         sway = max(self.grass_source.sway, 0.0) if self._sways() and self._grass_moves else 0.0
-        G["time"].value, G["sway"].value = self._moment(), sway
+        G["time"].value, G["sway"].value, G["gust"].value = self._moment(), sway, self._gust()
         self._sway_seen |= sway > 0
         self.tex["color"].use(2)
         self._soft(True)
@@ -1151,7 +1181,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 ins = self.ctx.buffer(reserve=16, dynamic=True)
                 vao = self.ctx.vertex_array(self.cprog, [(vb, "3f 2f", "pos", "uv"), (ins, "4f/i", "inst")],
                                             index_buffer=self.ctx.buffer(idx.tobytes()), index_element_size=4)
-                self._clumps[name] = (vao, ins, tex)
+                self._clumps[name] = (vao, ins, tex, float(v[:, p + 1].max()))
             ins = self._clumps[name][1]
             b = np.ascontiguousarray(d, np.float32).tobytes()
             if b:
@@ -1303,13 +1333,15 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._light(C)
         C["hmap"].value, C["tex"].value, C["half_size"].value = 0, 1, lv.half
         C["lit"].value, C["sink"].value, C["girth"].value, C["time"].value = 0, 0.25, 0.0, self._moment()
+        C["gust"].value = blow = self._gust()
         self._soft(True)
         for name, d in self._clump_data.items():
             if len(d) and name in self._clumps:
-                vao, _, tex = self._clumps[name]
+                vao, _, tex, C["tall"].value = self._clumps[name]
+                self._sway_seen |= blow[3] >= 0
                 tex.use(1)
                 vao.render(moderngl.TRIANGLES, instances=len(d))
-        C["lit"].value, C["sink"].value = 1, 0.0
+        C["lit"].value, C["sink"].value, C["tall"].value = 1, 0.0, 0.0
         self._draw_trees()
         self._soft(False)
         self._draw_grass(mvp)
@@ -1386,6 +1418,61 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self.doneCurrent()
             self.update()
         return np.concatenate(rows)
+
+    def surroundings(self, at, faces, size: int, light: dict | None = None, force: bool = False) -> list[np.ndarray] | None:
+        """Square pictures 90° wide from one point, for reflections. faces: (right, up, ahead). None while the models around are loading."""
+        if self.ctx is None or self.lv is None:
+            return None
+        c = self.ctx
+        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on")}
+        self.makeCurrent()
+        old = c.detect_framebuffer(self.defaultFramebufferObject())
+        out, none = [], (np.zeros((0, 6)), np.zeros(0, int), [])
+        try:
+            self.env = {**self.env, **(light or {})}
+            self.grid, self.mode, self.brush_visible, self.growth, self._growth_dirty = False, 0, False, None, True
+            self._ghost, self._extra, self.grass_on, self.sway_on, self.effects_on, self.objects_on = none, none, False, False, False, True
+            self.eye = np.array(at, float)
+            self._obj_dirty = True
+            if self._reload:
+                self._upload_all()
+            if self._pending:
+                self._upload_pending()
+            if self._clumps_dirty:
+                self._upload_clumps()
+            if self._details_dirty:
+                self._upload_details()
+            self._upload_roads()
+            if self._ready:
+                self._take_models()
+            self._instances()
+            if self.loading and not force:
+                self.update()
+                return None
+            ms, fb = c.simple_framebuffer((size, size), samples=4), c.simple_framebuffer((size, size))
+            for r, u, f in faces:
+                r, u, f = (np.array(v, float) for v in (r, u, f))
+                near, far = 0.3, 30000.0
+                M = np.zeros((4, 4))
+                M[0, :3], M[1, :3], M[2, :3], M[3, :3] = r, u, f * (far + near) / (far - near), f
+                M[:, 3] = -M[:, :3] @ self.eye
+                M[2, 3] -= 2 * far * near / (far - near)
+                ms.use()
+                c.clear(*map(float, self.env["fog_color"]), 1.0, 1.0)
+                self._draw_sky((r, u, f))
+                c.enable(moderngl.DEPTH_TEST)
+                self._scene(M)
+                c.copy_framebuffer(fb, ms)
+                out.append(np.frombuffer(fb.read(components=3, alignment=1), np.uint8).reshape(size, size, 3)[::-1])
+            ms.release(), fb.release()
+        finally:
+            for a, v in keep.items():
+                setattr(self, a, v)
+            self._obj_dirty, self._growth_dirty, self._tree_eye = True, True, None
+            old.use()
+            self.doneCurrent()
+            self.update()
+        return out
 
     def _draw_roads(self, mvp: bytes) -> None:
         if not self._roads:

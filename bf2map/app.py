@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
-from . import dds, digging, edit, fields, geo, grass, growth, junctions, level, osm, roads, updates
+from . import archives, compiler, dds, digging, edit, fields, geo, grass, growth, junctions, level, osm, roads, updates
 from .overgrowth_compile import Forest
 from .ui_game import GameTools
 from .ui_map import MapTools
@@ -861,7 +861,7 @@ class MainWindow(QMainWindow, Saving):
                 "Plants": [("Remove plants from roads and fields", self.clear_growth)],
                 "Objects": [("Place buildings from OpenStreetMap…", O.osm_buildings)],
                 "Sounds": [("Place sounds automatically…", D.auto)],
-                "Finish": [("Sky, sun, fog and water…", S.open), ("Check map…", O.check), ("Minimap…", M.open)]}
+                "Finish": [("Sky, sun, fog and water…", S.open), ("Check map…", O.check), ("Reflections…", self.ext[-1].reflections), ("Minimap…", M.open)]}
 
     def _build_menu(self):
         def act(menu, text, fn, key=None, pic=None, on=None):
@@ -923,6 +923,10 @@ class MainWindow(QMainWindow, Saving):
         self.a_sway = act(m, "Sway in the wind", lambda on: (setattr(self.view, "sway_on", on), self.cfg.update(sway=on), self._save_cfg(), self.view.update()),
                           "Shift+F9", on=self.cfg.get("sway", True) is not False)
         self.view.sway_on = self.a_sway.isChecked()
+        self.a_gusts = act(m, "Gusts of wind (preview only)", lambda on: (setattr(self.view, "gusts_on", on), self.cfg.update(gusts=on), self._save_cfg(), self.view.update()),
+                           on=self.cfg.get("gusts", True) is not False)
+        self.a_gusts.setToolTip("Waves of wind travel over the grass, crops and trees. The game cannot do that. Turned off, plants move as in the game.")
+        self.view.gusts_on = self.a_gusts.isChecked()
         self.a_sound = act(m, "Ambient sounds", self.ext[4].hear, "M", on=False)
         S.a_on = act(m, "In-game lighting", S.show_env, "F8", "swiatlo", False)
         a_grid = act(m, "Grid", lambda on: (setattr(self.view, "grid", on), self.view.update()), "G", "siatka", True)
@@ -1293,7 +1297,11 @@ class MainWindow(QMainWindow, Saving):
         q = QPushButton("Show it in the preview", checkable=True, checked=self.a_sway.isChecked(), clicked=self.a_sway.setChecked)
         self.a_sway.toggled.connect(q.setChecked)
         g.addRow(q)
-        self.sway_trees = QCheckBox("Move overgrowth trees too")
+        c = QCheckBox("Gusts of wind (preview only)", checked=self.a_gusts.isChecked(), toolTip=self.a_gusts.toolTip(), clicked=self.a_gusts.setChecked)
+        self.a_gusts.toggled.connect(c.setChecked)
+        self.a_gusts.toggled.connect(lambda on: self.sway_trees.setDisabled(on))
+        g.addRow(c)
+        self.sway_trees = QCheckBox("Move overgrowth trees too", enabled=not self.a_gusts.isChecked())
         self.sway_trees.toggled.connect(lambda on: (setattr(self.view, "sway_trees", on), self.view.update()))
         g.addRow(self.sway_trees)
         self.sway_info = QLabel(wordWrap=True, objectName="hint")
@@ -1742,6 +1750,14 @@ class MainWindow(QMainWindow, Saving):
         if not new and fields.hook_missing(lv):
             lv.warnings.append("BF2Editor removed the fields entry from Init.con. Save the map here once more to bring it back.")
             lv.dirty.add("fields_hook")
+        old = compiler.outdated(lv) if not new else {}
+        if old:
+            lv.warnings.append(("The game still has older versions of: {0}. They were saved without compiling, so in the game you would not "
+                                "see your changes. Save the map (Ctrl+S) to compile them.").format(", ".join(compiler.NAMES[k] for k in old)))
+        if not new and archives.missing(lv):
+            lv.warnings.append(("The fields or moving objects of this map are not in the archives the game reads, so they would not show "
+                                "up in the game. Save the map to fix that."))
+            lv.dirty.add("archives")
         self.hband[0].setValue(float(lv.height.min())), self.hband[1].setValue(float(lv.height.max()))
         self._ribbons = {}
         self._fill_road_types()
@@ -2519,8 +2535,8 @@ class MainWindow(QMainWindow, Saving):
         self.sway_form.setRowVisible(self.sway, under)
         self.sway_form.setRowVisible(self.sway_trees, not under)
         self.sway_info.setText("Each plant has its own sway too: Edit plants, column Sway. 0 there keeps it still." if under else
-                               "In the game overgrowth stands still: its shader has no wind. Bushes and trees placed as objects do move, and there "
-                               "is no setting for it in the map.")
+                               "In the game overgrowth stands still: its shader has no wind. Bushes and trees placed as objects do move. "
+                               "The gusts are only a picture of what a new shader could do. Their direction and strength: Finish > Sky, sun, fog and water.")
         if under:
             self.sway.blockSignals(True)
             self.sway.setValue(grass.head(g, "SwayScale", 0.0))

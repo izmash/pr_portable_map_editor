@@ -56,9 +56,38 @@ def tile_names(lv: Level) -> list[str]:
     return [f"tx{c:02d}x{r:02d}" for r in range(lv.tiles) for c in range(lv.tiles)]
 
 
+def _newer(p: Path, sources, compiled, most: float = 120) -> bool:
+    """A source was saved after the compiled files were made. Two minutes of difference may come from copying the map."""
+    t = lambda names: [(p / n).stat().st_mtime for n in names if (p / n).exists()]
+    a, b = t(sources), t(compiled)
+    return bool(a and b) and max(a) > min(b) + most
+
+
+def outdated(lv: Level) -> dict[str, list[str]]:
+    """Parts whose compiled files are older than what they are made from: saved in a version of this program that did not compile
+    yet, or in BF2Editor without compiling."""
+    d, p, heights = {}, lv.path, ["HeightmapPrimary.raw"]
+    if _newer(p, heights + [f.name for f in p.glob("HeightmapSecondary_*.raw")], ["terraindata.raw"]):
+        d["terrain"] = ["all"]
+    old = [t for t in tile_names(lv) if _newer(p, [f"Editor/Colormaps/{t}.dds"], [f"Colormaps/{t}.dds"])
+           or _newer(p, [f"Editor/Detailmaps/{t}_1.dds", f"Editor/Detailmaps/{t}_2.dds"], [f"Detailmaps/{t}_1.dds"])]
+    old += [f"tx_s{i}" for i in range(8) if _newer(p, [f"Editor/Colormaps/tx_s{i}.dds"], [f"Colormaps/tx_s{i}.dds"])]
+    if old:
+        d["textures"] = old
+    if _newer(p, ["Overgrowth/Overgrowth.con"], ["Overgrowth/OvergrowthAtlas.tai"]):
+        d["overgrowth"] = ["all"]
+    elif _newer(p, ["Overgrowth/Overgrowth.raw"] + heights, ["Overgrowth/OvergrowthCollision.con"]):
+        d["overgrowth"] = ["places"]
+    if _newer(p, ["Undergrowth.cfg"], ["Undergrowth.dat"]):
+        d["undergrowth"] = ["all"]
+    return d
+
+
 def waiting(lv: Level) -> dict[str, list[str]]:
-    """Parts to compile: changed since the last compiling, or never compiled at all."""
+    """Parts to compile: changed since the last compiling, older than their sources, or never compiled at all."""
     d, p = _state(lv), lv.path
+    for k, v in outdated(lv).items():
+        d[k] = sorted(set(d.get(k, [])) | set(v))
     if not (p / "terraindata.raw").exists():
         d["terrain"] = ["all"]
     new = {t for t in tile_names(lv) if not (p / "Colormaps" / f"{t}.dds").exists() or not (p / "Detailmaps" / f"{t}_1.dds").exists()}

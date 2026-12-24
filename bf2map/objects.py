@@ -385,10 +385,13 @@ def dump(d: Doc, objs: list[Obj], lib: Library | None = None) -> str:
                 t = "\n".join(lines[:i] + new + lines[i:])
             out.append(t)
     text = "".join(out)
+    if len(by) < len(d.text):                               # a deleted environment map leaves its condition empty
+        text = re.sub(r"(?mi)^if v_arg1 == BF2Editor[ \t]*\nendIf[ \t]*\n\n?", "", text)
     new = [o for o in objs if o.src < 0]
     if new:
         text = text.rstrip("\n") + "\n\n" if text.strip() else ""
-        text += "\n".join(f"rem *** {o.name} ***\nObject.create {o.name}\n{_pose(o)}Object.layer {o.layer}\n" for o in new)
+        only = lambda o, t: f"if v_arg1 == BF2Editor\n{t}endIf\n" if o.name.lower() == "defaultenvmap" else t      # as BF2Editor writes them
+        text += "\n".join(only(o, f"rem *** {o.name} ***\nObject.create {o.name}\n{_pose(o)}Object.layer {o.layer}\n") for o in new)
         text = _runs(text, {o.name.lower() for o in new}, lib)
     return text
 
@@ -399,6 +402,9 @@ def _runs(text: str, names: set[str], lib: Library | None) -> str:
         return text
     have = {m.lower() for m in re.findall(r"(?im)^[ \t]*run[ \t]+(\S+)", text)}
     add = sorted({t.run for n in names if (t := lib.templates.get(n)) and t.run.lower() not in have})
+    env = "/bf2editor/Content/Objects/Common/DefaultEnvMap.con"
+    if "defaultenvmap" in names and env.lower() not in have:
+        add.append(env)
     if not add:
         return text
     lines = "".join(f"run {r}\n" for r in add)

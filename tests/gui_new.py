@@ -28,7 +28,7 @@ for name, m, px, pz, o in (("a", 1, -300, -300, 0), ("b", 2, 300, 300, 0), ("mly
 for px, pz in ((-290, -300), (290, 300)):
     f = min((i for i in g.items if i.kind == "C"), key=lambda i: abs(i.pos[0] - px)); g = replace(g, items=g.items + (G.new_spawn(g, lv, l, f, px, pz),))
 T.change(g); T.full_area(); print("kontrola:", [p.text for p in T.problems()])
-b = S.state(); S.t = (sk.set_sun(S.t[0], 200, 35), S.t[1]); S.push(b)
+b = S.state(); S.t = (sk.set_sun(S.t[0], 200, 35), *S.t[1:]); S.push(b)
 D.change(D.s + (sd.Sound("S_Ambient_1", D.file() or "common/sound/cuckoo.ogg", (0.0, 22.0, 0.0), 60, .5),))
 assert w.dirty, "czysta"
 assert w.save(), "zapis"

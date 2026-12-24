@@ -77,6 +77,12 @@ Controls are described in the program under F12.
 The results were compared with files that BF2Editor compiled for PR maps. Lightmaps are not made here. If a set uses a grass model that your
 BF2Editor does not have, the old undergrowth files stay and the program says which model is missing.
 
+When a map is opened, the program checks whether the files of the game are older than what was painted, for example after saving in a version
+that did not compile yet. It then says so, and the next Ctrl+S compiles them.
+
+The game reads a map's own models only from `objects_server.zip` and `objects_client.zip`. Saving a map with fields, own poles or moving
+objects made here updates both archives. If the game is running and holds them, the program asks to close it and save again.
+
 ## Detail
 
 A map has 6 detail layers, and colour and detail are separate things. Colour is seen from afar, detail up close.
@@ -157,6 +163,8 @@ square metre; the BF2 files do not document it, so the in-game density may diffe
 - **Bushes and trees placed as objects** move as in `RaShaderLeaf.fx`. Maps have no setting for them.
 - **Overgrowth** stands still in the game: that part of the shader is switched off for it. **Move overgrowth trees too** shows it moving in the
   preview only.
+- **Gusts of wind (preview only)** shows waves travelling over grass, crops and trees in the direction of the map's wind. The game does not look
+  like that, because its shaders do not know where a plant stands. **View > Gusts of wind** turns it off and shows the sway as in the game.
 - The preview then redraws about 30 times a second. **View > Sway in the wind** turns that off, and it also stops when another program is in front.
 
 ## Walking as a soldier (C)
@@ -288,6 +296,19 @@ outside this window too. After changing the sun recalculate the lightmaps in BF2
 - The yellow circle is the sun that the light comes from. It should cover the sun painted on the sky. After changing the sky rotation
   or texture, set the sun again.
 - The sky is mapped as in `SkyDome.fx` and on the dome mesh of the game. Clouds do not move in the preview.
+- **Wind set on this map** writes `windManager.globalWindSpeed` and `globalWindDirection` to `tmp.con`, as a few PR maps do. It also steers the
+  gusts in the preview. What it moves in the game has not been checked. It is not the grass.
+
+## Reflections (environment maps)
+
+**Finish > Reflections**. Windows, vehicles and water reflect the nearest environment map.
+
+- **Place** puts `DefaultEnvMap` objects evenly over the map, one every given number of metres and at the given height above ground or water.
+  It skips places that already have one nearby and keeps them out of buildings. You can move them later like any object.
+- **Generate pictures** makes `Envmaps/EnvMap*.dds` and `EnvironmentMapInfo.emi` from the 3D view, 17 of them in about 4 seconds. The order and
+  rotation of the pictures were compared with the ones BF2Editor made. Light and brightness differ slightly.
+- Generate them again after moving them or after bigger changes to the map or sky. **Map check** (Ctrl+K) finds the ones without a picture.
+- PR maps have at most 134 of them. The program warns when you want more.
 
 ## Minimap
 
@@ -333,7 +354,8 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - objects: `StaticObjects.con`, of one mode: `StaticObjects_<mode>.con` and `Init_<mode>.con`
 - moving objects: `TriggerableTemplates.con`, `Triggerables.con`, `objects/staticobjects/moving/`, `Editor/bf2pme_moving.json`, sounds in `common/sound`
 - gameplay: `Editor/GamePlayObjects.con`, `Editor/Layer.con`, `GameModes/*/*/GamePlayObjects.con`, `Info/<map>.desc`, `Init.con`
-- sky and water: `Sky.con`, `Water.con`; sounds: `AmbientObjects.con`
+- reflections: `Envmaps/*.dds`, `Envmaps/EnvironmentMapInfo.emi`
+- sky, water and wind: `Sky.con`, `Water.con`, `tmp.con`; sounds: `AmbientObjects.con`
 - minimap: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
 - `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, scales in `Heightdata.con` and `Terrain.con`
 - only the changed tiles in `Editor/Colormaps` and `Editor/Detailmaps`
@@ -343,6 +365,7 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - detail layers: `Editor/GroundProperties.con`
 - `Editor/bf2pme_location.json`: coordinates of the map centre
 - fields: `objects/staticobjects/fields/<name>/`, `Fields.con` and `run Fields.con` in the game part of `Init.con`
+- models of fields, poles and moving objects for the game: `objects_server.zip`, `objects_client.zip`
 - `Editor/bf2pme_fields.json`: field clumps, so that fields can be edited later
 - compiled files: see “Saving and compiling”; `Editor/bf2pme_uncompiled.json` lists what was saved but not compiled yet
 

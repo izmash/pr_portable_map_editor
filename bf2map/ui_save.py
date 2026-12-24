@@ -7,7 +7,7 @@ from PySide6.QtCore import QEventLoop, Qt
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QPushButton, QVBoxLayout)
 
-from . import compiler, fields, growth, junctions, level, newlevel, plant_atlas, roads
+from . import archives, compiler, fields, growth, junctions, level, newlevel, plant_atlas, roads
 from .terrain_compile import _vec
 
 PARTS = {"terrain": ("Terrain", "Heights, surroundings and water level"),
@@ -99,7 +99,7 @@ class Saving:
             out.add("textures")
         if self.roads_dirty or self.junc_dirty or self.road_lag or "junctions" in D or junctions.outdated(lv):
             out.add("roads")
-        if self.fields_dirty or self.field_lag or "fields_hook" in D:
+        if self.fields_dirty or self.field_lag or D & {"fields_hook", "archives"}:
             out.add("fields")
         for k, n in (("over", "overgrowth"), ("under", "undergrowth")):
             if D & {k, k + "_def"}:
@@ -230,6 +230,10 @@ class Saving:
             r = fields.export(lv, self.fields, self.crops, bk)
             self.fields_dirty = self.field_lag = False
             msg += f" Fields: {r['count']} objects from {r['clumps']} clumps ({r['bytes'] / 1e6:.1f} MB)."
+        notes = archives.pack(lv, bk)
+        if not notes:
+            lv.dirty.discard("archives")
+        msg += "".join(f" Note: {n}." for n in notes)
         if sun() != light:                              # the light is a part of the compiled terrain
             compiler.mark(lv, "terrain")
             if (lv.path / "Editor" / "Colormaps" / "tx_s0.dds").exists():

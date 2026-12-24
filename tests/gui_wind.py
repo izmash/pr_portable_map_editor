@@ -83,6 +83,7 @@ print("in the background: frames/s %.1f, loading %d, trees %s" % (f, V.loading, 
 assert f < 2
 V.isActiveWindow = lambda: True                          # somebody may be working on the computer during the test
 ui_ambient.QApplication = type("Q", (), {"activeWindow": staticmethod(lambda: w)})
+w.a_gusts.setChecked(False)                             # first as in the game
 for on in (False, True):
     w.a_sway.setChecked(on)
     pause(.3)
@@ -130,6 +131,36 @@ print("overgrowth %.4f -> %.4f" % (a, b))
 assert a == 0 and b > 0
 w.sway_trees.setChecked(False)
 V.objects_on = True
+# gusts travel over the grass, and the wind of the map turns them
+w.a_grass.setChecked(True)
+w.sway.setValue(.15)
+V.eye = np.array([x, float(lv.height_at(x, z)) + 6, z])
+V.yaw, V.pitch = 20.0, -22.0
+w.a_gusts.setChecked(True)
+pause(1)
+S = w.ext[2]
+assert S.t == S.saved and V.wind is None and V._gust()[3] > 0
+gusty = moving()
+w.grab().save(str(out / "gusts.png"))
+w.a_gusts.setChecked(False)
+pause(.3)
+print("gusts %.4f, as in the game %.4f" % (gusty, moving()))
+assert V._gust()[3] == -1 and gusty > .02
+w.a_gusts.setChecked(True)
+w.sway.setValue(1.0)
+w.a_trees.setChecked(True)
+S.open()
+d = S.dlg
+d.wind_box.setChecked(True), d.wind_v.setValue(4), d.wind_a.setValue(180)
+pause(.2)
+d.grab().save(str(out / "wind.png"))
+assert V.wind[0] == 4 and abs(V.wind[1] - 180) < .1 and V._gust()[1] < -.99
+d.accept()
+assert "sky" in w.changed()
+w.a_compile.setChecked(False)
+assert w.save()
+T, I = (src / "tmp.con").read_text("latin-1"), (src / "Init.con").read_text("latin-1")
+assert "globalWindSpeed 4" in T and "globalWindDirection 0/0/-1" in T and I.lower().count("run tmp.con") == 1, T
 # speed of one frame
 w.a_grass.setChecked(True)
 V.eye = np.array([x, float(lv.height_at(x, z)) + 1.5, z])

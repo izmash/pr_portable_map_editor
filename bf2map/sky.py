@@ -57,6 +57,34 @@ def set_sun(text: str, azimuth: float, height: float) -> str:
     return put(put(text, "Lightmanager.sunDirection", d), "Skydome.flareDirection", d)
 
 
+WIND = "windManager.globalWindSpeed", "windManager.globalWindDirection"
+
+
+def wind(text: str) -> tuple[float, float] | None:
+    """(strength, compass direction the wind blows to) from tmp.con, None: the map does not set it. PR maps write the direction as
+    a vector of any length, so the strength is the speed times that length."""
+    s, d = nums(text, WIND[0]), nums(text, WIND[1])
+    if not s and not d:
+        return None
+    s, d = s[0] if s else 1.0, d if len(d) == 3 else (1.0, 0.0, 0.0)
+    return float(s * np.hypot(d[0], d[2])), float(np.degrees(np.arctan2(d[0], d[2])) % 360)
+
+
+def set_wind(text: str, value: tuple[float, float] | None) -> str:
+    if value is None:
+        return re.sub(r"(?im)^[ \t]*windManager\.globalWind(?:Speed|Direction)\b[^\n]*\n?", "", text)
+    a = np.radians(value[1])
+    return put(put(text, WIND[0], float(value[0])), WIND[1], tuple(float(q) + 0.0 for q in np.round([np.sin(a), 0, np.cos(a)], 4)))
+
+
+def hook_tmp(init: str) -> str:
+    """Init.con has to run tmp.con."""
+    if re.search(r"(?im)^\s*run\s+tmp\.con", init):
+        return init
+    nl = "\r\n" if "\r\n" in init else "\n"
+    return init.rstrip() + f"{nl}{nl}run tmp.con v_arg1{nl}"
+
+
 def adopt(own: str, other: str, name: str) -> str:
     """Cudze ustawienia dla mapy name. Odwołania do plików tamtej mapy zostają takie, jak były u nas."""
     out = []

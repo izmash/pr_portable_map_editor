@@ -86,3 +86,16 @@ def test_dome_reads_clouds_and_level_textures(tmp_path):
     assert [w for _, w in sk.dome(t2, mod, lvl)["clouds"]] == [.7, .2]
     assert sk.dome("Skydome.skyTexture levels/map/own\n", mod, lvl)["sky"] == lvl / "own.dds"
     assert sk.dome("Skydome.skyTexture \n", mod, lvl) is None and sk.dome("Skydome.skyTexture x\\y\n", mod, lvl) is None
+
+
+def test_wind():
+    assert sk.wind("rem nothing\r\n") is None
+    s, a = sk.wind("windmanager.globalWindSpeed 0.15\r\nwindmanager.globalWinddirection -20/0/0\r\n")          # as on Dovre Winter
+    assert abs(s - 3) < 1e-6 and a == 270
+    t = sk.set_wind("run snow.con\r\nwindmanager.globalWindSpeed 2\r\n", (2.5, 90.0))
+    assert t.startswith("run snow.con\r\nwindmanager.globalWindSpeed 2.5\r\n") and "globalWindDirection 1/0/0" in t
+    s, a = sk.wind(t)
+    assert s == 2.5 and abs(a - 90) < .01
+    assert sk.set_wind(t, None) == "run snow.con\r\n"
+    i = sk.hook_tmp("run Sky.con v_arg2\r\n")
+    assert i.endswith("run tmp.con v_arg1\r\n") and sk.hook_tmp(i) == i

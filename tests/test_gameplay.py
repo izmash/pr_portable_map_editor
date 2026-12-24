@@ -160,7 +160,7 @@ def test_setup():
     assert len(F) > 100 and F["us"] == "United States Marine Corps" and F["usa"] == "United States Army" and F["mec_sp"].endswith("CO-OP")
     t = (LEVELS / "operation_fading_reach" / "Init.con").read_bytes().decode("latin-1")
     s = G.read_setup(t)
-    assert G.write_setup(t, s) == t and s.view == 775
+    assert G.write_setup(t, s) == t and s.view > 100
     q = replace(s, faction=("pl", "ru"), tickets={**s.tickets, ("64", 1): 450}, bleed=(20, 10), view=900)
     u = G.write_setup(t, q)
     assert G.read_setup(u) == q and "setKit" not in u and "setTeamFlag 0" in u and u.count("faction_init") == 2

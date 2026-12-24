@@ -21,7 +21,7 @@ class SkyTools(Ext):
     KEY = "sky"
 
     def __init__(self, win):
-        self.t = self.saved = ("", "")
+        self.t = self.saved = ("", "", "")
         self.on, self.dlg = False, None
         super().__init__(win)
         self.plain = dict(win.view.env)
@@ -29,13 +29,14 @@ class SkyTools(Ext):
     def show_env(self, on=None):
         self.on = self.on if on is None else on
         if self.lv:
-            self.view.env = {**sk.env(*self.t), "dome": sk.dome(self.t[0], self.win.mod, self.lv.path)} if self.on and self.t[0] else dict(self.plain)
+            self.view.env = {**sk.env(*self.t[:2]), "dome": sk.dome(self.t[0], self.win.mod, self.lv.path)} if self.on and self.t[0] else dict(self.plain)
+            self.view.wind = sk.wind(self.t[2])
             self.view.update()
 
     def set_level(self, lv, new):
         from .newlevel import _SKY, _WATER
         r = lambda n, d: (lv.path / n).read_bytes().decode("latin-1") if not new and (lv.path / n).exists() else d
-        self.t = self.saved = r("Sky.con", _SKY), r("Water.con", _WATER)
+        self.t = self.saved = r("Sky.con", _SKY), r("Water.con", _WATER), r("tmp.con", "rem Extra settings of this map, run by Init.con\r\n")
         self.show_env()
 
     @property
@@ -50,11 +51,15 @@ class SkyTools(Ext):
         self.show_env()
 
     def save(self, bk):
-        out = ""
-        for n, a, b in zip(("Sky.con", "Water.con"), self.t, self.saved):
+        out, p = "", self.lv.path
+        for n, a, b in zip(("Sky.con", "Water.con", "tmp.con"), self.t, self.saved):
             if a != b:
-                bk.keep(self.lv.path / n).write_bytes(a.replace("\r\n", "\n").replace("\n", "\r\n").encode("latin-1", "replace"))
-                out = " Saved sky and water."
+                bk.keep(p / n).write_bytes(a.replace("\r\n", "\n").replace("\n", "\r\n").encode("latin-1", "replace"))
+                out = " Saved sky, water and wind."
+        if self.t[2] != self.saved[2] and (p / "Init.con").exists():
+            t = (p / "Init.con").read_bytes().decode("latin-1")
+            if sk.hook_tmp(t) != t:
+                bk.keep(p / "Init.con").write_bytes(sk.hook_tmp(t).encode("latin-1"))
         self.saved = self.t
         return out
 
@@ -176,7 +181,22 @@ class SkyDialog(QDialog):
         h.addWidget(QLabel("x")), h.addWidget(self.sx), h.addWidget(QLabel("z")), h.addWidget(self.sy)
         f.addRow("Water current", q)
         b.addWidget(g)
+
+        g = self.wind_box = QGroupBox("Wind set on this map", checkable=True, checked=False)
+        g.setToolTip("windManager in tmp.con. Few PR maps set it, e.g. Omaha Beach (3) and Stalingrad (8).")
+        f = QFormLayout(g)
+        self.wind_v, self.wind_a = spin(1, 0, 50, 0.25, 2), QSlider(Qt.Horizontal, minimum=0, maximum=359)
+        self.wind_t = QLabel()
+        self.wind_t.setMinimumWidth(90)
+        q = QWidget()
+        h = QHBoxLayout(q)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.addWidget(self.wind_a), h.addWidget(self.wind_t)
+        f.addRow("Strength", self.wind_v)
+        f.addRow("Blows towards", q)
+        b.addWidget(g)
         b.addStretch(1)
+        g.toggled.connect(self._wind), self.wind_v.valueChanged.connect(self._wind), self.wind_a.valueChanged.connect(self._wind)
         a.addStretch(1)
         for w in (self.f0, self.f1, self.turn, self.shine, self.speed, self.sx, self.sy):
             w.valueChanged.connect(self._values)
@@ -186,7 +206,7 @@ class SkyDialog(QDialog):
         self.cloud_on.toggled.connect(self._values)
         note = QLabel(("The yellow circle in the 3D view is the sun. It should cover the sun painted on the sky. Clouds do not "
                        "move in the preview and moving water shows only in the game. After changing the sun, compute the "
-                       "lightmaps again in BF2Editor."), wordWrap=True)
+                       "lightmaps again in BF2Editor. It is not known yet what the wind moves in the game: certainly not the grass."), wordWrap=True)
         note.setStyleSheet("color:gray")
         outer.addWidget(note)
         outer.addWidget(buttons(self, "Apply"))
@@ -222,7 +242,11 @@ class SkyDialog(QDialog):
 
     def fill(self):
         self.busy = True
-        s, w = self.k.t
+        s, w, more = self.k.t
+        v = sk.wind(more)
+        self.wind_box.setChecked(v is not None)
+        self.wind_v.setValue(v[0] if v else 1), self.wind_a.setValue(int(round(v[1] if v else 90)) % 360)
+        self.wind_t.setText(self._side(self.wind_a.value()))
         for b, which, key, scale in self.colors:
             r = self._rgb(which, key, scale)
             b.setText("{}, {}, {}".format(*r))
@@ -276,10 +300,15 @@ class SkyDialog(QDialog):
         if not self.busy:
             self._store(0, sk.set_sun(self.k.t[0], self.az.value(), self.hi.value()))
 
+    def _wind(self, *_):
+        self.wind_t.setText(self._side(self.wind_a.value()))
+        if not self.busy:
+            self._store(2, sk.set_wind(self.k.t[2], (self.wind_v.value(), self.wind_a.value()) if self.wind_box.isChecked() else None))
+
     def _values(self, *_):
         if self.busy:
             return
-        s, w = self.k.t
+        s, w = self.k.t[:2]
 
         def upd(t, key, v, now):
             return t if v == now else sk.put(t, key, v)
@@ -301,4 +330,6 @@ class SkyDialog(QDialog):
             for i, name in enumerate(("Sky.con", "Water.con")):
                 if (d / name).exists():
                     self._store(i, sk.adopt(self.k.t[i], (d / name).read_bytes().decode("latin-1"), n))
+            f = d / "tmp.con"
+            self._store(2, sk.set_wind(self.k.t[2], sk.wind(f.read_bytes().decode("latin-1")) if f.exists() else None))
             self.fill()

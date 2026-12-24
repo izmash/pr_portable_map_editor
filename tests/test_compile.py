@@ -104,3 +104,29 @@ def test_old_polish_names_are_replaced(tmp_path):
     left = {str(f.relative_to(p)).replace("\\", "/"): f.read_text() for f in p.rglob("*") if f.is_file()}
     assert set(left) == {"Editor/bf2pme_fields.json", "Junctions.con", "Roads/junction_1_compiled.mesh", "Init.con", "objects/staticobjects/fields/a/a.con", "Fields.con"}
     assert "junction_1_compiled" in left["Junctions.con"] and "Junctions.con" in left["Init.con"] and "staticobjects/fields/a" in left["Fields.con"]
+
+
+def test_older_than_the_painted_ground(tmp_path, meshes):
+    """The user painted in a version without compiling: the tiles in Editor are newer than those of the game."""
+    import os
+    src, dst = copy("operation_fading_reach", tmp_path, ("Editor", "Colormaps", "Detailmaps", "LowDetailmaps", "overgrowth"))
+    for f in dst.rglob("*"):
+        if f.is_file():
+            os.utime(f, (1e9, 1e9))
+    shutil.copy2(src / "terraindata.raw", dst / "terraindata.raw")
+    os.utime(dst / "terraindata.raw", (1e9, 1e9))
+    lv = level.load(dst)
+    assert C.outdated(lv) == {} and C.waiting(lv) == {}
+    now = 1e9 + 3600
+    os.utime(dst / "Editor/Colormaps/tx02x03.dds", (now, now))
+    os.utime(dst / "Editor/Detailmaps/tx04x05_2.dds", (now, now))
+    assert set(C.outdated(lv)["textures"]) == {"tx02x03", "tx04x05"}
+    os.utime(dst / "HeightmapPrimary.raw", (now, now))
+    assert C.waiting(lv).keys() == {"terrain", "textures", "overgrowth"} and C.waiting(lv)["overgrowth"] == ["places"]
+    notes = C.run(lv, growth.load(lv), meshes, MOD, level.Backup(tmp_path / "bk", dst))
+    assert not notes and C.outdated(lv) == {} and C.waiting(lv) == {}
+    a = dds.read(dst / "Colormaps/tx02x03.dds")[..., :3].astype(int)
+    b = dds.read(dst / "Editor/Colormaps/tx02x03.dds")[..., :3].astype(int)
+    k = b.shape[0] // a.shape[0]
+    b = b.reshape(a.shape[0], k, a.shape[1], k, 3).mean((1, 3)) if k > 1 else b
+    assert np.abs(a - b).mean() < 6                                       # the game now has what was painted
