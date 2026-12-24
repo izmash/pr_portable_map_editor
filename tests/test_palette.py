@@ -13,10 +13,10 @@ def fake_level(n=64):
 
 
 def test_bad_entries_are_skipped():
-    assert up.colors({}) == up.START and up.colors({"paleta": "x"}) == up.START
-    assert up.colors({"paleta": []}) == []                     # pusta paleta użytkownika zostaje pusta
-    assert up.colors({"paleta": [[1, 2, 3], [1, 2], [1, 2, 300], "abc", None, [1.5, 2, 3]]}) == [(1, 2, 3)]
-    assert len(up.colors({"paleta": [[i, 0, 0] for i in range(99)]})) == up.LIMIT
+    assert up.colors({}) == up.START and up.colors({"palette": "x"}) == up.START
+    assert up.colors({"palette": []}) == []                     # pusta paleta użytkownika zostaje pusta
+    assert up.colors({"palette": [[1, 2, 3], [1, 2], [1, 2, 300], "abc", None, [1.5, 2, 3]]}) == [(1, 2, 3)]
+    assert len(up.colors({"palette": [[i, 0, 0] for i in range(99)]})) == up.LIMIT
 
 
 def test_everywhere_puts_detail_and_flat_color_together():

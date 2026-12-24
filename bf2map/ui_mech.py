@@ -10,26 +10,26 @@ from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QFormLayout, QGroupBox, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget)
 
-from .i18n import _t
 from . import edit, mechanisms as me, objects as ob
 from .ext import Ext
 from .ui_shell import Fold
 
 HOT, COLD, BTN = (1, .85, .1, 1), (1, .55, .2, 1), (.35, .9, 1, 1)
-LOOKS = [(_t("Skrzynka z przełącznikiem"), "xp1_airtower_elevator_switch"), (_t("Mały przycisk"), "xp1_airtower_elevator_button"),
-         (_t("Bez modelu (niewidoczny)"), "")]
+LOOKS = [("Box with a switch", "xp1_airtower_elevator_switch"), ("Small button", "xp1_airtower_elevator_button"),
+         ("No model (invisible)", "")]
 FRONT = {"xp1_airtower_elevator_switch": 90.0, "xp1_airtower_elevator_button": 90.0}      # o ile obrócić, żeby przód szedł wzdłuż +z
 BOX = np.full(3, -.5), np.full(3, .5)
 
 
 class MechTools(Ext):
-    SECTION, KEY = _t("Ruchome"), "mech"
-    TOOLS = [("mech", _t("Zaznacz / przesuń"), _t("Klik wybiera ruchomą rzecz albo przycisk, przeciąganie przesuwa. Przecinek i kropka obracają, "
-                                              "Delete usuwa. Spacja pokazuje ruch.")),
-             ("mechadd", _t("Zrób ruchomy"), _t("Kliknij obiekt stojący na mapie: skrzydło bramy, drzwi, szlaban albo platformę. Jeśli go jeszcze "
-                                            "nie ma, postaw go najpierw w dziale Obiekty.")),
-             ("mechbtn", _t("Dodaj przycisk"), _t("Wybierz ruchomą rzecz, a potem kliknij miejsce na ścianie, słupku albo ziemi. Kolejne kliknięcia "
-                                              "dodają następne przyciski do tej samej rzeczy."))]
+    PART = "moving"
+    SECTION, KEY = "Moving", "mech"
+    TOOLS = [("mech", "Select / move", ("Click selects a moving thing or a button, dragging moves it. Comma and period "
+                                                "rotate, Delete removes. Space shows the movement.")),
+             ("mechadd", "Make movable", ("Click an object on the map: a gate leaf, door, barrier or platform. If it is not "
+                                              "there yet, place it first in the Objects section.")),
+             ("mechbtn", "Add button", ("Select a moving thing, then click a place on a wall, post or the ground. "
+                                                "Further clicks add more buttons for the same thing."))]
 
     def __init__(self, win):
         self.g = self.saved = me.Mech()
@@ -43,15 +43,15 @@ class MechTools(Ext):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        b = self.box_m = QGroupBox(_t("Ruch"))
+        b = self.box_m = QGroupBox("Movement")
         f = self.mf = QFormLayout(b)
         self.info = QLabel(wordWrap=True)
         self.preset = QComboBox()
-        self.preset.addItem(_t("Zastosuj gotowy ruch…"))
+        self.preset.addItem("Apply a ready-made movement…")
         self.preset.addItems(list(me.PRESETS))
         self.preset.activated.connect(self._preset)
         self.kind = QComboBox()
-        self.kind.addItems([_t("przesuwa się"), _t("obraca się")])
+        self.kind.addItems(["slides", "turns"])
         self.dir = QComboBox()
         self.dir.addItems(me.DIRS)
         self.dist = spin(3, 0.05, 500, 0.25, 2, " m")
@@ -60,33 +60,33 @@ class MechTools(Ext):
         self.hinge = QComboBox()
         self.hinge.addItems(me.HINGES)
         self.deg = spin(90, -175, 175, 5, 1, "°")
-        self.deg.setToolTip(_t("Wartość ujemna obraca w drugą stronę"))
+        self.deg.setToolTip("A negative value turns the other way")
         self.secs = spin(3, 0.1, 600, 0.5, 1, " s")
         self.pace = QLabel()
         self.mode = QComboBox()
-        self.mode.addItems([_t("Wraca po ponownym wciśnięciu"), _t("Wraca samo")])
+        self.mode.addItems(["Returns when pressed again", "Returns by itself"])
         self.wait = spin(10, 0, 600, 1, 1, " s")
         self.start = spin(0, 0, 600, 0.5, 1, " s")
         self.ride = QComboBox()
-        self.ride.addItems([_t("Przeszkoda (drzwi, brama)"), _t("Platforma (można na niej stać)")])
+        self.ride.addItems(["Obstacle (door, gate)", "Platform (you can stand on it)"])
         self.y = spin(0, -999, 9999, 0.1, 2, " m")
         self.yaw = spin(0, -360, 360, 5, 1, "°")
         self.snd = self._sounds()
-        self.b_play = QPushButton(_t("▶ Pokaż ruch (spacja)"), clicked=lambda: self.play())
+        self.b_play = QPushButton("▶ Show movement (Space)", clicked=lambda: self.play())
         more = QWidget()
         f2 = QFormLayout(more)
-        for n, q in ((_t("Rusza po"), self.start), (_t("Rodzaj"), self.ride), (_t("Wysokość"), self.y), (_t("Obrót"), self.yaw)):
+        for n, q in (("Starts after", self.start), ("Type", self.ride), ("Height", self.y), ("Rotation", self.yaw)):
             f2.addRow(n, q)
-        for n, q in ((None, self.info), (None, self.preset), (_t("Co robi"), self.kind), (_t("Kierunek"), self.dir), (_t("O ile"), self.dist),
-                     (_t("Obraca się"), self.how), (_t("Zawias"), self.hinge), (_t("O ile"), self.deg), (_t("Ruch trwa"), self.secs), (None, self.pace),
-                     (_t("Powrót"), self.mode), (_t("Czeka"), self.wait), (_t("Dźwięk"), self.snd),
-                     (None, Fold(self.win, _t("Opóźnienie, rodzaj i położenie"), more)), (None, self.b_play),
-                     (None, QPushButton(_t("Dodaj przycisk"), clicked=lambda: self.win._select_tool("mechbtn"))),
-                     (None, QPushButton(_t("Zamień z powrotem na zwykły obiekt"), clicked=lambda: self.back())),
-                     (None, QPushButton(_t("Usuń z mapy"), clicked=lambda: self.delete(False)))):
+        for n, q in ((None, self.info), (None, self.preset), ("What it does", self.kind), ("Direction", self.dir), ("By how much", self.dist),
+                     ("Turns", self.how), ("Hinge", self.hinge), ("By how much", self.deg), ("Movement takes", self.secs), (None, self.pace),
+                     ("Return", self.mode), ("Waits", self.wait), ("Sound", self.snd),
+                     (None, Fold(self.win, "Delay, type and position", more)), (None, self.b_play),
+                     (None, QPushButton("Add button", clicked=lambda: self.win._select_tool("mechbtn"))),
+                     (None, QPushButton("Turn back into an ordinary object", clicked=lambda: self.back())),
+                     (None, QPushButton("Delete from the map", clicked=lambda: self.delete(False)))):
             f.addRow(n, q) if n else f.addRow(q)
         lay.addWidget(b)
-        b = self.box_b = QGroupBox(_t("Przycisk"))
+        b = self.box_b = QGroupBox("Button")
         f = QFormLayout(b)
         self.binfo = QLabel(wordWrap=True)
         self.links = QListWidget()
@@ -96,22 +96,22 @@ class MechTools(Ext):
         self.bsnd = self._sounds()
         self.by = spin(0, -999, 9999, 0.1, 2, " m")
         f.addRow(self.binfo)
-        f.addRow(QLabel(_t("Uruchamia:")))
+        f.addRow(QLabel("Triggers:"))
         f.addRow(self.links)
-        f.addRow(_t("Działa z odległości"), self.radius)
-        f.addRow(_t("Dźwięk"), self.bsnd)
-        f.addRow(_t("Wysokość"), self.by)
-        f.addRow(QPushButton(_t("Usuń przycisk"), clicked=lambda: self.delete(True)))
+        f.addRow("Works from distance", self.radius)
+        f.addRow("Sound", self.bsnd)
+        f.addRow("Height", self.by)
+        f.addRow(QPushButton("Delete button", clicked=lambda: self.delete(True)))
         lay.addWidget(b)
-        b = self.box_n = QGroupBox(_t("Nowy przycisk"))
+        b = self.box_n = QGroupBox("New button")
         f = QFormLayout(b)
         self.look = QComboBox()
         for t, n in LOOKS:
             self.look.addItem(t, n)
         self.bh = spin(1.2, 0, 5, 0.1, 1, " m")
-        self.bh.setToolTip(_t("Tylko przy kliknięciu w ziemię. Na ścianie przycisk staje tam, gdzie klikniesz"))
-        f.addRow(_t("Wygląd"), self.look)
-        f.addRow(_t("Nad ziemią"), self.bh)
+        self.bh.setToolTip("Only when you click the ground. On a wall the button goes where you click")
+        f.addRow("Look", self.look)
+        f.addRow("Above ground", self.bh)
         lay.addWidget(b)
         self.sum = QLabel(wordWrap=True)
         self.sum.setObjectName("hint")
@@ -126,7 +126,7 @@ class MechTools(Ext):
 
     def _sounds(self):
         c = QComboBox()
-        c.addItem(_t("bez dźwięku"), "")
+        c.addItem("no sound", "")
         for n, f in me.SOUNDS.items():
             c.addItem(n, f)
         return c
@@ -176,7 +176,7 @@ class MechTools(Ext):
             self.g = g
         self.text, self.g, notes = me.save(self.lv, self.O.lib, now, old, self.g, bk)
         self.saved = self.g
-        return _t(" Ruchome: {0}, przyciski: {1}.").format(len(self.g.movers), len(self.g.buttons)) + "".join(_t(" Uwaga: {0}.").format(n) for n in notes)
+        return " Moving: {0}, buttons: {1}.".format(len(self.g.movers), len(self.g.buttons)) + "".join(" Note: {0}.".format(n) for n in notes)
 
     def change(self, g, objs=None):
         """Nowy stan razem ze zmianą zwykłych obiektów, jako jeden krok historii."""
@@ -218,11 +218,11 @@ class MechTools(Ext):
             return
         self.run = self._playing()
         if not self.run:
-            self.say(_t("Wybierz ruchomą rzecz albo przycisk"))
+            self.say("Select a moving thing or a button")
             return
         self.t0 = time.perf_counter()
         self.end = max(m.total + (1.5 + m.time if m.cycles < 2 else 0) for m in map(self.g.mover, self.run)) + .5
-        self.b_play.setText(_t("■ Zatrzymaj"))
+        self.b_play.setText("■ Stop")
         self.clock.start()
         self.draw()
 
@@ -238,7 +238,7 @@ class MechTools(Ext):
             return
         self.clock.stop()
         self.t0 = None
-        self.b_play.setText(_t("▶ Pokaż ruch (spacja)"))
+        self.b_play.setText("▶ Show movement (Space)")
         self.models()
         self.draw()
 
@@ -252,8 +252,8 @@ class MechTools(Ext):
         if m:
             x, turn = self.box(m), m.kind == me.TURN
             n = sum(m.name.lower() in {t.lower() for t in q.targets} for q in self.g.buttons)
-            self.info.setText(f"<b>{m.model or _t('model wpisany ręcznie w pliku')}</b><br>{me.short(m.name)}<br>" +
-                              (_t("Przyciski: {0}").format(n) if n else _t("<span style='color:#ff9060'>Nie ma jeszcze przycisku</span>")))
+            self.info.setText(f"<b>{m.model or 'model entered by hand in the file'}</b><br>{me.short(m.name)}<br>" +
+                              ("Buttons: {0}".format(n) if n else "<span style='color:#ff9060'>No button yet</span>"))
             for q, on in ((self.dir, not turn), (self.dist, not turn), (self.how, turn), (self.hinge, turn), (self.deg, turn),
                           (self.wait, m.cycles > 1)):
                 self.mf.setRowVisible(q, on)
@@ -265,16 +265,16 @@ class MechTools(Ext):
             self.hinge.setCurrentText(me.hinge_name(x, m.pivot))
             ok = not m.model or me.can_pivot(self.O.lib, m.model) if self.O.lib else False
             self.hinge.setEnabled(bool(ok))
-            self.hinge.setToolTip("" if ok else _t("Tego modelu nie umiem przestawić, obraca się wokół swojego punktu zaczepienia"))
+            self.hinge.setToolTip("" if ok else "This model cannot be moved onto a hinge, it turns around its own anchor point")
             self.secs.setValue(m.time)
-            self.pace.setText(_t("To {0:.2f} ").format(m.speed).replace(".", ",") + (_t("stopni na sekundę") if turn else "m/s"))
+            self.pace.setText("That is {0:.2f} ".format(m.speed).replace(".", ",") + ("degrees per second" if turn else "m/s"))
             self.mode.setCurrentIndex(int(m.cycles > 1)), self.wait.setValue(m.wait), self.start.setValue(m.start)
             self.ride.setCurrentIndex(int(m.ride))
             self._pick(self.snd, m.sound)
             self.y.setValue(m.pose(0).y), self.yaw.setValue(m.rot[0])
             self.preset.setCurrentIndex(0)
         if b:
-            self.binfo.setText(_t("<b>{0}</b><br>Kolejne wciśnięcie działa po {1:g} s").format(me.short(b.name), b.pause))
+            self.binfo.setText("<b>{0}</b><br>Can be pressed again after {1:g} s".format(me.short(b.name), b.pause))
             self.links.clear()
             low = {t.lower() for t in b.targets}
             for q in self.g.movers:
@@ -285,11 +285,11 @@ class MechTools(Ext):
                 self.links.addItem(i)
             self.radius.setValue(b.radius), self.by.setValue(b.pos[1])
             self._pick(self.bsnd, b.sound)
-        t = _t("Ruchome rzeczy na mapie: {0}, przyciski: {1}.").format(len(self.g.movers), len(self.g.buttons))
+        t = "Moving things on the map: {0}, buttons: {1}.".format(len(self.g.movers), len(self.g.buttons))
         if tool == "mechbtn":
-            t = (_t("Przycisk uruchomi: {0}. ").format(m.model) if m else _t("Najpierw kliknij ruchomą rzecz, którą ma uruchamiać. ")) + t
+            t = ("The button will trigger: {0}. ".format(m.model) if m else "First click the moving thing it should trigger. ") + t
         elif not self.g.movers:
-            t = _t("Na mapie nie ma jeszcze nic ruchomego. Zacznij od „Zrób ruchomy” i kliknij bramę, drzwi albo platformę.")
+            t = "Nothing moves on the map yet. Start with “Make movable” and click a gate, door or platform."
         self.sum.setText(t)
         self.filling = False
 
@@ -312,7 +312,7 @@ class MechTools(Ext):
         if any(n.pivot) and not me.can_pivot(self.O.lib, m.model):
             h, d = me.turn_info(n, self.box(m))
             n = replace(me.turned(replace(me.with_pivot(n, (0, 0, 0)), pos2=m.pos), self.box(m), h, d), speed=n.speed)
-            self.say(_t("Tego modelu nie umiem przestawić na zawias, więc obraca się wokół swojego punktu zaczepienia"))
+            self.say("This model cannot be moved onto a hinge, so it turns around its own anchor point")
         self.change(self.g.put(n).timed(n.name))
 
     def _edited(self, q):
@@ -425,7 +425,7 @@ class MechTools(Ext):
                 if q := self.g.mover(t):
                     L.append((np.array([p, self.center(q)]), (*BTN[:3], .6), False))
             if hot or np.linalg.norm(p - V.eye) < 120:
-                T.append((tuple(p + (0, .25, 0)), _t("przycisk"), c[:3]))
+                T.append((tuple(p + (0, .25, 0)), "button", c[:3]))
         V.lines, V.marks, V.labels = L, M, T
         V.set_ghost(ghost)
         self._panel()
@@ -479,26 +479,26 @@ class MechTools(Ext):
         else:
             i = self.view.pick_object(self.view._last)
         if i is None or self.O.lib is None:
-            self.say(_t("Kliknij obiekt, który stoi na mapie"))
+            self.say("Click an object that is on the map")
             return
         o = self.O.objs[i]
         why = me.why_not(self.O.lib, o.name)
         if why:
-            self.say(_t("Z „{0}” nie zrobię ruchomego: {1}").format(o.name, why))
+            self.say("“{0}” cannot be made movable: {1}".format(o.name, why))
             return
         x = self.O.lib.bounds(o.name.lower())
         m = me.new_mover(self.g, o, x)
         if any(m.pivot) and not me.can_pivot(self.O.lib, o.name):
-            m = me.new_mover(self.g, o, x, _t("Brama przesuwna"))
+            m = me.new_mover(self.g, o, x, "Sliding gate")
         self.m, self.b = m.name, None
         self.change(self.g.put(m), [q for k, q in enumerate(self.O.objs) if k != i])
         self.win._select_tool("mech")
-        self.say(_t("„{0}” jest ruchomy, wybrałem: {1}. Zmień ustawienia po prawej i dodaj przycisk.").format(o.name, me.guess(x).lower()))
+        self.say("“{0}” is now movable, chosen: {1}. Change the settings on the right and add a button.".format(o.name, me.guess(x).lower()))
 
     def _add_button(self, x, z):
         m = self.g.mover(self.m)
         if m is None:
-            self.say(_t("Najpierw kliknij ruchomą rzecz, którą przycisk ma uruchamiać"))
+            self.say("First click the moving thing the button should trigger")
             return
         look = self.look.currentData()
         h = self.view.hit(self.view._last)
@@ -516,7 +516,7 @@ class MechTools(Ext):
                 p = p + (0, self.bh.value(), 0)
             n = self.view.eye - p
         yaw = math.degrees(math.atan2(n[0], n[2]))
-        b = me.new_button(self.g, p + np.array([n[0], 0, n[2]]) / max(math.hypot(n[0], n[2]), 1e-6) * .03, (m.name,), me.SOUNDS[_t("przycisk")])
+        b = me.new_button(self.g, p + np.array([n[0], 0, n[2]]) / max(math.hypot(n[0], n[2]), 1e-6) * .03, (m.name,), me.SOUNDS["button"])
         objs = None
         if look and look in self.O.lib.templates:
             t = self.O.lib.templates[look].name
@@ -524,10 +524,10 @@ class MechTools(Ext):
         self.b = b.name
         self.change(self.g.put(b), objs)
         if k is h and h is not None:
-            self.say(_t("Uwaga: przycisk stoi w miejscu i nie pojedzie z ruchomą rzeczą. Lepiej postaw go na ścianie obok, "
-                        "po jednym na każdym piętrze"))
+            self.say(("Note: the button stays in place and will not travel with the moving thing. Better put it on the wall "
+                      "beside it, one on every floor"))
         else:
-            self.say(_t("Przycisk uruchamia: {0}. Kliknij dalej, aby dodać kolejny.").format(m.model))
+            self.say("The button triggers: {0}. Keep clicking to add another one.".format(m.model))
 
     def _look(self, b, objs=None):
         """Numery obiektów, które są wyglądem przycisku."""

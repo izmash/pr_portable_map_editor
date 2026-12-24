@@ -59,7 +59,7 @@ def test_auto_places_by_ground(tmp_path):
     lv.height[:, 120:136], lv.sea_level = 5, 10
     forest = np.zeros((64, 64), np.float32)
     forest[:, :20] = 1
-    k = {"woda": ("w.ogg", 40, .5), "las": ("l.ogg", 100, .4), "teren": ("t.ogg", 100, .3)}
+    k = {"water": ("w.ogg", 40, .5), "forest": ("l.ogg", 100, .4), "open ground": ("t.ogg", 100, .3)}
     S = sd.auto(lv, forest, [], k)
     by = {f: np.array([s.pos for s in S if s.file == f]) for f in ("w.ogg", "l.ogg", "t.ogg")}
     assert np.abs(by["w.ogg"][:, 0]).max() < 40 and by["l.ogg"][:, 0].max() < -180 and len(by["t.ogg"])

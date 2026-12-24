@@ -15,7 +15,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 from . import dds, edit
 from . import staticmesh as sm
 from .level import Backup, Level
@@ -47,7 +46,7 @@ class Tpl:
             p = p[1:]
         if p and p[-1] == self.name.lower():
             p = p[:-1]
-        return "/".join(p[:3]) or _t("inne")
+        return "/".join(p[:3]) or "other"
 
 
 def anchor(con: Path, name: str) -> np.ndarray:
@@ -140,7 +139,7 @@ class Library:
         new = {}
         miss = [c for c in cons if old.get(c[0], [None])[0] != [c[1], c[2]]]
         if miss:
-            progress(_t("Czytam szablony obiektów ({0} plików)").format(len(miss)))
+            progress("Reading object templates ({0} files)".format(len(miss)))
 
         def one(c):
             if stop():
@@ -179,7 +178,7 @@ class Library:
             except ValueError:
                 pass
         new = self._add(self.mod / "objects", "/objects", old.get("con", {}), progress, stop)
-        progress(_t("Sprawdzam, czego używają mapy PR"))
+        progress("Checking what PR maps use")
         lv, was = {}, old.get("levels", {})
         files = [d / "StaticObjects.con" for d in sorted((self.mod / "levels").glob("*")) if d.is_dir()]
 
@@ -321,6 +320,7 @@ class Obj:
     roll: float = 0.0
     layer: int = 1
     src: int = -1                               # numer bloku w StaticObjects.con albo -1 dla nowych
+    where: str | None = None                    # plik warstwy trybu, "" to StaticObjects.con, None: jeszcze nieustalony
 
     def moved(self, **k) -> "Obj":
         return replace(self, **{a: round(float(v), 3) for a, v in k.items()})
@@ -377,7 +377,7 @@ def dump(d: Doc, objs: list[Obj], lib: Library | None = None) -> str:
             out.append(c)
         elif c in by:
             o, t = by[c], d.text[c]
-            if o != d.first[c]:
+            if replace(o, where=None) != d.first[c]:
                 ind = re.match(r"[ \t]*", t)[0]
                 lines = [l for l in t.split("\n") if not re.match(r"(?i)\s*Object\.(absolutePosition|rotation|layer)\b", l)]
                 i = next(i for i, l in enumerate(lines) if re.match(r"(?i)\s*Object\.create", l)) + 1
@@ -732,15 +732,15 @@ def check(lv: Level, lib: Library, objs: list[Obj], road_mask=None) -> list[Prob
             continue
         t = lib.templates.get(n)
         if t is None:
-            p(_t("Brak szablonu"), _t("nie ma takiego obiektu w modzie ani na mapie"))
+            p("No template", "there is no such object in the mod or on the map")
             continue
         k = (n, round(o.x, 1), round(o.y, 1), round(o.z, 1), round(o.yaw))
         if k in seen:
-            p(_t("Dwa w jednym miejscu"), _t("stoi dokładnie na takim samym obiekcie"))
+            p("Two in one place", "stands exactly on an identical object")
         seen[k] = i
         if max(abs(o.x), abs(o.z)) > lv.half:              # dalej jest otoczenie mapy, tam obiekty stoją celowo
             if max(abs(o.x), abs(o.z)) > lv.half * 3:
-                p(_t("Poza mapą"), _t("leży daleko poza mapą i jej otoczeniem"))
+                p("Outside the map", "lies far outside the map and its surroundings")
             continue
         b = B[i]
         if b is None or t.type == "effectbundle":
@@ -751,14 +751,15 @@ def check(lv: Level, lib: Library, objs: list[Obj], road_mask=None) -> list[Prob
         gap = q[:, 1] - lv.height_at(np.clip(q[:, 0], -lv.half, lv.half), np.clip(q[:, 2], -lv.half, lv.half))
         size = float((hi - lo).max())
         if gap.min() > max(0.35, size * 0.02) and not _CABLE.match(n) and not supported(i, float(q[:, 1].min())):
-            p(_t("Wisi w powietrzu"), _t("{0:.1f} m nad ziemią").format(gap.min()))
+            p("Hangs in the air", "{0:.1f} m above the ground".format(gap.min()))
         elif gap.max() < -0.1:
-            p(_t("Zakopany"), _t("cały pod ziemią, {0:.1f} m").format(-gap.max()))
+            p("Buried", "completely underground, {0:.1f} m".format(-gap.max()))
         elif lib.base(n) < -1 and "trench" not in n and abs(o.y - float(lv.height_at(o.x, o.z))) < 0.3 \
                 and o.y - rest(lv, o, lib.base(n)) < lib.base(n) * 0.7:
-            p(_t("Za nisko"), _t("środek modelu leży na ziemi, powinien stać {0:.1f} m wyżej (przycisk Na ziemię)").format(-lib.base(n)))
+            p("Too low", ("the middle of the model is at ground level, it should stand {0:.1f} m higher (To the ground "
+                               "button)").format(-lib.base(n)))
         elif road_mask is not None and hi[1] - lo[1] > 1.2 and 7 < size < 60 and not _ON_ROAD.search(n) and road_mask(o.x, o.z):
-            p(_t("Na drodze"), _t("stoi na drodze"))
+            p("On a road", "stands on a road")
     return out
 
 

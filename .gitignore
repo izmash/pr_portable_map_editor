@@ -1,8 +1,15 @@
 .venv/
 __pycache__/
+.pytest_cache/
+backups/
+settings.json
+cache/
+groups/
+.update/
+
+# names used up to version 1.5, the program renames them itself
 kopie_zapasowe/
 ustawienia.json
-.pytest_cache/
 pamiec/
 grupy/
 .aktualizacja/

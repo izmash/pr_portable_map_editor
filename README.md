@@ -1,295 +1,335 @@
-<img src="bf2map/ikona/koparka.svg" width="96" alt="">
-
-# Edytor map BF2 / Project Reality
-
-**Polski** · [English](README.en.md)
-
-## Pobranie i uruchomienie
-
-1. Zainstaluj [Python](https://www.python.org/downloads/) 3.11 lub nowszy i zaznacz w instalatorze **Add python.exe to PATH**.
-2. Na stronie repozytorium kliknij **Code > Download ZIP** i rozpakuj plik.
-3. Dwuklik na `uruchom.bat`. Za pierwszym razem sam doinstaluje biblioteki, potem startuje od razu.
-
-Skrót z ikoną koparki zrobisz w menu **Pomoc > Utwórz skrót na pulpicie**. Na `uruchom.bat` można też przeciągnąć folder mapy.
-
-Język programu jest taki jak w Windows (polski, a poza nim angielski). Zmienisz go w **Pomoc > Język / Language**.
-
-### Aktualizacje
-
-Program sprawdza przy starcie, czy na GitHubie jest nowsza wersja, i pokazuje wtedy niebieski przycisk w prawym górnym rogu.
-Po kliknięciu pobiera ją, sprawdza, czy się uruchamia, podmienia pliki programu i włącza się ponownie. Mapy, ustawienia, grupy
-i kopie zapasowe zostają, a poprzednia wersja leży w `.aktualizacja/stara`. Sprawdzanie wyłączysz w menu **Pomoc**.
-Pobiera tylko pliki z tego repozytorium i niczego o Tobie ani o mapach nie wysyła. Własne zmiany w kodzie programu zostaną zastąpione.
-
-Wydanie nowej wersji: dopisz wpis z wyższym numerem na początku `historia` w `wersja.json` i wypchnij na `main`.
-Samo wypchnięcie kodu nikomu nic nie proponuje. Release na GitHubie nie jest potrzebny.
-
-## Typowa praca
-
-1. **Plik > Nowa mapa z prawdziwego miejsca**: wklej współrzędne albo link z Map Google, kliknij Podgląd, potem Utwórz mapę.
-   Podgląd pokazuje obszar gry (primary) i otoczenie (secondary) z podziałką w metrach i prawdziwymi wysokościami n.p.m.
-   Dla gotowego pliku (`.raw`, 16-bitowy `.png`, `.tif`) wybierz **Nowa mapa z heightmapy**.
-   Żeby zacząć od zera, wybierz **Nowa pusta mapa**: podajesz rozmiar, wysokość równiny, podłoże i ewentualnie poziom wody.
-2. **Teren > Zakres wysokości i poziom wody**: najniższy i najwyższy punkt mapy w metrach.
-3. Dział **Teren**: podnieś/obniż, wygładź, wyrównaj, nierówności, równy zjazd. Dział **Podłoże**: detal i kolor ziemi.
-   Okopy i leje: **Ostre cięcie**, **Okop**, **Kratery** (opis niżej).
-4. Drogi: **Drogi > Wczytaj drogi z OpenStreetMap**, a ręcznie **Rysuj drogę** i **Popraw drogę** (opis niżej).
-5. Pola: **Obrysuj pole** (narożniki, potem Enter) albo **Maluj pole kępami**.
-   Zapis scala każde pole w jeden obiekt, którego środek leży na wierzchołku siatki terenu.
-6. Rośliny: **Drzewa (overgrowth)** i **Trawa (undergrowth)** (opis niżej).
-7. Obiekty: budynki, płoty, kamienie, dym i ogień (opis niżej).
-8. Rozgrywka: flagi, pojazdy, punkty odrodzenia i granice (opis niżej).
-9. Dźwięki, a na koniec niebo, mgła i minimapa (opis niżej).
-10. **Sprawdź mapę** na górnym pasku (Ctrl+K): wiszące i zakopane obiekty, budynki na drogach, błędy flag, brakujące dźwięki.
-11. **Ctrl+S**, a potem otwórz mapę w BF2Editorze i zapisz ją tam. BF2Editor kompiluje teren (`terraindata.raw`),
-    kolizje drzew i lightmapy.
-
-Sterowanie jest opisane w programie pod F12.
-
-## Układ okna
-- **Po lewej** działy w kolejności pracy: teren, podłoże, drogi, pola, rośliny, obiekty, ruchome, rozgrywka, dźwięki, na koniec. Klawisze 1–9 i 0 przełączają działy.
-- **Po prawej** narzędzia wybranego działu i ustawienia wybranego narzędzia. Rzadziej używane są zwinięte pod nagłówkami ze strzałką, a program pamięta, które rozwiniesz. Napis „włączone” oznacza, że zwinięty warunek działa.
-- **„Na całej mapie”** na dole panelu to polecenia dla całej mapy, np. drogi z OpenStreetMap. Te same są w menu Mapa.
-- **Na górze** zapis (pomarańczowy, gdy są niezapisane zmiany), cofanie, przełączniki podglądu, kontrola mapy i minimapa.
-- **Ctrl+F** szuka narzędzia po nazwie albo słowie, np. „winda”, „las”, „spawn”. Działa bez polskich znaków.
-- **Na koniec** prowadzi krok po kroku przez dokończenie mapy, razem z tym, co trzeba zrobić w BF2Editorze.
-
-## Detal
-
-Mapa ma 6 warstw detalu, a kolor i detal to osobne rzeczy. Kolor widać z daleka, a detal z bliska.
-**Maluj detalem** działa w trzech trybach: detal i kolor, tylko detal, tylko kolor.
-
-- Kolor bierze się **z tekstury** albo **z palety**. Paleta jest wspólna z narzędziem **Maluj kolorem**.
-  **Dodaj do palety** zapisuje bieżący kolor, a prawy przycisk myszy na kolorze go usuwa. Program pamięta paletę po zamknięciu.
-- Ctrl + klik wybiera detal spod kursora, a gdy kolor jest z palety, także kolor.
-- Warunek nachylenia lub wysokości ogranicza pędzel, np. skała tylko na zboczach powyżej 25°.
-  Przycisk pod warunkami nakłada warstwę na całą mapę naraz.
-- Teksturę detalu, jej wielkość i powierzchnię w grze można zmienić dla każdej warstwy. Tej zmiany nie cofa Ctrl+Z.
-- F1 pokazuje kolor z detalem, F2 sam kolor, F3 rozkład warstw.
-
-## Drogi
-
-- **Rysuj drogę**: klikaj punkty, Enter kończy. Końce przyciągają się do innych dróg.
-- **Popraw drogę**: kliknij drogę i przeciągaj punkty. Ctrl + klik dodaje lub usuwa punkt. Delete usuwa drogę.
-- Nowa droga od razu wyrównuje teren i maluje pod sobą podłoże. Obie rzeczy można wyłączyć.
-  Po przesunięciu drogi kliknij **Dopasuj teren do tej drogi**. Ślad w starym miejscu zostaje, więc przy dużej
-  zmianie lepiej cofnąć (Ctrl+Z) i narysować drogę od nowa.
-- Lista rodzajów dróg pokazuje ich tekstury, a obok wskazanej pozycji duży podgląd.
-- Szerokość wynika z rodzaju drogi, tak jak w BF2Editorze. Droga kończy się na krawędzi mapy.
-- Po zmianie terenu zapis sam dopasowuje siatki dróg, pod którymi teren się ruszył.
-
-### Skrzyżowania
-
-- Skrzyżowanie to osobna siatka, taka jak skompilowana droga: gładka nawierzchnia bez pasów, zaokrąglone naroża
-  i krawężniki biegnące po łuku. Drogi pod nią są wycięte, więc nic nie migocze ani się nie nakłada.
-- Powstają same przy rysowaniu drogi i przy imporcie z OpenStreetMap. Na gotowej mapie użyj
-  **Drogi > Zrób brakujące skrzyżowania**.
-- Narzędzie **Skrzyżowanie**: klik tworzy albo wybiera. Promień łuków i nawierzchnię można zmienić, Delete usuwa.
-- Droga polna dochodząca do asfaltu nie dostaje skrzyżowania. Po prostu zanika na jego brzegu.
-- Czerwony punkt oznacza miejsce, gdzie drogi już się nie schodzą albo jest za ciasno.
-- BF2Editor nie pokazuje tych skrzyżowań (widać je w tym edytorze i w grze), a przy zapisie może usunąć z `Init.con`
-  wpis `run Skrzyzowania.con`. Otwórz potem mapę tutaj: program to wykryje i przy zapisie doda wpis z powrotem.
-- Po zapisie w wersji 1.3 siatki ze starszych wersji liczą się od nowa: na zakrętach nie zostają już kliny obok łuków.
-
-### Drogi z OpenStreetMap
-
-- Nowa mapa z prawdziwego miejsca sama proponuje wczytanie dróg. Na innej mapie podaj współrzędne środka:
-  północ mapy musi być prawdziwą północą, a skala 1:1.
-- Każdemu rodzajowi (główne, lokalne, ulice, brukowane, szutrowe, polne, podjazdy, ścieżki) przypisujesz drogę z PR.
-- Mosty dłuższe niż 12 m i tunele są pomijane. Miejsca mostów pokazują czerwone kółka: tam postaw obiekt mostu.
-- Wczytane drogi nazywają się `osm_...` i poprawia się je jak każde inne. Ponowny import je zastępuje,
-  a dróg narysowanych ręcznie nie rusza. Ctrl+Z cofa cały import.
-- Największa mapa PR ma 383 drogi, więc w mieście wyłącz mniej ważne rodzaje.
-
-## Okopy i kratery
-
-- **Ostre cięcie** wycina rów o stałej głębokości. Kolejne przejścia go nie pogłębiają. Ctrl usypuje wał.
-- **Okop**: klikaj linię, Enter kopie. Wzór: zygzak, blankowy albo prosty, z wałem i łagodnymi wyjściami na końcach.
-- **Kratery**: klik albo przeciągnięcie rozrzuca leje o losowej wielkości, które na siebie nie wpadają.
-- Okop i kratery malują ziemię i usuwają stamtąd rośliny. Obie rzeczy można wyłączyć.
-- Ostrość ogranicza siatka terenu: skarpa zajmuje co najmniej jedno oczko, na większości map 2 m, na 4-kilometrowych 4 m.
-
-## Drzewa i trawa
-
-- Zestaw to grupa roślin o wspólnym numerze, tak jak materiał w BF2Editorze. Gotowe zestawy można dodać z innych map PR,
-  a **Edytuj rośliny** zmienia modele, gęstość i odstępy. Mapa mieści 15 zestawów.
-- Każdy zestaw ma obrazki swoich roślin z wysokością. Są też w oknie zestawów z innych map, w tabeli roślin i na liście modeli.
-- Pędzel omija drogi, skrzyżowania i pola. Można go ograniczyć do nachylenia, wysokości albo jednej warstwy detalu,
-  a przycisk pod warunkami robi to na całej mapie naraz. Mała twardość daje rozproszony brzeg lasu.
-- Kolor na terenie pokazuje, gdzie jest który zestaw. Drzewa w podglądzie (F6) stoją w przybliżonych miejscach,
-  a ich liczba wychodzi od 0,7 do 1,3 tego, co kompiluje BF2Editor.
-- Po zmianie drzew skompiluj overgrowth w BF2Editorze, bo tam powstają kolizje. Po zmianie zestawów trawy zapisz mapę
-  w BF2Editorze, żeby powstał `Undergrowth.dat`.
-
-Liście, krzewy, żywopłoty i siatki maskujące są w podglądzie przezroczyste tak jak w grze (`RaShaderLeaf.fx`). Program poznaje je
-tak: model leży w `objects/vegitation`, a materiał ma technikę `Base`. Ta sama tekstura w innym folderze będzie nieprzezroczysta.
-
-### Trawa 3D (F9)
-
-W promieniu `ViewDistance` z `Undergrowth.cfg` widać prawdziwe kępy: siatki z BF2Editora i tekstury z atlasu mapy, a kolor brany jest
-z terenu jak w `Undergrowth.fx`. Miejsca kęp są przybliżone, bo gra losuje je sama. `Density` traktuję jako liczbę kęp na metr
-kwadratowy; pliki BF2 tego nie opisują, więc gęstość w grze może być inna. Kępy się nie kołyszą. Kod: `bf2map/grass.py`.
-
-## Chodzenie jako żołnierz (C)
-
-Żołnierz staje tam, gdzie patrzy środek widoku. WASD i mysz, Shift sprint, Spacja skok albo wstanie, Ctrl kucnięcie, Z leżenie, Esc koniec.
-
-- Wysokość oczu z plików PR: 1,47 m stojąc, 0,95 m w kucki, 0,37 m leżąc. Prędkości: bieg 3,9, sprint 7, kucając 2, czołgając się 0,8 m/s.
-- Kolizje z siatek żołnierza (`.collisionmesh`, warstwa 2), także pni drzew. Prześwity i wysokość skoku według poradnika PR o wymiarach.
-- Przybliżone: przyspieszanie i największe nachylenie na obiektach (60° dla każdego materiału). Zmęczenia nie ma.
-- Drzewa z overgrowth stoją w przybliżonych miejscach, a ruchome bramy i windy się nie uruchamiają.
-
-Kod: `bf2map/walk.py`.
-
-## Obiekty
-
-- **Zaznacz / przesuń**: klik albo ramka, przeciąganie przesuwa razem z wysokością terenu.
-- **Gizmo**: strzałki przesuwają (Ctrl+1), okręgi obracają (Ctrl+2), żółty kwadrat przesuwa w poziomie. Z Ctrl strzałka robi kopię.
-  „Osie obiektu” ustawia strzałki wzdłuż jego ścian.
-- **Dwuklik** na obiekcie otwiera okno z dokładnymi wartościami. Przy kilku zaznaczonych przesuwa i obraca je razem.
-- **Przyciąganie**: do siatki (Ctrl+3, krok i kąt do wyboru, także siatka terenu i jej połowa) i do rogów, boków i wierzchów sąsiednich
-  obiektów (Ctrl+4). Działa też przy stawianiu nowych.
-- **Obracanie przy stawianiu**: przeciągaj środkowym przyciskiem myszy, a kliknij nim, żeby zmienić oś (yaw, pitch, roll). Shift +
-  środkowy przesuwa wtedy widok, Esc zeruje obrót. Z **Ctrl** obrót skacze co 45° od obecnego kąta, także w gizmie i na kółku z Shift.
-- **Kopiowanie**: Ctrl+C, Ctrl+X i Ctrl+V, także między mapami i dwoma oknami edytora. Obiekty lądują pod kursorem. W schowku jest
-  zwykły tekst `.con`, więc można też wkleić fragment `StaticObjects.con`.
-- **Transformacja**: Ctrl+Shift+C kopiuje położenie i obrót obiektu, a Ctrl+Shift+V nadaje je zaznaczonym. W „Więcej dla
-  zaznaczonych” wkleisz samo położenie albo sam obrót.
-- **Postaw**: modele z całego PR z obrazkiem i wyszukiwarką, która rozumie też polskie słowa (dom, płot, kamień).
-- **Wzdłuż linii**: płoty, mury, słupy. **Pędzel**: losowo rozrzucone kamienie i gruz. **Grupa**: zapisany zestaw obiektów.
-- **Obiekty > Postaw budynki z OpenStreetMap**: domy podobnej wielkości w prawdziwych miejscach. Odznacz modele, których nie chcesz.
-- **Okop z obiektów**: gotowe moduły okopów układane wzdłuż narysowanej linii (opis niżej).
-- **Linia słupów** i **Rurociąg**: słupy z kablami i rury układane wzdłuż narysowanej linii (opis niżej).
-- Obiekty stają na ziemi punktem zaczepienia modelu (`anchor` + `anchorOffset`), tak jak w BF2Editorze. „Nad ziemią” liczy się od niego.
-- F7 włącza i wyłącza obiekty w podglądzie. Dym i ogień są w kategorii „Efekty (dym, ogień…)”.
-
-### Dym i ogień
-
-Efekty `ambStat_…` widać w podglądzie 3D w ruchu: dym, ogień, mgłę, kurz, śnieg i wodę. Program czyta emitery cząstek z plików moda
-i liczy je jak `Particles.fx`. Wyłącza je Widok > Dym i ogień (Shift+F7). Kolory i rozmiary są przybliżone, a płaty wody w wodospadach
-(cząstki z siatek), światła i dźwięki efektów nie są pokazane. Kod: `bf2map/effects.py`.
-
-### Linia słupów
-
-- Klikaj zakręty linii, Enter stawia słupy i kable. Zielone punkty to izolatory, do których trafią końce kabli.
-- Modelu kabla nie da się rozciągnąć, więc słupy stają w odległościach, na które jest kabel. Zakręt może się przez to przesunąć o kilka metrów.
-- Klik w pobliżu istniejącego słupa podłącza linię do niego. Gdy żaden kabel nie pasuje, słup bez innych kabli może się dosunąć.
-- Na prostej trzy kable zastępuje jeden potrójny model. `powerline` dostaje pęki `cable100m_powerline`, więc ma stały odstęp 100 m.
-- Mocowania słupów z PR są sprawdzone na mapach. W innych słupach program szuka izolatorów w siatce modelu. Kod: `bf2map/wires.py`.
-
-### Rurociąg
-
-- Trzy rodzaje: cienka rura `wpipe_…`, gruby `pipeline_…` i wentylacyjna `vent_pipe_…`. Klikaj zakręty, Enter stawia.
-- Skręty są tylko takie, na jakie są kolana: 90°, a w grubym rurociągu także 45°. Długość odcinków też wynika z klocków.
-- Rura idzie po terenie, załamując się lekko na złączach. Podpory stają tam, gdzie sięgają ziemi.
-- Zacznij przy zielonym punkcie, czyli wolnym końcu istniejącej rury, żeby ją przedłużyć. Kod: `bf2map/pipes.py`.
-
-### Okop z obiektów
-
-Potrzebuje zestawu `izmash_pack` w modzie: foldery `trenches` i `textures` w `objects/staticobjects/izmash_pack`.
-
-- Klikaj kolejne punkty, Enter stawia. Żółty obrys pokazuje moduły, zanim cokolwiek się zmieni. Ctrl+Z cofa obiekty razem z terenem.
-- Ziemia pod dnem się obniża, a po bokach podchodzi na nasyp, więc pod okopem nie ma szpar. **Szerokość skarpy** mówi, na ilu metrach
-  teren wraca do dawnej wysokości.
-- Linia zaczęta albo skończona na istniejącym okopie robi odnogę (T), a druga w tym samym miejscu skrzyżowanie (X). Linia od otwartego
-  końca ciągnie okop dalej. Gdy oba końce dochodzą do okopu, łączy się tylko początek.
-- **Nieprzyjaciel** to strona, w którą patrzą wnęki strzeleckie i worki.
-- Najlepiej działa na siatce terenu 1–2 m. Na 4 m (mapy 4 km) wykop bywa szerszy od nasypu.
-- Po zmianie modeli odśwież dane: `python -m bf2map.trench_data <folder trenches> <folder okopy_src>`. Kod: `bf2map/trenches.py`.
-
-## Rozgrywka
-
-- Najpierw wybierz tryb i rozmiar, np. AAS Std (64). Nowy tryb można skopiować z innego.
-- **Krok** to kolejność flagi od strony drużyny 1, **Trasa** to jedna z losowanych tras, **Losuj** to liczba flag wybieranych
-  w danym kroku. Razem tworzą `supplyGroupId` z poradnika AASv4. Kolorowe linie pokazują trasy.
-- Pojazd i punkt odrodzenia należą do najbliższej flagi. Można to zmienić w ramce „Wybrane”.
-- **Kontrola AASv4** pokazuje luki w kolejności, brak baz, nierówne trasy i podobne błędy.
-- **Frakcje i tickety** zmienia `Init.con`: frakcje, tickety, tempo ich utraty i zasięg widzenia.
-- Pliki trybów poprawiane ręcznie, np. CO-OP, edytor zmienia tylko tam, gdzie coś zmienisz. Nietypowych nie rusza i o tym informuje.
-- Nazwy flag widoczne w grze trzeba dopisać w plikach lokalizacji PR.
-
-## Niebo, mgła i woda
-
-**Na koniec > Niebo, słońce, mgła i woda**. Ustawienia można wziąć w całości z innej mapy PR. F8 włącza niebo, światło i mgłę
-jak w grze także poza tym oknem. Po zmianie słońca policz lightmapy od nowa w BF2Editorze.
-
-- **Słońce tam, gdzie patrzę** stawia słońce w miejscu krzyżyka na środku widoku 3D. Widok obraca prawy przycisk myszy.
-  **Pokaż słońce** obraca widok w jego stronę.
-- Żółte kółko to słońce, od którego liczy się światło. Powinno leżeć na słońcu namalowanym na niebie. Gdy zmienisz **Obrót nieba**
-  albo teksturę, ustaw słońce od nowa.
-- Niebo jest nakładane tak jak w `SkyDome.fx` i na siatce kopuły z gry. Chmury w podglądzie stoją w miejscu.
-
-## Minimapa
-
-**Minimapa** na górnym pasku (Ctrl+M) robi obrazek w jednym z dwóch stylów:
-
-- **Mapa topograficzna**: zielone lasy, poziomnice z opisami, szczyty, szare budynki, drogi według rodzaju, tory, mosty, pola, woda.
-- **Widok z góry**: zdjęcie mapy z tekstur, drzew i obiektów.
-
-Siatkę A–M / 1–13 i podziałkę PR ma narysowane na samym obrazku, więc edytor też je dorysowuje.
-Minimapa nie odświeża się sama. Po większych zmianach zapisz ją jeszcze raz.
-
-## Ruchome obiekty (windy, bramy, szlabany)
-Dział **Ruchome**. Wzorem są winda i bramy z Vadso City. Tamtejsze mechanizmy też da się tu otworzyć i obejrzeć.
-
-1. Postaw samo skrzydło bramy, szlaban albo platformę w dziale Obiekty, tam gdzie ma stać zamknięte.
-2. **Zrób ruchomy** i kliknij ten obiekt. Program dobiera ruch do kształtu, a w panelu zmienisz kierunek, odległość, zawias, kąt i czas.
-3. **Dodaj przycisk** i kliknij ścianę, słupek albo ziemię. W grze działa na klawisz użycia (E).
-4. **Spacja** pokazuje ruch. Niebieski cień to położenie końcowe.
-
-- **Powrót**: po ponownym wciśnięciu albo samo po podanym czasie.
-- **Kilka naraz**: jeden przycisk może uruchamiać wiele rzeczy, a jedną rzecz może uruchamiać wiele przycisków. „Rusza po” opóźnia start, np. drzwi ruszają, gdy winda już stoi.
-- **Winda**: przycisk stoi w miejscu i nie jeździ z kabiną, więc postaw po jednym na każdym piętrze. „Platforma” oznacza, że można na niej stać.
-- **Zawias**: silnik obraca model wokół jego punktu zaczepienia. Gdy zawias jest gdzie indziej, program zapisuje w mapie kopię modelu (`objects/staticobjects/mechanizmy`).
-- **Dźwięki** z Vadso City są przy zapisie kopiowane do mapy.
-- Nie nadają się obiekty złożone z kilku części i takie bez siatki kolizji. Program mówi wtedy dlaczego.
-- Obiekt zniszczalny przestaje być zniszczalny, gdy staje się ruchomy.
-- Kontrola mapy (Ctrl+K) znajduje rzeczy bez przycisku i przyciski bez rzeczy.
-
-## Dźwięki
-
-Klik dodaje dźwięk, przeciągnięcie ustawia zasięg. **Rozstaw automatycznie** układa odgłosy lasu, wody i otwartego terenu.
-Wyzwalacze i ptaki z `AmbientObjects.con` zostają bez zmian, ale ich się tu nie edytuje.
-
-## Co zapisuje edytor
-
-- obiekty: `StaticObjects.con`
-- ruchome obiekty: `TriggerableTemplates.con`, `Triggerables.con`, `objects/staticobjects/mechanizmy/`, `Editor/mechanizmy_map_edytor.json`, dźwięki w `common/sound`
-- rozgrywka: `Editor/GamePlayObjects.con`, `Editor/Layer.con`, `GameModes/*/*/GamePlayObjects.con`, `Info/<mapa>.desc`, `Init.con`
-- niebo i woda: `Sky.con`, `Water.con`; dźwięki: `AmbientObjects.con`
-- minimapa: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
-- `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, skale w `Heightdata.con` i `Terrain.con`
-- tylko zmienione kafle w `Editor/Colormaps` i `Editor/Detailmaps`
-- drogi: `Editor/Splines.con` i `Editor/Roads.con` (dla BF2Editora), `Roads/*_compiled.mesh` i `CompiledRoads.con` (dla gry)
-- skrzyżowania: `Roads/skrzyzowanie_*_compiled.mesh`, `Skrzyzowania.con`, `Editor/skrzyzowania_map_edytor.json`
-- rośliny: `Overgrowth/Overgrowth.raw` i `.con`, `Undergrowth.raw` i `.cfg`
-- warstwy detalu: `Editor/GroundProperties.con`
-- `Editor/polozenie_map_edytor.json`: współrzędne środka mapy
-- pola: `objects/staticobjects/pola/<nazwa>/`, `Fields.con` i `run Fields.con` w części `Init.con` dla gry
-- `Editor/pola_map_edytor.json`: kępy pól, żeby można je było dalej edytować
-
-Poprzednia wersja każdego nadpisanego pliku trafia do `kopie_zapasowe/<mapa>/<data>/`.
-
-## Dane geograficzne
-
-Geoportal (GUGiK), Terrain Tiles (AWS), Sentinel-2 cloudless 2020 by EOX (licencja CC BY-NC-SA 4.0:
-podaj źródło, bez użycia komercyjnego). Zdjęcia satelitarne poza Polską mają ok. 10 m na piksel.
-
-Drogi i budynki: © autorzy OpenStreetMap, licencja ODbL (podaj źródło w opisie mapy). Zapytanie wysyła do serwera
-Overpass tylko granice mapy.
-
-## Testy
+<img src="bf2map/icon/excavator.svg" width="96" alt="">
+
+# BF2 Portable Map Editor
+
+A standalone Windows program for making Battlefield 2 / Project Reality maps: terrain, roads with junctions, fields, plants, objects,
+gameplay, sky, sounds and minimap. It also compiles the terrain, its textures and the plant atlases. BF2Editor is needed only for lightmaps.
+
+## Download and start
+
+1. Install [Python](https://www.python.org/downloads/) 3.11 or newer and tick **Add python.exe to PATH** in the installer.
+2. On the repository page click **Code > Download ZIP** and unpack the file.
+3. Double-click `start.bat`. The first time it installs the libraries, later it starts right away.
+
+**Help > Create desktop shortcut** makes a shortcut with the excavator icon. You can also drag a map folder onto `start.bat`.
+The game files are not included: you need your own Project Reality and BF2Editor.
+
+### Updates
+
+At startup the program checks GitHub for a newer version and then shows a blue button in the top right corner. One click downloads it,
+checks that it starts, replaces the program files and restarts. Maps, settings, groups and backups stay, and the previous version is kept in
+`.update/old`. You can turn the check off in the **Help** menu. It only downloads files from this repository and sends nothing
+about you or your maps. Your own changes to the program code will be replaced.
+
+To publish a new version, add an entry with a higher number at the top of `history` in `version.json` and the same one in `wersja.json`,
+which versions up to 1.5 still read, then push to `main`. Pushing code alone offers nothing to anyone. No GitHub release is needed.
+
+Versions up to 1.5 used Polish file names. The program renames its own files at startup, and those of a map the first time you save it.
+
+> Maps made with this program have not been tested in BF2Editor or in the game yet. Work on a copy and report what breaks.
+
+## Typical workflow
+
+1. **File > New map from a real place**: paste coordinates or a Google Maps link, click Preview, then Create map.
+   The preview shows the playable area (primary) and the surroundings (secondary) with a scale in metres and real heights above sea level.
+   For a ready file (`.raw`, 16-bit `.png`, `.tif`) choose **New map from a heightmap**.
+   To start from scratch choose **New blank map**: set the size, the height of the plain, the ground and, if you want, the water level.
+2. **Terrain > Height range and water level**: the lowest and highest point of the map in metres.
+3. **Terrain** section: raise/lower, smooth, flatten, roughen, even ramp. **Ground** section: ground detail and colour.
+   Trenches and craters: **Sharp cut**, **Trench**, **Craters** (see below).
+4. Roads: **Roads > Load roads from OpenStreetMap**, or by hand with **Draw road** and **Edit road** (see below).
+5. Fields: **Outline field** (corners, then Enter) or **Paint field with clumps**.
+   Saving merges each field into one object whose centre lies on a terrain grid vertex.
+6. Plants: **Trees (overgrowth)** and **Grass (undergrowth)** (see below).
+7. Objects: buildings, fences, rocks, smoke and fire (see below).
+8. Gameplay: flags, vehicle and player spawners, combat areas and factions (see below).
+9. Sounds, and finally sky, fog and minimap (see below).
+10. **Check map** on the top bar (Ctrl+K): hanging and buried objects, buildings on roads, flag errors, missing sounds.
+11. **Ctrl+S** saves the map and compiles it for the game (see below). Lightmaps are made in BF2Editor.
+
+Controls are described in the program under F12.
+
+## Window layout
+
+- **Left**: sections in the order of work: terrain, ground, roads, fields, plants, objects, moving, gameplay, sounds, finish.
+  Keys 1–9 and 0 switch sections.
+- **Right**: tools of the chosen section and settings of the chosen tool. Less common ones are folded under headings with an arrow,
+  and the program remembers which you unfold. “on” means that a folded condition is active.
+- **“Whole map”** at the bottom of the panel holds commands for the entire map, e.g. roads from OpenStreetMap. They are in the Map menu too.
+- **Top**: save (orange when there are unsaved changes), undo, view switches, map check and minimap.
+- **Ctrl+F** finds a tool by name or word, e.g. “elevator”, “forest”, “spawn”.
+- **Finish** leads you step by step through completing the map, including what has to be done in BF2Editor.
+
+## Saving and compiling
+
+- **Ctrl+S** saves what has changed and compiles the files that depend on it. **File > Compile when saving** turns the second part off.
+- **Save selected parts** (Ctrl+Shift+S) saves only what you tick: terrain, terrain textures, roads, fields, overgrowth, undergrowth, objects,
+  moving objects, gameplay, sky or sounds. The rest stays unsaved in the program.
+- **Compile map** (Ctrl+B) compiles everything again. A 2 km map takes about 15 seconds.
+
+| Compiled here | Files |
+|---|---|
+| Terrain | `terraindata.raw` |
+| Terrain textures | `Colormaps`, `Detailmaps`, `LowDetailmaps`, `lowdetailtexture.dds`, `groundhemi.dds` |
+| Overgrowth atlas and collisions | `Overgrowth/OvergrowthAtlas*`, `OvergrowthCollision.con` |
+| Undergrowth atlas | `Undergrowth.dat`, `UndergrowthAtlas*` |
+
+The results were compared with files that BF2Editor compiled for PR maps. Lightmaps are not made here. If a set uses a grass model that your
+BF2Editor does not have, the old undergrowth files stay and the program says which model is missing.
+
+## Detail
+
+A map has 6 detail layers, and colour and detail are separate things. Colour is seen from afar, detail up close.
+**Paint detail** has three modes: detail and colour, detail only, colour only.
+
+- The colour comes **from a texture** or **from the palette**. The palette is shared with the **Paint colour** tool.
+  **Add to palette** stores the current colour and a right click on a colour removes it. The palette is kept after closing.
+- Ctrl + click picks the detail under the cursor, and also the colour when it comes from the palette.
+- A slope or height condition limits the brush, e.g. rock only on slopes above 25°.
+  The button under the conditions applies the layer to the whole map at once.
+- The detail texture, its size and the in-game surface can be changed for every layer. Ctrl+Z does not undo this change.
+- F1 shows colour with detail, F2 colour alone, F3 the layer layout.
+
+## Roads
+
+- **Draw road**: click points, Enter finishes. The ends snap to other roads.
+- **Edit road**: click a road and drag its points. Ctrl + click adds or removes a point. Delete removes the road.
+- A new road levels the terrain and paints the ground beneath it. Both can be turned off.
+  After moving a road click **Fit the terrain to this road**. The trace in the old place stays, so for a big change it is better
+  to undo (Ctrl+Z) and draw the road again.
+- The list of road types shows their textures, with a large preview next to the highlighted one.
+- The width comes from the road type, as in BF2Editor. A road ends at the map edge.
+- After terrain changes, saving refits the meshes of roads whose ground has moved.
+
+### Junctions
+
+- A junction is a separate mesh of the same kind as a compiled road: a smooth surface without lane markings, rounded corners
+  and kerbs following the curve. The roads under it are cut out, so nothing should flicker or overlap.
+- They appear by themselves when you draw a road or import from OpenStreetMap. On an existing map use **Roads > Make missing junctions**.
+- **Junction** tool: a click creates or selects one. The corner radius and surface can be changed, Delete removes it.
+- A dirt track meeting asphalt gets no junction. It simply fades out at the edge.
+- A red point marks a place where the roads no longer meet or there is too little room.
+- BF2Editor does not show these junctions, and when saving it may remove `run Junctions.con` from `Init.con`.
+  Open the map here afterwards: the program notices this and puts the entry back when you save.
+- Saving in version 1.3 rebuilds meshes from older versions: bends no longer leave wedges next to the corners.
+
+### Roads from OpenStreetMap
+
+- A new map from a real place offers to load the roads. On another map enter the coordinates of its centre:
+  map north must be true north and the scale 1:1.
+- Every kind (main, local, streets, cobbled, gravel, dirt, driveways, paths) gets a PR road type of your choice.
+- Bridges longer than 12 m and tunnels are skipped. Red circles show where a bridge object is needed.
+- Loaded roads are named `osm_...` and are edited like any other. Importing again replaces them
+  but leaves roads drawn by hand. Ctrl+Z undoes the whole import.
+- The largest PR map has 383 roads, so in a town turn off the less important kinds.
+
+## Trenches and craters
+
+- **Sharp cut** digs a ditch of constant depth. Further passes do not deepen it. Ctrl builds a bank.
+- **Trench**: click a line, Enter digs. Pattern: zigzag, crenellated or straight, with a bank and gentle exits at the ends.
+- **Craters**: a click or drag scatters craters of random size that do not overlap.
+- Trenches and craters paint the soil and remove plants there. Both can be turned off.
+- Sharpness is limited by the terrain grid: a slope takes at least one cell, 2 m on most maps, 4 m on 4 km maps.
+
+## Trees and grass
+
+- A set is a group of plants under one number, like a material in BF2Editor. Ready sets can be added from other PR maps,
+  and **Edit plants** changes models, density and spacing. A map holds 15 sets.
+- Every set shows pictures of its plants with their height. They also appear in the window with sets from other maps, in the plant table and in the model list.
+- The brush avoids roads, junctions and fields. It can be limited to a slope, a height or one detail layer,
+  and the button under the conditions does this for the whole map at once. Low hardness gives a scattered forest edge.
+- The colour on the terrain shows which set is where. Trees in the preview (F6) stand exactly where they are compiled for the game.
+
+Leaves, bushes, hedges and camouflage nets are transparent in the preview, as in the game (`RaShaderLeaf.fx`). The program recognises them
+this way: the model is in `objects/vegitation` and the material uses the `Base` technique. The same texture in another folder will be opaque.
+
+### 3D grass (F9)
+
+Within `ViewDistance` from `Undergrowth.cfg` you see real clumps: BF2Editor meshes, textures from the map atlas, and colour taken from
+the terrain as in `Undergrowth.fx`. Their places are approximate, because the game picks them at random. I treat `Density` as clumps per
+square metre; the BF2 files do not document it, so the in-game density may differ. The clumps do not sway. Code: `bf2map/grass.py`.
+
+## Walking as a soldier (C)
+
+The soldier stands where the centre of the view points. WASD and mouse, Shift sprint, Space jump or stand up, Ctrl crouch, Z prone, Esc ends.
+
+- Eye height from the PR files: 1.47 m standing, 0.95 m crouching, 0.37 m prone. Speeds: run 3.9, sprint 7, crouch 2, crawl 0.8 m/s.
+- Collisions use the soldier meshes (`.collisionmesh`, layer 2), tree trunks included. Gaps and jump height follow the PR size guide.
+- Approximate: acceleration and the steepest slope on objects (60° for every material). There is no stamina.
+- Moving gates and elevators do not start.
+
+Code: `bf2map/walk.py`.
+
+## Objects
+
+- **Select / move**: click or drag a box; dragging moves objects and follows the terrain height.
+- **Gizmo**: arrows move (Ctrl+1), rings rotate (Ctrl+2), the yellow square moves horizontally. With Ctrl an arrow makes a copy.
+  “Object axes” turns the arrows along its walls.
+- **Double-click** an object for a window with exact values. With several selected it moves and rotates them together.
+- **Snapping**: to a grid (Ctrl+3, with a chosen step and angle, including the terrain grid and half of it) and to corners, sides and tops of
+  neighbouring objects (Ctrl+4). It also works when placing new ones.
+- **Rotating while placing**: drag with the middle mouse button, and click it to change the axis (yaw, pitch, roll). Shift + middle
+  button then pans the view, Esc resets the rotation. With **Ctrl** the rotation jumps by 45° from the current angle, also in the gizmo
+  and with Shift + wheel.
+- **Copying**: Ctrl+C, Ctrl+X and Ctrl+V, also between maps and two editor windows. Objects land under the cursor. The clipboard holds
+  plain `.con` text, so you can paste a piece of `StaticObjects.con` too.
+- **Transform**: Ctrl+Shift+C copies the position and rotation of an object, Ctrl+Shift+V gives them to the selected ones. Under
+  “More for the selected” you can paste only the position or only the rotation.
+- **Place object**: models from all of PR with a picture and a search box.
+- **Row of objects**: fences, walls, poles. **Scatter with brush**: random rocks and rubble. **Insert group**: a saved set of objects.
+- **Objects > Place buildings from OpenStreetMap**: houses of similar size in their real places. Untick models you do not want.
+- **Trench from objects**: ready-made trench modules laid along a drawn line (see below).
+- **Power line** and **Pipeline**: poles with cables and pipes laid along a drawn line (see below).
+- Objects stand on the ground with the anchor point of the model (`anchor` + `anchorOffset`), as in BF2Editor. The height above ground
+  is measured from it.
+- F7 shows and hides objects. Smoke and fire are in the category “Effects (smoke, fire…)”.
+
+### Objects of one game mode
+
+By default every object stands in all modes. **Object layer** at the top of the Objects section changes that, e.g. for the bases of another
+faction in AAS Alt.
+
+1. **Add for a mode** and choose the mode and size. New objects go to that layer until you choose another one.
+2. Objects of the other layers are hidden meanwhile, so you cannot move them by accident.
+3. **Move selected here** moves existing objects to the chosen layer.
+
+The objects are saved to a separate file, e.g. `StaticObjects_aas32.con`, which `Init_aas32.con` loads only in this mode. That is how PR maps
+do it (`Factions/setLayerMode.tweak`). A layer can add objects, but it cannot remove those that stand in all modes.
+Lightmaps of such objects also have to be calculated in BF2Editor.
+
+### Smoke and fire
+
+`ambStat_…` effects are animated in the 3D view: smoke, fire, mist, dust, snow and water. The program reads the particle emitters from the
+mod files and computes them like `Particles.fx`. View > Smoke and fire (Shift+F7) turns them off. Colours and sizes are approximate, and
+water sheets in waterfalls (mesh particles), lights and effect sounds are not shown. Code: `bf2map/effects.py`.
+
+### Power line
+
+- Click the corners, Enter places poles and cables. Green points are the insulators the cable ends will reach.
+- A cable model cannot be stretched, so poles stand at distances for which a cable exists. A corner may therefore move by a few metres.
+- A click near an existing pole connects the line to it. If no cable fits, a pole without other cables can be moved closer.
+- On straight sections one triple model replaces three cables. `powerline` gets `cable100m_powerline` bundles, so its spacing is always 100 m.
+- Mounts of the PR poles were checked against PR maps. In other poles the program looks for insulators in the mesh. Code: `bf2map/wires.py`.
+
+### Pipeline
+
+- Three kinds: thin `wpipe_…`, large `pipeline_…` and ventilation `vent_pipe_…`. Click the corners, Enter places.
+- Only turns that have a bend piece are possible: 90°, and also 45° for the large pipeline. Section lengths depend on the pieces too.
+- The pipe follows the terrain and bends slightly at the joints. Supports are placed where they reach the ground.
+- Start at a green point, the open end of an existing pipe, to extend it. Code: `bf2map/pipes.py`.
+
+### Trench from objects
+
+Needs the `izmash_pack` set in the mod: folders `trenches` and `textures` in `objects/staticobjects/izmash_pack`.
+
+- Click point after point, Enter places. A yellow outline shows the modules before anything changes. Ctrl+Z undoes objects and terrain together.
+- The ground under the floor goes down and at the sides it climbs onto the bank, so there are no gaps under the trench. **Slope width** is
+  the distance over which the terrain returns to its old height.
+- A line that starts or ends on an existing trench makes a branch (T), and a second one at the same place a crossing (X). A line from an open
+  end continues the trench. If both ends touch a trench, only the start is connected.
+- **Enemy** is the side that firing bays and sandbags face.
+- Works best on a 1–2 m terrain grid. On 4 m (4 km maps) the dug area can be wider than the bank.
+- After changing the models refresh the data: `python -m bf2map.trench_data <trenches folder> <okopy_src folder>`. Code: `bf2map/trenches.py`.
+
+## Gameplay
+
+- First choose the mode and size, e.g. AAS Std (64). A new mode can be copied from another one.
+- **Step** is the flag order from the team 1 side, **Route** is one of the randomly picked routes, **Pick** is how many flags are chosen
+  in a step. Together they form the `supplyGroupId` from the AASv4 guide. Coloured lines show the routes.
+- **Vehicle spawner** and **Player spawn** place a spawner with a click, dragging sets its direction. It belongs to the nearest flag or to the one
+  chosen under “Belongs to”.
+- **Double-click** a flag, spawner or spawn point for all its settings, as in BF2Editor: vehicles of both teams, respawn and abandon times,
+  number of vehicles, spawn group, bots only, parachute, capture time, flag value and so on. Other lines of the template can be edited as text.
+- **Combat area**: click the corners, Enter finishes. It can be a map border or a no-entry area, for everyone or one team, on foot or in
+  chosen vehicles. **Whole map as border** makes the border at once. The time to come back is shared by the whole map.
+- **AASv4 check** shows gaps in the order, missing bases, unequal routes and similar errors.
+- **Factions and tickets** changes `Init.con`: factions, tickets, ticket loss and view distance. The chosen mode can have its own factions
+  and tickets.
+- Factions have the names players see in PR, with the PR code in brackets. The codes differ from BF2: `us` is the Marine Corps, `usa` the Army.
+- In mode files edited by hand, e.g. CO-OP, only what you change is modified. Unusual files are left alone and you are told so.
+- Flag names shown in the game have to be added to the PR localisation files.
+
+## Sky, fog and water
+
+**Finish > Sky, sun, fog and water**. All settings can be taken from another PR map. F8 turns on the in-game sky, light and fog
+outside this window too. After changing the sun recalculate the lightmaps in BF2Editor.
+
+- **Sun where I look** puts the sun at the cross in the middle of the 3D view. The right mouse button turns the view.
+  **Show the sun** turns the view towards it.
+- The yellow circle is the sun that the light comes from. It should cover the sun painted on the sky. After changing the sky rotation
+  or texture, set the sun again.
+- The sky is mapped as in `SkyDome.fx` and on the dome mesh of the game. Clouds do not move in the preview.
+
+## Minimap
+
+**Minimap** on the top bar (Ctrl+M) makes an image in one of two styles:
+
+- **Topographic map**: green forests, labelled contours, peaks, grey buildings, roads by type, railways, bridges, fields, water.
+- **Top view**: a picture of the map made of textures, trees and objects.
+
+In PR the A–M / 1–13 grid and scale bar are drawn on the image itself, so the editor draws them too.
+The minimap does not refresh by itself. Save it again after bigger changes.
+
+## Moving objects (elevators, gates, barriers)
+
+The **Moving** section, modelled on the elevator and gates of Vadso City. You can also open that map and look at its mechanisms.
+
+1. Place just the gate leaf, barrier or platform in the Objects section, in its closed position.
+2. **Make movable** and click the object. The program picks a movement for its shape; change direction, distance, hinge, angle and time in the panel.
+3. **Add button** and click a wall, post or the ground. In the game it works with the use key (E).
+4. **Space** shows the movement. The blue shadow is the end position.
+
+- **Return**: when pressed again, or by itself after a set time.
+- **Several at once**: one button can trigger many things and one thing can have many buttons. “Starts after” delays the start,
+  e.g. doors move once the elevator has stopped.
+- **Elevator**: the button stays in place and does not travel with the cabin, so put one on every floor. “Platform” means you can stand on it.
+- **Hinge**: the engine turns a model around its anchor point. When the hinge is elsewhere, the program saves a copy of the model
+  in the map (`objects/staticobjects/moving`).
+- **Sounds** from Vadso City are copied to the map when saving.
+- Objects made of several parts or without a collision mesh cannot be used. The program tells you why.
+- A destroyable object stops being destroyable once it is movable.
+- Map check (Ctrl+K) finds things without a button and buttons without a thing.
+
+## Sounds
+
+A click adds a sound, dragging sets its range. **Place sounds automatically** lays out forest, water and open ground ambience.
+Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edited here.
+
+## What the editor saves
+
+- objects: `StaticObjects.con`, of one mode: `StaticObjects_<mode>.con` and `Init_<mode>.con`
+- moving objects: `TriggerableTemplates.con`, `Triggerables.con`, `objects/staticobjects/moving/`, `Editor/bf2pme_moving.json`, sounds in `common/sound`
+- gameplay: `Editor/GamePlayObjects.con`, `Editor/Layer.con`, `GameModes/*/*/GamePlayObjects.con`, `Info/<map>.desc`, `Init.con`
+- sky and water: `Sky.con`, `Water.con`; sounds: `AmbientObjects.con`
+- minimap: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
+- `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, scales in `Heightdata.con` and `Terrain.con`
+- only the changed tiles in `Editor/Colormaps` and `Editor/Detailmaps`
+- roads: `Editor/Splines.con` and `Editor/Roads.con` (for BF2Editor), `Roads/*_compiled.mesh` and `CompiledRoads.con` (for the game)
+- junctions: `Roads/junction_*_compiled.mesh`, `Junctions.con`, `Editor/bf2pme_junctions.json`
+- plants: `Overgrowth/Overgrowth.raw` and `.con`, `Undergrowth.raw` and `.cfg`
+- detail layers: `Editor/GroundProperties.con`
+- `Editor/bf2pme_location.json`: coordinates of the map centre
+- fields: `objects/staticobjects/fields/<name>/`, `Fields.con` and `run Fields.con` in the game part of `Init.con`
+- `Editor/bf2pme_fields.json`: field clumps, so that fields can be edited later
+- compiled files: see “Saving and compiling”; `Editor/bf2pme_uncompiled.json` lists what was saved but not compiled yet
+
+The previous version of every overwritten file goes to `backups/<map>/<date>/`.
+
+## Geographic data
+
+Geoportal (GUGiK), Terrain Tiles (AWS), Sentinel-2 cloudless 2020 by EOX (CC BY-NC-SA 4.0: credit the source, no commercial use).
+Satellite imagery outside Poland has approx. 10 m per pixel; in Poland the terrain has a 1 m grid and there is an orthophoto.
+
+Roads and buildings: © OpenStreetMap contributors, ODbL licence (credit the source in the map description).
+A query sends only the map bounds to the Overpass server.
+
+## Tests
 
     .venv\Scripts\python -m pytest tests
 
-Pliki `tests/gui_*.py` przechodzą przez okno programu. Podawaj im zawsze kopię mapy.
+The `tests/gui_*.py` files go through the program window. Always give them a copy of a map.
 
-## Tłumaczenia
+## Licence
 
-Teksty w kodzie są po polsku, w `_t("...")`, a angielskie leżą w `bf2map/lang/en.json`. Nowy język: skopiuj ten plik jako
-`bf2map/lang/<kod>.json`, przetłumacz prawą stronę i dopisz kod do `LANGUAGES` w `bf2map/i18n.py`. `tests/test_i18n.py` pilnuje braków.
-
-## Licencja
-
-Kod edytora jest na licencji [MIT](LICENSE). Nie obejmuje ona plików Battlefield 2 i Project Reality ani danych map
-(Geoportal, OpenStreetMap i inne źródła), które mają własne warunki.
+The editor code is under the [MIT](LICENSE) licence. It does not cover Battlefield 2 and Project Reality files or map data
+(Geoportal, OpenStreetMap and other sources), which have their own terms.

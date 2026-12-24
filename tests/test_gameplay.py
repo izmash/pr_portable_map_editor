@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 from conftest import MOD
 
-from bf2map import gameplay as G, level
+from bf2map import factions, gameplay as G, level
 
 LEVELS = MOD / "levels"
 norm = G._plain_lines
@@ -137,7 +137,7 @@ def test_check_finds_mistakes(tmp_path):
     I[1] = I[1].put("supplyGroupId", 1)
     I[-1] = replace(I[-1], cp=77)
     t = " | ".join(p.text for p in G.check(replace(g, items=tuple(I), areas=()), lambda v: v != "us_jep_humvee"))
-    for s in ("trasa 1: brakuje kroku", "losować 2", "drużyny 2 powinna", "nr 77", "nie ma granicy", "nie ma pojazdu us_jep_humvee"):
+    for s in ("route 1: step", "pick 2 flags", "team 2 base should", "flag no. 77", "no map border", "has no vehicle us_jep_humvee"):
         assert s in t, (s, t)
 
 
@@ -156,7 +156,8 @@ def test_props_keep_editor_order():
 def test_setup():
     if not MAPS:
         pytest.skip()
-    assert {"pl", "ru"} & set(G.factions(MOD)) and len(G.factions(MOD)) > 100
+    F = factions.table(MOD)
+    assert len(F) > 100 and F["us"] == "United States Marine Corps" and F["usa"] == "United States Army" and F["mec_sp"].endswith("CO-OP")
     t = (LEVELS / "operation_fading_reach" / "Init.con").read_bytes().decode("latin-1")
     s = G.read_setup(t)
     assert G.write_setup(t, s) == t and s.view == 775

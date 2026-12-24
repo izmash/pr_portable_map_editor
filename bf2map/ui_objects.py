@@ -15,15 +15,15 @@ from PySide6.QtWidgets import (
     QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QSizePolicy, QTableWidget,
     QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
-from .i18n import _t
 from . import edit, effects, geo, growth, objects as ob, osm, snap
 from .ext import Ext
 from .ui_gizmo import COLOR, MOVE, ROT, TURN, Gizmo, ValuesDialog
+from .ui_layers import ObjectLayers
 from .ui_shell import Fold
 
 ROOT = Path(__file__).resolve().parents[1]
-CACHE = ROOT / "pamiec" / "obiekty.json"
-GROUPS = ROOT / "grupy"
+CACHE = ROOT / "cache" / "objects.json"
+GROUPS = ROOT / "groups"
 YELLOW = (1, .8, .2, 1)
 # szablony mają angielskie nazwy, a szuka się po polsku
 WORDS = {"dom": "house", "płot": "fence", "mur": "wall", "ściana": "wall", "beczk": "barrel", "skrzyni": "crate",
@@ -52,26 +52,34 @@ def _mask(text: str):
     return lambda s: all(any(a in s for a in q) for q in alts)
 
 
-class ObjectTools(Ext):
-    SECTION, KEY, BRUSH = _t("Obiekty"), "objects", {"objbrush"}
-    TOOLS = [("obj", _t("Zaznacz / przesuń"), _t("Klik zaznacza, strzałki i okręgi przesuwają i obracają (Ctrl+1, Ctrl+2), dwuklik otwiera okno z dokładnymi "
-                                             "wartościami. Przeciąganie obiektu przesuwa go po terenie, z Ctrl kopiuje. Shift dodaje do zaznaczenia, ramka z pustego miejsca zaznacza wiele. Przecinek i kropka obracają (z Shift o 1°), "
-                                             "PageUp i PageDown zmieniają wysokość, Delete usuwa, Ctrl+D powiela. Obracanie z Ctrl skacze co 45°. Ctrl+C i Ctrl+V kopiują i wklejają "
-                                             "obiekty pod kursorem, a Ctrl+Shift+C i Ctrl+Shift+V samo położenie z obrotem.")),
-             ("objadd", _t("Postaw obiekt"), _t("Wybierz obiekt z listy i kliknij miejsce. Przeciąganie środkowym przyciskiem obraca obiekt przed postawieniem, a "
-                                            "kliknięcie środkowym zmienia oś obrotu. Obracają też przecinek i kropka, Shift + kółko i przeciągnięcie przy "
-                                            "stawianiu. Z Ctrl obrót skacze co 45°, Esc go zeruje. Widok przesuwa Shift + środkowy przycisk.")),
-             ("objline", _t("Rząd obiektów"), _t("Płoty, mury, żywopłoty, słupy: klikaj punkty, dwuklik lub Enter stawia, Backspace cofa punkt, Esc "
-                                             "anuluje.")),
-             ("objbrush", _t("Rozrzuć pędzlem"), _t("Rozrzuca losowo obiekty z listy pędzla. Z Ctrl usuwa je.")),
-             ("objgroup", _t("Wstaw grupę"), _t("Wstawia zapisany zestaw obiektów, np. całe gospodarstwo. Zapisujesz go w „Zaznacz / przesuń”. "
-                                            "Obraca przeciąganie środkowym przyciskiem, przecinek i kropka, z Ctrl co 45°."))]
+class ObjectTools(ObjectLayers, Ext):
+    PART = "objects"
+    SECTION, KEY, BRUSH = "Objects", "objects", {"objbrush"}
+    TOOLS = [("obj", "Select / move", ("Click selects, arrows and rings move and rotate (Ctrl+1, Ctrl+2), double-click "
+                                               "opens a window with exact values. Dragging the object moves it over the "
+                                               "terrain, with Ctrl it copies. Shift adds to the selection, a box from an empty "
+                                               "spot selects many. Comma and full stop rotate (with Shift by 1°), PageUp and "
+                                               "PageDown change the height, Delete removes, Ctrl+D duplicates. Rotating with "
+                                               "Ctrl jumps by 45°. Ctrl+C and Ctrl+V copy and paste objects under the cursor, "
+                                               "Ctrl+Shift+C and Ctrl+Shift+V only the position with rotation.")),
+             ("objadd", "Place object", ("Choose an object from the list and click the place. Dragging with the middle "
+                                              "button rotates the object before you place it, and a middle click changes the "
+                                              "rotation axis. Comma and period, Shift + wheel and dragging while placing rotate "
+                                              "too. With Ctrl the rotation jumps by 45°, Esc resets it. Shift + middle button "
+                                              "pans the view.")),
+             ("objline", "Row of objects", ("Fences, walls, hedges, poles: click points, double-click or Enter places them, "
+                                               "Backspace removes a point, Esc cancels.")),
+             ("objbrush", "Scatter with brush", "Randomly scatters objects from the brush list. With Ctrl removes them."),
+             ("objgroup", "Insert group", ("Inserts a saved set of objects, e.g. a whole farm. You save one in “Select / "
+                                              "move”. Dragging with the middle button, comma and period rotate, with Ctrl by "
+                                              "45°."))]
 
     def __init__(self, win):
-        self.lib, self.objs, self.saved, self.doc, self.sel = None, [], [], ob.Doc(), set()
+        self.lib, self.objs, self.sel = None, [], set()
+        self._init_layers()
         self.pose, self.kind, self.names = np.zeros((0, 6)), np.zeros(0, int), []
         self.pts, self.yaw, self.mv, self.band0, self.groups = [], 0.0, None, None, {}
-        self.scatter, self.busy, self.filling, self.disk, self.want, self.worker = None, None, False, "", "", None
+        self.scatter, self.busy, self.filling, self.want, self.worker = None, None, False, "", None
         self.gizmo, self.giz, self.snapped = None, None, None
         self.bank, self.turned = {"pitch": 0.0, "roll": 0.0}, None
         super().__init__(win)
@@ -82,10 +90,11 @@ class ObjectTools(Ext):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
+        self._layer_box()                               # okno pokazuje ją nad każdym narzędziem działu
         # zaznaczenie
-        b = self.box_sel = QGroupBox(_t("Zaznaczenie"))
+        b = self.box_sel = QGroupBox("Selection")
         f = QFormLayout(b)
-        self.info = QLabel(_t("Nic nie zaznaczono"), wordWrap=True)
+        self.info = QLabel("Nothing selected", wordWrap=True)
         f.addRow(self.info)
         f.addRow(self._gizmo_box(spin))
         self.sel_body = QWidget()                       # liczby i przyciski dopiero, gdy jest co zmieniać
@@ -93,46 +102,47 @@ class ObjectTools(Ext):
         f = QFormLayout(self.sel_body)
         f.setContentsMargins(0, 0, 0, 0)
         self.num, g = {}, QGridLayout()
-        for i, (k, t, lo, hi, d, s) in enumerate((("x", "x", -9999, 9999, 2, " m"), ("yaw", _t("obrót"), -360, 360, 1, "°"),
-                                                  ("y", _t("wysokość"), -999, 9999, 2, " m"), ("pitch", _t("pochyl."), -180, 180, 1, "°"),
-                                                  ("z", "z", -9999, 9999, 2, " m"), ("roll", _t("przechył"), -180, 180, 1, "°"))):
+        for i, (k, t, lo, hi, d, s) in enumerate((("x", "x", -9999, 9999, 2, " m"), ("yaw", "rotation", -360, 360, 1, "°"),
+                                                  ("y", "height", -999, 9999, 2, " m"), ("pitch", "pitch", -180, 180, 1, "°"),
+                                                  ("z", "z", -9999, 9999, 2, " m"), ("roll", "roll", -180, 180, 1, "°"))):
             q = self.num[k] = spin(0, lo, hi, 0.5 if i % 2 == 0 else 5, d, s)
             q.setKeyboardTracking(False)
             q.valueChanged.connect(lambda v, k=k: self._typed(k, v))
             g.addWidget(QLabel(t), i // 2, i % 2 * 2)
             g.addWidget(q, i // 2, i % 2 * 2 + 1)
         f.addRow(g)
-        self.follow = QCheckBox(_t("Przy przesuwaniu trzymaj się terenu"), checked=True)
+        self.follow = QCheckBox("Follow the terrain when moving", checked=True)
         f.addRow(self.follow)
         g, more = QGridLayout(), QWidget()
         g2 = QGridLayout(more)
         g2.setContentsMargins(0, 0, 0, 0)
         for i, (t, fn, tip) in enumerate((
-                (_t("Na ziemię"), self.to_ground, _t("Stawia punkt zaczepienia obiektu na terenie")),
-                (_t("Dopasuj do stoku"), self.to_slope, _t("Pochyla obiekt zgodnie z terenem")),
-                (_t("Kopiuj (Ctrl+C)"), self.copy, _t("Do wklejenia tu albo na innej mapie")),
-                (_t("Wklej (Ctrl+V)"), self.paste, _t("Wkleja skopiowane obiekty pod kursorem")),
-                (_t("Kopiuj transformację"), self.copy_pose, _t("Położenie i obrót tego obiektu (Ctrl+Shift+C)")),
-                (_t("Wklej transformację"), self.paste_pose, _t("Nadaje zaznaczonym skopiowane położenie i obrót (Ctrl+Shift+V)")),
-                (_t("Powiel (Ctrl+D)"), self.duplicate, ""), (_t("Usuń (Delete)"), self.delete, ""),
-                (_t("Zaznacz takie same"), self.select_same, _t("Wszystkie takie obiekty na mapie")),
-                (_t("Zapisz jako grupę…"), self.save_group, _t("Do wstawiania jednym kliknięciem")),
-                (_t("Wklej samo położenie"), lambda: self.paste_pose(turn=False), _t("Obrót zostaje bez zmian")),
-                (_t("Wklej sam obrót"), lambda: self.paste_pose(move=False), _t("Położenie zostaje bez zmian")),
-                (_t("Dokładne wartości…"), self.values, _t("To samo otwiera dwuklik na obiekcie")),
-                (_t("Wyprostuj"), self.upright, _t("Usuwa pochylenie i przechył")),
-                (_t("Zamień na z biblioteki"), self.swap, _t("Podmienia na obiekt wybrany w „Postaw obiekt”")),
-                (_t("Weź do stawiania"), self.pick_up, _t("Wybiera ten sam obiekt w bibliotece")),
-                (_t("Wyrównaj teren pod"), self.level_under, _t("Podciąga albo obniża ziemię do wysokości obiektu")))):
+                ("To the ground", self.to_ground, "Puts the object’s anchor point on the terrain"),
+                ("Fit to slope", self.to_slope, "Tilts the object with the terrain"),
+                ("Copy (Ctrl+C)", self.copy, "To paste here or on another map"),
+                ("Paste (Ctrl+V)", self.paste, "Pastes the copied objects under the cursor"),
+                ("Copy transform", self.copy_pose, "Position and rotation of this object (Ctrl+Shift+C)"),
+                ("Paste transform", self.paste_pose, ("Gives the selected objects the copied position and rotation "
+                                                              "(Ctrl+Shift+V)")),
+                ("Duplicate (Ctrl+D)", self.duplicate, ""), ("Delete (Delete)", self.delete, ""),
+                ("Select the same kind", self.select_same, "All such objects on the map"),
+                ("Save as group…", self.save_group, "To insert it with one click"),
+                ("Paste position only", lambda: self.paste_pose(turn=False), "The rotation stays the same"),
+                ("Paste rotation only", lambda: self.paste_pose(move=False), "The position stays the same"),
+                ("Exact values…", self.values, "Double-clicking the object opens the same window"),
+                ("Straighten", self.upright, "Removes pitch and roll"),
+                ("Replace with library object", self.swap, "Swaps it for the object chosen in “Place object”"),
+                ("Pick for placing", self.pick_up, "Selects the same object in the library"),
+                ("Level terrain under it", self.level_under, "Raises or lowers the ground to the height of the object"))):
             p = QPushButton(t, toolTip=tip, clicked=lambda _=0, fn=fn: fn())
             (g if i < 10 else g2).addWidget(p, i // 2, i % 2)
         f.addRow(g)
-        f.addRow(Fold(self.win, _t("Więcej dla zaznaczonych"), more))
+        f.addRow(Fold(self.win, "More for the selected", more))
         lay.addWidget(b)
         # biblioteka
-        b = self.box_lib = QGroupBox(_t("Biblioteka obiektów"))
+        b = self.box_lib = QGroupBox("Object library")
         f = QVBoxLayout(b)
-        self.search = QLineEdit(placeholderText=_t("Szukaj, np. dom, płot, sandbag"), clearButtonEnabled=True)
+        self.search = QLineEdit(placeholderText="Search, e.g. house, fence, sandbag", clearButtonEnabled=True)
         self.search.textChanged.connect(self._filter)
         self.cat = QComboBox()
         self.cat.setMaxVisibleItems(30)
@@ -150,46 +160,46 @@ class ObjectTools(Ext):
         self.thumb = QTimer(interval=60, timeout=self._thumb)
         lay.addWidget(b)
         # opcje stawiania
-        b = self.box_opt = QGroupBox(_t("Ustawienia"))
+        b = self.box_opt = QGroupBox("Settings")
         f = self.form = QFormLayout(b)
-        self.rand = QCheckBox(_t("Losowy obrót po każdym postawieniu"))
-        self.lean = QCheckBox(_t("Pochylaj zgodnie ze stokiem"))
-        self.spin_axis = QComboBox(toolTip=_t("Tę oś obraca środkowy przycisk myszy. Kliknięcie nim zmienia oś."))
-        for k, t in (("yaw", _t("w poziomie (yaw)")), ("pitch", _t("pochylenie (pitch)")), ("roll", _t("przechył (roll)"))):
+        self.rand = QCheckBox("Random rotation after each placement")
+        self.lean = QCheckBox("Tilt with the slope")
+        self.spin_axis = QComboBox(toolTip="The middle mouse button rotates this axis. Clicking it changes the axis.")
+        for k, t in (("yaw", "horizontal (yaw)"), ("pitch", "tilt (pitch)"), ("roll", "bank (roll)")):
             self.spin_axis.addItem(t, k)
         self.lift = spin(0, -50, 100, 0.1, 2, " m")
         self.gap = spin(0, 0, 200, 1, 1, " m")
-        self.gap.setSpecialValueText(_t("stykają się"))
-        self.slope = QCheckBox(_t("Pochylaj ze spadkiem terenu"), checked=True)
-        self.flip = QCheckBox(_t("Odwróć przód na drugą stronę"))
+        self.gap.setSpecialValueText("touching")
+        self.slope = QCheckBox("Tilt along the terrain slope", checked=True)
+        self.flip = QCheckBox("Turn the front to the other side")
         self.palette = QListWidget()
         self.palette.setFixedHeight(84)
         row = QHBoxLayout()
-        row.addWidget(QPushButton(_t("Dodaj z biblioteki"), clicked=lambda: self._pal(True)))
-        row.addWidget(QPushButton(_t("Usuń z listy"), clicked=lambda: self._pal(False)))
+        row.addWidget(QPushButton("Add from library", clicked=lambda: self._pal(True)))
+        row.addWidget(QPushButton("Remove from list", clicked=lambda: self._pal(False)))
         self.pal_btns = QWidget()
         self.pal_btns.setLayout(row)
         row.setContentsMargins(0, 0, 0, 0)
         self.space = spin(4, 0.3, 200, 0.5, 1, " m")
-        self.avoid = QCheckBox(_t("Omijaj drogi"), checked=True)
+        self.avoid = QCheckBox("Avoid roads", checked=True)
         self.group = QComboBox()
         self.group.currentIndexChanged.connect(lambda *_: self._ghost())
-        self.each = QCheckBox(_t("Każdy obiekt na swojej wysokości terenu"), checked=True)
-        self.del_group = QPushButton(_t("Usuń tę grupę z dysku"), clicked=self.remove_group)
-        f.addRow(_t("Grupa"), self.group)
+        self.each = QCheckBox("Each object at its own terrain height", checked=True)
+        self.del_group = QPushButton("Delete this group from disk", clicked=self.remove_group)
+        f.addRow("Group", self.group)
         f.addRow(self.each)
         f.addRow(self.del_group)
-        f.addRow(_t("Obiekty pędzla"), self.palette)
+        f.addRow("Brush objects", self.palette)
         f.addRow(self.pal_btns)
-        f.addRow(_t("Odstęp między nimi"), self.space)
+        f.addRow("Gap between them", self.space)
         f.addRow(self.avoid)
-        f.addRow(_t("Odstęp"), self.gap)
+        f.addRow("Gap", self.gap)
         f.addRow(self.slope)
         f.addRow(self.flip)
-        f.addRow(_t("Obracanie"), self.spin_axis)
+        f.addRow("Rotate", self.spin_axis)
         f.addRow(self.rand)
         f.addRow(self.lean)
-        f.addRow(_t("Nad ziemią"), self.lift)
+        f.addRow("Above ground", self.lift)
         for q in (self.gap, self.lift):
             q.valueChanged.connect(lambda *_: self._ghost())
         for q in (self.slope, self.flip, self.lean, self.each):
@@ -234,11 +244,11 @@ class ObjectTools(Ext):
         self.stop()
         mod = self.win.mod
         self.lib = None
-        self.count.setText(_t("Wczytuję bibliotekę obiektów…"))
+        self.count.setText("Loading the object library…")
         w = self.worker = Worker(lambda pr: ob.Library(mod).load(CACHE, pr, w.isInterruptionRequested), self.win)
         w.progress.connect(self.count.setText)
         w.done.connect(self._library)
-        w.failed.connect(lambda m: self.count.setText(_t("Nie wczytałem biblioteki: {0}").format(m)))
+        w.failed.connect(lambda m: self.count.setText("Could not load the library: {0}".format(m)))
         w.start()
 
     def stop(self):
@@ -262,15 +272,15 @@ class ObjectTools(Ext):
         self.all = sorted(self.lib.placeable(), key=lambda t: (-self.lib.usage[t.name.lower()], t.name.lower()))
         cats = {}
         for t in self.all:
-            c = _t("Efekty (dym, ogień…)") if t.type == "effectbundle" or t.name.lower().startswith(("ambstat", "amdstat")) else t.category
+            c = "Effects (smoke, fire…)" if t.type == "effectbundle" or t.name.lower().startswith(("ambstat", "amdstat")) else t.category
             cats.setdefault(c, []).append(t)
         self.cats = cats
         self.filling = True
         cur = self.cat.currentData()
         self.cat.clear()
-        for t, d in ((_t("Najczęściej używane na mapach PR"), ""), (_t("Już na tej mapie"), "*")):
+        for t, d in (("Most used on PR maps", ""), ("Already on this map", "*")):
             self.cat.addItem(t, d)
-        for c in sorted(cats, key=lambda c: (not c.startswith(_t("Efekty")), c)):
+        for c in sorted(cats, key=lambda c: (not c.startswith("Effects"), c)):
             self.cat.addItem(f"{c} ({len(cats[c])})", c)
         self.cat.setCurrentIndex(max(self.cat.findData(cur), 0))
         self.filling = False
@@ -299,7 +309,7 @@ class ObjectTools(Ext):
         self.items.blockSignals(False)
         row = next((i for i, t in enumerate(hit[:800]) if t.name == cur), 0)
         self.items.setCurrentRow(row)
-        self.count.setText(_t("{0} obiektów").format(len(hit)) + (_t(", pokazuję 800 najczęstszych") if len(hit) > 800 else ""))
+        self.count.setText("{0} objects".format(len(hit)) + (", showing the 800 most common" if len(hit) > 800 else ""))
         self._picked()
 
     def name(self) -> str | None:
@@ -339,13 +349,13 @@ class ObjectTools(Ext):
             return
         if b is None:
             t = self.lib.templates.get(self.want.lower())
-            self.pic.setText(_t("Efekt bez modelu.\nNa mapie zaznaczę go punktem.") if t else _t("Brak modelu"))
+            self.pic.setText("Effect without a model.\nIt will be marked with a point on the map." if t else "No model")
             return
         px, d = QPixmap.fromImage(q), b[1] - b[0]
         p = QPainter(px)
         p.setPen(QColor(235, 235, 235))
         p.drawText(px.rect().adjusted(5, 3, -5, -3), Qt.AlignBottom | Qt.AlignLeft,
-                   _t("{0:.1f} × {1:.1f} m, wys. {2:.1f} m").format(d[0], d[2], d[1]))
+                   "{0:.1f} × {1:.1f} m, height {2:.1f} m".format(d[0], d[2], d[1]))
         p.end()
         self.pic.setPixmap(px)
 
@@ -353,27 +363,30 @@ class ObjectTools(Ext):
     STEPS = (("teren", 1.0), ("teren", 0.5), ("", 0.1), ("", 0.25), ("", 0.5), ("", 1.0), ("", 2.0), ("", 4.0), ("", 8.0))
 
     def _gizmo_box(self, spin):
-        cfg = {"tryb": MOVE, "osie": False, "siatka": False, "krok": 0, "kat": 15.0, "obiekty": False, **self.win.cfg.get("gizmo", {})}
+        cfg = {"mode": MOVE, "axes": False, "grid": False, "step": 0, "angle": 15.0, "objects": False, **self.win.cfg.get("gizmo", {})}
         w = QWidget()
         g = QGridLayout(w)
         g.setContentsMargins(0, 4, 0, 4)
         self.b_mode = {}
-        for i, (k, t, tip) in enumerate(((MOVE, _t("Przesuwanie"), "Ctrl+1"), (TURN, _t("Obracanie"), "Ctrl+2"))):
+        for i, (k, t, tip) in enumerate(((MOVE, "Move", "Ctrl+1"), (TURN, "Rotate", "Ctrl+2"))):
             b = self.b_mode[k] = QToolButton(text=t, checkable=True, toolTip=tip, objectName="tool", clicked=lambda _=0, k=k: self.set_mode(k))
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            b.setChecked(k == cfg["tryb"])
+            b.setChecked(k == cfg["mode"])
             g.addWidget(b, 0, i)
-        self.local = QCheckBox(_t("Osie obiektu"), checked=cfg["osie"], toolTip=_t("Strzałki idą wzdłuż ścian obiektu, a nie wzdłuż osi mapy"))
+        self.local = QCheckBox("Object axes", checked=cfg["axes"], toolTip=("Arrows follow the object's walls instead of "
+                                                                                 "the map axes"))
         g.addWidget(self.local, 1, 0)
-        self.snap_obj = QCheckBox(_t("Przyciągaj do obiektów"), checked=cfg["obiekty"], toolTip=_t("Dosuwa rogi i boki do sąsiednich obiektów (Ctrl+4)"))
+        self.snap_obj = QCheckBox("Snap to objects", checked=cfg["objects"], toolTip=("Brings corners and sides up to "
+                                                                                                 "neighbouring objects (Ctrl+4)"))
         g.addWidget(self.snap_obj, 1, 1)
-        self.snap_grid = QCheckBox(_t("Przyciągaj do siatki"), checked=cfg["siatka"], toolTip=_t("Położenie i kąt skaczą co wybrany krok (Ctrl+3)"))
+        self.snap_grid = QCheckBox("Snap to grid", checked=cfg["grid"], toolTip=("Position and angle move in the chosen "
+                                                                                               "steps (Ctrl+3)"))
         g.addWidget(self.snap_grid, 2, 0, 1, 2)
         self.step = QComboBox()
         for k, v in self.STEPS:
-            self.step.addItem(_t("{0:g} m").format(v) if not k else _t("Siatka terenu") if v == 1 else _t("Pół siatki terenu"))
-        self.step.setCurrentIndex(cfg["krok"])
-        self.turn = spin(cfg["kat"], 0.5, 90, 5, 1, "°")
+            self.step.addItem("{0:g} m".format(v) if not k else "Terrain grid" if v == 1 else "Half terrain grid")
+        self.step.setCurrentIndex(cfg["step"])
+        self.turn = spin(cfg["angle"], 0.5, 90, 5, 1, "°")
         g.addWidget(self.step, 3, 0)
         g.addWidget(self.turn, 3, 1)
         for q in (self.local, self.snap_obj, self.snap_grid):
@@ -389,9 +402,9 @@ class ObjectTools(Ext):
 
     def _gizmo_set(self, *_):
         self._gizmo_rows()
-        self.win.cfg["gizmo"] = {"tryb": next(k for k, b in self.b_mode.items() if b.isChecked()), "osie": self.local.isChecked(),
-                                 "siatka": self.snap_grid.isChecked(), "krok": self.step.currentIndex(), "kat": self.turn.value(),
-                                 "obiekty": self.snap_obj.isChecked()}
+        self.win.cfg["gizmo"] = {"mode": next(k for k, b in self.b_mode.items() if b.isChecked()), "axes": self.local.isChecked(),
+                                 "grid": self.snap_grid.isChecked(), "step": self.step.currentIndex(), "angle": self.turn.value(),
+                                 "objects": self.snap_obj.isChecked()}
         self.win._save_cfg()
         self._gizmo()
 
@@ -413,7 +426,7 @@ class ObjectTools(Ext):
             return
         q = (self.snap_grid, self.snap_obj)[i - 3]
         q.toggle()
-        self.say(f"{q.text()}: " + (_t("włączone") if q.isChecked() else _t("wyłączone")))
+        self.say(f"{q.text()}: " + ("on" if q.isChecked() else "off"))
 
     def grid_step(self) -> float:
         k, v = self.STEPS[max(self.step.currentIndex(), 0)]
@@ -551,40 +564,12 @@ class ObjectTools(Ext):
 
     # ---- dane ----
     def set_level(self, lv, new):
-        self.doc, self.objs = ob.Doc(), []
-        f = lv.path / ob.FILE
-        self.disk = f.read_bytes().decode("latin-1") if not new and f.exists() else ""
-        if self.disk:
-            self.doc, self.objs = ob.parse(self.disk)
-        self.saved, self.sel, self.pts = list(self.objs), set(), []
+        self._load_layers(lv, new)
+        self.sel, self.pts = set(), []
         self._attach() if self.lib else self.refresh()
 
-    @property
-    def dirty(self):
-        return self.objs != self.saved
-
-    def state(self):
-        return list(self.objs)
-
-    def restore(self, s):
-        self.objs, self.sel = list(s), set()
-        self.refresh()
-
-    def save(self, bk):
-        if not self.dirty:
-            return ""
-        f = self.lv.path / ob.FILE
-        now = f.read_bytes().decode("latin-1") if f.exists() else ""
-        if self.disk and now != self.disk and QMessageBox.question(
-                self.win, _t("Obiekty zmienione gdzie indziej"), _t("StaticObjects.con zmienił się od otwarcia mapy, pewnie w BF2Editorze. Zapisać moją wersję? Tamta "
-                                                                "trafi do kopii zapasowych.")) != QMessageBox.Yes:
-            return _t(" Obiektów nie zapisałem.")
-        text = ob.dump(self.doc, self.objs, self.lib).replace("\n", "\r\n")
-        bk.keep(f).write_bytes(text.encode("latin-1", "replace"))
-        self.disk, self.saved = text, list(self.objs)
-        return _t(" Obiekty: {0}.").format(len(self.objs))
-
     def refresh(self):
+        self._stamp()
         at, self.names, k = {}, [], []
         for o in self.objs:
             n = o.name.lower()
@@ -627,13 +612,15 @@ class ObjectTools(Ext):
             q.setValue(getattr(one, k) if one else 0)
         if one:
             g = one.y - self._rest(one)
-            t = _t("<b>{0}</b><br>{1:+.2f} m względem ziemi").format(one.name, g)
+            t = "<b>{0}</b><br>{1:+.2f} m relative to the ground".format(one.name, g)
+            if one.where:
+                t += "<br>Only in: " + self.layer_name(one.where)
             if self.lib and one.name.lower() not in self.lib.templates:
-                t += _t("<br>Nie znam tego szablonu. Obiekt zostanie w pliku bez zmian.")
+                t += "<br>Unknown template. The object will stay in the file unchanged."
         elif s:
-            t = _t("<b>Zaznaczono {0}</b>, rodzajów: {1}").format(len(s), len({self.objs[i].name.lower() for i in s}))
+            t = "<b>{0} selected</b>, kinds: {1}".format(len(s), len({self.objs[i].name.lower() for i in s}))
         else:
-            t = _t("Kliknij obiekt albo zaznacz kilka ramką.<br>Ctrl+V wkleja skopiowane obiekty.<br>Obiektów na mapie: {0}").format(len(self.objs))
+            t = "Click an object or select several with a box.<br>Ctrl+V pastes the copied objects.<br>Objects on the map: {0}".format(len(self.objs))
         self.info.setText(t)
         self.sel_body.setVisible(bool(s))
         self.filling = False
@@ -642,7 +629,7 @@ class ObjectTools(Ext):
     def change(self, fn):
         """fn(obiekt) -> obiekt dla każdego zaznaczonego, z cofaniem."""
         if not self.sel:
-            self.say(_t("Najpierw zaznacz obiekt"))
+            self.say("First select an object")
             return
         before = self.state()
         for i in self.sel:
@@ -705,16 +692,16 @@ class ObjectTools(Ext):
         self.change(lambda o: o.moved(pitch=0, roll=0))
 
     def duplicate(self):
-        new = [ob.replace(self.objs[i], src=-1).moved(x=self.objs[i].x + 3) for i in sorted(self.sel)]
+        new = [ob.replace(self.objs[i], src=-1, where=None).moved(x=self.objs[i].x + 3) for i in sorted(self.sel)]
         self.add([o.moved(y=o.y + float(self.lv.height_at(o.x, o.z) - self.lv.height_at(o.x - 3, o.z))) for o in new], select=True)
 
     # ---- schowek ----
     def copy(self):
         if not self.sel:
-            self.say(_t("Najpierw zaznacz obiekt"))
+            self.say("First select an object")
             return False
         clip_set(ob.clip_dump(self.lv, [self.objs[i] for i in sorted(self.sel)]))
-        self.say(_t("Skopiowano obiektów: {0}. Ctrl+V wkleja je pod kursorem.").format(len(self.sel)))
+        self.say("Objects copied: {0}. Ctrl+V pastes them under the cursor.".format(len(self.sel)))
         return True
 
     def cut(self):
@@ -727,7 +714,7 @@ class ObjectTools(Ext):
             return
         objs, h = ob.clip_load(clip_get())
         if not objs:
-            self.say(_t("W schowku nie ma obiektów. Zaznacz je i naciśnij Ctrl+C."))
+            self.say("There are no objects in the clipboard. Select some and press Ctrl+C.")
             return
         p = self.view.cursor3d or self.view.pick(QPointF(self.view.width() / 2, self.view.height() / 2))
         if self.tool != "obj":
@@ -746,15 +733,15 @@ class ObjectTools(Ext):
             x += 3
             new = make()
         self.add(new, select=True)
-        self.say(_t("Wklejono obiektów: {0}. Ctrl+Z cofa.").format(len(new)))
+        self.say("Objects pasted: {0}. Ctrl+Z undoes it.".format(len(new)))
 
     def copy_pose(self):
         if len(self.sel) != 1:
-            self.say(_t("Zaznacz jeden obiekt, z którego skopiować położenie i obrót"))
+            self.say("Select one object to copy the position and rotation from")
             return
         o = self.objs[min(self.sel)]
         clip_set(f"Object.absolutePosition {o.x:.3f}/{o.y:.3f}/{o.z:.3f}\nObject.rotation {o.yaw:.3f}/{o.pitch:.3f}/{o.roll:.3f}\n")
-        self.say(_t("Skopiowano transformację. Zaznacz inny obiekt i naciśnij Ctrl+Shift+V."))
+        self.say("Transform copied. Select another object and press Ctrl+Shift+V.")
 
     def paste_pose(self, move=True, turn=True):
         """Kilka zaznaczonych trafia tam środkiem i zachowuje swój układ, a obrót dostaje każdy z osobna."""
@@ -762,10 +749,10 @@ class ObjectTools(Ext):
             return
         v = ob.pose_load(clip_get())
         if v is None:
-            self.say(_t("W schowku nie ma transformacji. Zaznacz obiekt i naciśnij Ctrl+Shift+C."))
+            self.say("There is no transform in the clipboard. Select an object and press Ctrl+Shift+C.")
             return
         if not self.sel:
-            self.say(_t("Najpierw zaznacz obiekt"))
+            self.say("First select an object")
             return
         d = np.array(v[0]) - ob.centre([self.objs[i] for i in self.sel])
 
@@ -775,7 +762,7 @@ class ObjectTools(Ext):
                 o = o.moved(x=q[0], y=q[1], z=q[2])
             return o.moved(yaw=v[1][0], pitch=v[1][1], roll=v[1][2]) if turn else o
         self.change(fn)
-        self.say(_t("Wklejono transformację. Ctrl+Z cofa."))
+        self.say("Transform pasted. Ctrl+Z undoes it.")
 
     def delete(self):
         if self.sel:
@@ -802,7 +789,7 @@ class ObjectTools(Ext):
                 self.win._select_tool("objadd")
                 self.yaw, self.bank = o.yaw, {"pitch": o.pitch, "roll": o.roll}
             else:
-                self.say(_t("Obiektu {0} nie ma w bibliotece do stawiania").format(o.name))
+                self.say("Object {0} is not in the placement library".format(o.name))
 
     def level_under(self):
         s = [self.objs[i] for i in self.sel]
@@ -828,14 +815,14 @@ class ObjectTools(Ext):
 
     def save_group(self):
         if not self.sel:
-            self.say(_t("Najpierw zaznacz obiekty, które mają tworzyć grupę"))
+            self.say("First select the objects that should form the group")
             return
-        name, ok = QInputDialog.getText(self.win, _t("Nowa grupa"), _t("Nazwa zestawu z {0} obiektów:").format(len(self.sel)))
+        name, ok = QInputDialog.getText(self.win, "New group", "Name of the set of {0} objects:".format(len(self.sel)))
         name = re.sub(r'[\\/:*?"<>|]', "_", name).strip(" .")
         if not ok or not name:
             return
         f = GROUPS / f"{name}.json"
-        if f.exists() and QMessageBox.question(self.win, _t("Zastąpić?"), _t("Grupa „{0}” już jest. Zastąpić ją?").format(name)) != QMessageBox.Yes:
+        if f.exists() and QMessageBox.question(self.win, "Replace?", "Group “{0}” already exists. Replace it?".format(name)) != QMessageBox.Yes:
             return
         self.make_group(name)
 
@@ -844,11 +831,11 @@ class ObjectTools(Ext):
         (GROUPS / f"{name}.json").write_text(json.dumps(
             ob.group_dump(self.lv, [self.objs[i] for i in sorted(self.sel)]), indent=1), "utf-8")
         self._load_groups(name)
-        self.say(_t("Zapisano grupę „{0}”. Wstawisz ją narzędziem „Wstaw grupę”, także na innych mapach.").format(name))
+        self.say("Saved group “{0}”. Insert it with the “Insert group” tool, on other maps too.".format(name))
 
     def remove_group(self):
         n = self.group.currentText()
-        if n and QMessageBox.question(self.win, _t("Usunąć grupę?"), _t("Usunąć z dysku grupę „{0}”? Obiekty na mapach zostaną.").format(n)
+        if n and QMessageBox.question(self.win, "Delete group?", "Delete group “{0}” from disk? Objects on maps will stay.".format(n)
                                       ) == QMessageBox.Yes:
             (GROUPS / f"{n}.json").unlink(missing_ok=True)
             self._load_groups()
@@ -886,7 +873,7 @@ class ObjectTools(Ext):
                 P = np.array(self.pts + ([p] if p else [])).reshape(-1, 2)
                 self.view.lines = [(self.ground(P[:, 0], P[:, 1], 0.5), YELLOW, False)] if len(P) > 1 else []
                 if made:
-                    self.say(_t("{0} obiektów, {1:.0f} m").format(len(made), np.hypot(*np.diff(P, axis=0).T).sum()))
+                    self.say("{0} objects, {1:.0f} m".format(len(made), np.hypot(*np.diff(P, axis=0).T).sum()))
 
     def hover(self, p):
         if self.view.gizmo and not self.giz:
@@ -904,7 +891,7 @@ class ObjectTools(Ext):
     def press(self, x, z, mods):
         t, ctrl, shift = self.tool, bool(mods & Qt.ControlModifier), bool(mods & Qt.ShiftModifier)
         if self.lib is None:
-            self.say(_t("Biblioteka obiektów jeszcze się wczytuje"))
+            self.say("The object library is still loading")
             return
         if t == "obj":
             k = self.gizmo.find(self._cursor()) if self.view.gizmo and not shift else None
@@ -912,7 +899,7 @@ class ObjectTools(Ext):
                 s = sorted(self.sel)
                 if ctrl and self.gizmo.mode == MOVE:        # kopia zostaje w ręku, oryginał na miejscu
                     before, n = self.state(), len(self.objs)
-                    self.objs = self.objs + [ob.replace(self.objs[i], src=-1) for i in s]
+                    self.objs = self.objs + [ob.replace(self.objs[i], src=-1, where=None) for i in s]
                     self.sel = set(range(n, len(self.objs)))
                     self.refresh()
                     s = sorted(self.sel)
@@ -942,7 +929,7 @@ class ObjectTools(Ext):
                 self.view.set_ghost([])
                 self.refresh()
             else:
-                self.say(_t("Najpierw wybierz coś z listy"))
+                self.say("First choose something from the list")
         elif t == "objline":
             if not self.pts or math.dist((x, z), self.pts[-1]) > 0.5:
                 self.pts.append((x, z))
@@ -952,7 +939,7 @@ class ObjectTools(Ext):
             names = self.pal_names()
             if not names:
                 self.busy = None
-                self.say(_t("Dodaj do listy pędzla przynajmniej jeden obiekt"))
+                self.say("Add at least one object to the brush list")
                 return
             low = {n.lower() for n in names}
             near = [i for i, n in enumerate(self.names) if n in low]
@@ -1020,7 +1007,7 @@ class ObjectTools(Ext):
             m["on"] = True
             if m["copy"]:
                 s, n = sorted(self.sel), len(self.objs)
-                self.objs = self.objs + [ob.replace(self.objs[i], src=-1) for i in s]
+                self.objs = self.objs + [ob.replace(self.objs[i], src=-1, where=None) for i in s]
                 self.sel = set(range(n, len(self.objs)))
                 self.refresh()
             m["ids"] = np.array(sorted(self.sel))
@@ -1078,7 +1065,7 @@ class ObjectTools(Ext):
         self.view.set_ghost([])
         if new:
             self.add(new)
-            self.say(_t("Postawiono {0} obiektów. Ctrl+Z cofa.").format(len(new)))
+            self.say("Placed {0} objects. Ctrl+Z undoes it.".format(len(new)))
         self.view.update()
 
     def double(self, x, z):
@@ -1126,7 +1113,7 @@ class ObjectTools(Ext):
         t, self.turned = self.turned, None
         if t and t["way"] < 4 and self.tool == "objadd":    # samo kliknięcie: następna oś
             self.spin_axis.setCurrentIndex((self.spin_axis.currentIndex() + 1) % 3)
-            self.say(_t("Oś obrotu: {0}").format(self.spin_axis.currentText()))
+            self.say("Rotation axis: {0}".format(self.spin_axis.currentText()))
         self._marks()
         self._ghost()
 
@@ -1220,9 +1207,9 @@ class ObjectTools(Ext):
     # ---- duże operacje ----
     def _ready(self):
         if not self.lv:
-            self.say(_t("Najpierw otwórz albo utwórz mapę"))
+            self.say("First open or create a map")
         elif self.lib is None:
-            self.say(_t("Biblioteka obiektów jeszcze się wczytuje"))
+            self.say("The object library is still loading")
         else:
             return True
         return False
@@ -1252,31 +1239,31 @@ class CheckDialog(QDialog):
     def __init__(self, tools: ObjectTools, found):
         super().__init__(tools.win)
         self.t, self.found = tools, found
-        self.setWindowTitle(_t("Kontrola mapy: {0} uwag").format(len(found)))
+        self.setWindowTitle("Map check: {0} issues".format(len(found)))
         self.resize(620, 520)
         lay = QVBoxLayout(self)
         kinds = {}
         for p in found:
             kinds[p.kind] = kinds.get(p.kind, 0) + 1
         self.kind = QComboBox()
-        self.kind.addItem(_t("Wszystko ({0})").format(len(found)), "")
+        self.kind.addItem("Everything ({0})".format(len(found)), "")
         for k in kinds:
             self.kind.addItem(f"{k} ({kinds[k]})", k)
         self.kind.currentIndexChanged.connect(self.fill)
         lay.addWidget(self.kind)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels([_t("Rodzaj"), _t("Co"), _t("Gdzie")])
+        self.table.setHorizontalHeaderLabels(["Type", "What", "Where"])
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.cellDoubleClicked.connect(lambda r, _: self.go(r))
         lay.addWidget(self.table)
-        lay.addWidget(QLabel(_t("Dwuklik pokazuje miejsce. To podpowiedzi: obiekt może wisieć celowo, np. na ścianie."), wordWrap=True))
+        lay.addWidget(QLabel("Double-click shows the place. These are hints: an object may hang on purpose, e.g. on a wall.", wordWrap=True))
         row = QHBoxLayout()
-        self.fix = QPushButton(_t("Zaznacz wszystkie z listy"), clicked=self.mark)
+        self.fix = QPushButton("Select all from the list", clicked=self.mark)
         row.addWidget(self.fix)
         row.addStretch(1)
-        row.addWidget(QPushButton(_t("Zamknij"), clicked=self.close))
+        row.addWidget(QPushButton("Close", clicked=self.close))
         lay.addLayout(row)
         self.src = list(tools.objs)
         self.fill()
@@ -1323,44 +1310,44 @@ class BuildingsDialog(QDialog):
         from .app import buttons, pixmap
         super().__init__(tools.win)
         self.t, self.lv, self.lib, self.out, self.worker = tools, tools.lv, tools.lib, [], None
-        self.setWindowTitle(_t("Budynki z OpenStreetMap"))
+        self.setWindowTitle("Buildings from OpenStreetMap")
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
         lay.addLayout(left)
         f = QFormLayout()
         left.addLayout(f)
-        self.coords = QLineEdit(placeholderText=_t("52.2297, 21.0122 albo link z Map Google"))
+        self.coords = QLineEdit(placeholderText="52.2297, 21.0122 or a Google Maps link")
         if self.lv.geo:
             self.coords.setText("{:.6f}, {:.6f}".format(*self.lv.geo))
-        f.addRow(_t("Środek mapy"), self.coords)
-        self.get = QPushButton(_t("Pobierz obrysy"), clicked=self.download)
+        f.addRow("Map centre", self.coords)
+        self.get = QPushButton("Download outlines", clicked=self.download)
         self.get.setAutoDefault(False)
         f.addRow("", self.get)
         self.style = QComboBox()
         n = {k: len(ob.house_palette(self.lib, v)) for k, v in self.lib.by_level.items()}
         for k in sorted((k for k in n if n[k] >= 8), key=lambda k: k):
-            self.style.addItem(_t("{0} ({1} budynków)").format(k.replace('_', ' '), n[k]), k)
+            self.style.addItem("{0} ({1} buildings)".format(k.replace('_', ' '), n[k]), k)
         i = self.style.findData("operation_fading_reach")
         self.style.setCurrentIndex(max(i, 0))
         self.style.currentIndexChanged.connect(self._style)
-        f.addRow(_t("Budynki jak na mapie"), self.style)
-        self.info = QLabel("" if self.lv.geo else _t("Ta mapa nie ma zapisanego położenia. Podaj środek prawdziwego miejsca. Północ mapy musi być "
-                                                     "prawdziwą północą, a skala 1:1."), wordWrap=True)
+        f.addRow("Buildings as on map", self.style)
+        self.info = QLabel("" if self.lv.geo else ("This map has no saved location. Enter the centre of the real place. Map "
+                                                   "north must be true north and the scale 1:1."), wordWrap=True)
         self.pal = QListWidget()
         self.pal.itemChanged.connect(lambda *_: self.redraw())
-        left.addWidget(QLabel(_t("Odznacz budynki, których nie chcesz:")))
+        left.addWidget(QLabel("Untick the buildings you do not want:"))
         left.addWidget(self.pal)
-        self.flat = QCheckBox(_t("Wyrównaj teren pod budynkami"), checked=True)
-        self.clear = QCheckBox(_t("Usuń stamtąd drzewa i trawę"), checked=True)
-        self.free = QCheckBox(_t("Pomiń miejsca, gdzie już coś stoi"), checked=True)
+        self.flat = QCheckBox("Level the terrain under buildings", checked=True)
+        self.clear = QCheckBox("Remove trees and grass from there", checked=True)
+        self.free = QCheckBox("Skip places where something already stands", checked=True)
         self.free.toggled.connect(lambda *_: self.redraw())
         for c in (self.flat, self.clear, self.free):
             left.addWidget(c)
         left.addWidget(self.info)
-        note = QLabel(_t("Obrysy: © autorzy OpenStreetMap, licencja ODbL. Podaj to źródło w opisie mapy."), wordWrap=True)
+        note = QLabel("Outlines: © OpenStreetMap contributors, ODbL licence. Credit this source in the map description.", wordWrap=True)
         note.setStyleSheet("color:gray")
         left.addWidget(note)
-        self.box = buttons(self, _t("Postaw budynki"))
+        self.box = buttons(self, "Place buildings")
         self.box.button(QDialogButtonBox.Ok).setEnabled(False)
         left.addWidget(self.box)
         n = self.lv.color.shape[0]
@@ -1407,7 +1394,7 @@ class BuildingsDialog(QDialog):
     def redraw(self):
         if not self.out:
             if self.worker and self.get.isEnabled():
-                self.info.setText(_t("W tym miejscu OpenStreetMap nie ma budynków."))
+                self.info.setText("OpenStreetMap has no buildings here.")
             return
         names = [self.pal.item(i).data(Qt.UserRole) for i in range(self.pal.count()) if self.pal.item(i).checkState() == Qt.Checked]
         self.objs, skip = ob.buildings(self.lv, self.lib, self.out, names)
@@ -1430,7 +1417,7 @@ class BuildingsDialog(QDialog):
             p.drawPolygon(poly(ob.footprint(o, self.lib.bounds(o.name.lower()))))
         p.end()
         self.view.setPixmap(px)
-        self.info.setText(_t("Obrysów: {0}. Postawię {1} budynków. Bez pasującego modelu: {2} (czerwony obrys).").format(len(self.out), len(self.objs), skip) + (_t(" Zajęte miejsca: {0}.").format(busy) if busy else ""))
+        self.info.setText("Outlines: {0}. {1} buildings will be placed. No matching model: {2} (red outline).".format(len(self.out), len(self.objs), skip) + (" Occupied places: {0}.".format(busy) if busy else ""))
         self.box.button(QDialogButtonBox.Ok).setEnabled(bool(self.objs))
 
     def done(self, r):
@@ -1456,4 +1443,4 @@ class BuildingsDialog(QDialog):
         QApplication.restoreOverrideCursor()
         t.win._select_tool("obj")
         t.add(self.objs, st, select=True)
-        t.say(_t("Postawiono {0} budynków. Ctrl+Z cofa całość.").format(len(self.objs)))
+        t.say("Placed {0} buildings. Ctrl+Z undoes everything.".format(len(self.objs)))

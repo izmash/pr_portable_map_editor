@@ -3,7 +3,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtCore import QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QShortcut
@@ -14,7 +14,7 @@ from bf2map import app as A, objects as ob, snap, ui_objects
 
 lvl, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(exist_ok=True)
-A.BACKUPS, A.SETTINGS, ui_objects.GROUPS = out / "kopie", out / "ustawienia.json", out / "grupy"
+A.BACKUPS, A.SETTINGS, ui_objects.GROUPS = out / "kopie", out / "settings.json", out / "grupy"
 q = QApplication([])
 q.setStyle("Fusion")
 q.setStyleSheet(A.STYLE)

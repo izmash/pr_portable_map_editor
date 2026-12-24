@@ -8,14 +8,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 from . import staticmesh as sm
 from .edit import polygon_distance
-from .level import Backup, Level
+from .level import Backup, Level, state_file
 
 SINK = 0.25                    # kępy PR są zagłębione o 25 cm (sprawdzone na Fading Reach)
 MAX_CHUNK = 65535              # indeksy 16-bitowe: limit wierzchołków na materiał
-STATE_FILE = "Editor/pola_map_edytor.json"
+STATE_FILE = "Editor/bf2pme_fields.json"
 
 
 @dataclass
@@ -132,7 +131,7 @@ def pivot(lv: Level, f: Field) -> tuple[float, float, float]:
 def build_mesh(lv: Level, f: Field, crop: Crop) -> tuple[sm.StaticMesh, tuple[float, float, float]]:
     """Scala kępy w jeden mesh. Każdy wierzchołek opada na teren, więc nic nie wisi w powietrzu."""
     if not f.clumps:
-        raise ValueError(_t("Pole {0} jest puste").format(f.name))
+        raise ValueError("Field {0} is empty".format(f.name))
     src, (px, py, pz) = crop.mesh, pivot(lv, f)
     lod = src.geoms[0][0]
     P, N, T = (src.offset(u) for u in (sm.USAGE_POSITION, sm.USAGE_NORMAL, sm.USAGE_TANGENT))
@@ -175,7 +174,7 @@ def _con(name: str) -> str:
 
 ObjectTemplate.create SimpleObject {name}
 ObjectTemplate.saveInSeparateFile 1
-ObjectTemplate.creator "map_edytor"
+ObjectTemplate.creator "bf2pme"
 ObjectTemplate.geometry {name}
 
 include {name}.tweak
@@ -190,8 +189,8 @@ GeometryTemplate.maxTextureRepeat 16
 GeometryTemplate.glowing 0
 GeometryTemplate.noLighting 0
 ObjectTemplate.activeSafe SimpleObject {name}
-ObjectTemplate.creator "map_edytor"
-ObjectTemplate.modifiedByUser "map_edytor"
+ObjectTemplate.creator "bf2pme"
+ObjectTemplate.modifiedByUser "bf2pme"
 ObjectTemplate.saveInSeparateFile 1
 ObjectTemplate.cullRadiusScale 7
 ObjectTemplate.geometry {name}
@@ -212,7 +211,7 @@ def read_clumps(text: str, crops: dict[str, Crop]) -> tuple[dict[str, np.ndarray
         if name in crops and p:
             r = re.search(r"rotation\s+([-\d.eE]+)/", m[0], re.I)
             found.setdefault(name, []).append((float(p[1]), float(p[3]), float(r[1]) if r else 0.0))
-        elif not name.startswith("pole_"):
+        elif not name.startswith(("pole_", "field_")):
             rest.append(m[0].strip())
     return {k: np.array(v) for k, v in found.items()}, "\n\n".join(rest)
 
@@ -241,15 +240,15 @@ def cluster(pts: np.ndarray, dist: float) -> np.ndarray:
 def unique_name(level: str, fields: list[Field]) -> str:
     used = {f.name for f in fields}
     i = 1
-    while f"pole_{level}_{i:02d}" in used:
+    while f"field_{level}_{i:02d}" in used:
         i += 1
-    return f"pole_{level}_{i:02d}"
+    return f"field_{level}_{i:02d}"
 
 
 def load_state(lv: Level, crops: dict[str, Crop]) -> list[Field]:
     """Pola zapisane przez edytor albo pojedyncze kępy z istniejącego Fields.con."""
     out: list[Field] = []
-    f = lv.path / STATE_FILE
+    f = state_file(lv.path, STATE_FILE)
     if f.exists():
         for d in json.loads(f.read_text("utf-8")):
             out.append(Field(d["name"], d["crop"], {tuple(c[:2]): tuple(c[2:]) for c in d["clumps"]}))
@@ -274,7 +273,7 @@ def export(lv: Level, fields: list[Field], crops: dict[str, Crop], bk: Backup, l
     src = p / "Fields.con"
     rest = read_clumps(src.read_bytes().decode("latin-1"), crops)[1] if src.exists() else ""
     old = p / STATE_FILE
-    base = p / "objects" / "staticobjects" / "pola"
+    base = p / "objects" / "staticobjects" / "fields"
     if old.exists():
         keep = {f.name for f in fields}
         for d in json.loads(old.read_text("utf-8")):      # usuwa tylko pliki, które sam utworzył
@@ -291,7 +290,7 @@ def export(lv: Level, fields: list[Field], crops: dict[str, Crop], bk: Backup, l
         bk.keep(d / "Meshes" / f"{f.name}.staticmesh").write_bytes(data)
         for ext, text in (("con", _con(f.name)), ("tweak", _tweak(f.name))):
             bk.keep(d / f"{f.name}.{ext}").write_bytes(text.replace("\n", "\r\n").encode("latin-1"))
-        runs.append(f"run /objects/staticobjects/pola/{f.name}/{f.name}.con")
+        runs.append(f"run /objects/staticobjects/fields/{f.name}/{f.name}.con")
         objs.append(f"rem *** {f.name} ***\nObject.create {f.name}\nObject.absolutePosition {x:.3f}/{y:.3f}/{z:.3f}\n"
                     f"Object.rotation 0.0/0.0/0.0\nObject.layer {layer}\n")
     text = "if v_arg1 == BF2Editor\nconsole.allowMultipleFileLoad 0\n" + "\n".join(runs)
@@ -308,7 +307,7 @@ def export(lv: Level, fields: list[Field], crops: dict[str, Crop], bk: Backup, l
 def hook_missing(lv: Level) -> bool:
     """Pola zrobione tutaj, ale BF2Editor usunął z Init.con ich wczytywanie."""
     f = lv.path / "Init.con"
-    return ((lv.path / "Fields.con").exists() and (lv.path / STATE_FILE).exists() and f.exists()
+    return ((lv.path / "Fields.con").exists() and state_file(lv.path, STATE_FILE).exists() and f.exists()
             and not re.search(r"^\s*run\s+Fields\.con", f.read_bytes().decode("latin-1"), re.I | re.M))
 
 

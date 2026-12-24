@@ -5,7 +5,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QColorDialog, QGridLayout, QHBoxLayout, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
 
-from .i18n import _t
 
 START = [(78, 88, 48), (104, 104, 58), (136, 124, 78), (110, 95, 60), (92, 74, 54), (62, 50, 38), (176, 156, 116), (128, 122, 112),
          (84, 82, 78), (216, 220, 224)]          # trawa, sucha trawa, ścierń, ziemia, glina, błoto, piasek, skała, asfalt, śnieg
@@ -15,7 +14,7 @@ ROW, LIMIT = 8, 40
 def colors(cfg: dict) -> list[tuple[int, int, int]]:
     """Zapisana paleta. Zepsute wpisy są pomijane, a bez zapisu zostają kolory na start."""
     out = []
-    for c in cfg["paleta"] if isinstance(cfg.get("paleta"), list) else START:
+    for c in cfg["palette"] if isinstance(cfg.get("palette"), list) else START:
         if isinstance(c, (list, tuple)) and len(c) == 3 and all(isinstance(v, int) and 0 <= v <= 255 for v in c):
             out.append(tuple(c))
     return out[:LIMIT]
@@ -29,8 +28,8 @@ class Palette(QWidget):
         self.win = win
         lay, row = QVBoxLayout(self), QHBoxLayout()
         lay.setContentsMargins(0, 0, 0, 0)
-        self.now = QPushButton(_t("Wybierz kolor…"), clicked=self.pick)
-        self.keep = QPushButton(_t("Dodaj do palety"), clicked=self.add)
+        self.now = QPushButton("Choose colour…", clicked=self.pick)
+        self.keep = QPushButton("Add to palette", clicked=self.add)
         row.addWidget(self.now), row.addWidget(self.keep)
         lay.addLayout(row)
         self.grid = QGridLayout()
@@ -47,7 +46,7 @@ class Palette(QWidget):
         self.cells = []
         C = colors(self.win.cfg)
         for i, c in enumerate(C):
-            b = QToolButton(toolTip=_t("{0}, {1}, {2}. Prawy przycisk usuwa z palety.").format(*c))
+            b = QToolButton(toolTip="{0}, {1}, {2}. Right-click removes it from the palette.".format(*c))
             b.setFixedSize(30, 24)
             b.clicked.connect(lambda _=0, c=c: self.win._set_tint(c))
             b.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -66,7 +65,7 @@ class Palette(QWidget):
             b.setStyleSheet("QToolButton { background: rgb(%d,%d,%d); border: %s; border-radius: 3px; }" % (*c, "2px solid #ffffff" if c == t else "1px solid #303030"))
 
     def pick(self):
-        c = QColorDialog.getColor(QColor(*self.win.tint), self, _t("Kolor pędzla"))
+        c = QColorDialog.getColor(QColor(*self.win.tint), self, "Brush colour")
         if c.isValid():
             self.win._set_tint((c.red(), c.green(), c.blue()))
 
@@ -78,11 +77,11 @@ class Palette(QWidget):
 
     def _menu(self, at, c):
         m = QMenu(self)
-        m.addAction(_t("Usuń z palety"), lambda: self.remove(c))
+        m.addAction("Remove from palette", lambda: self.remove(c))
         m.exec(at)
 
     def _store(self, C):
-        self.win.cfg["paleta"] = [list(c) for c in C]
+        self.win.cfg["palette"] = [list(c) for c in C]
         self.win._save_cfg()
         for p in self.win.palettes:
             p.fill()

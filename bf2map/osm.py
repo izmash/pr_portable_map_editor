@@ -7,14 +7,12 @@ from dataclasses import dataclass, field
 import numpy as np
 import requests
 
-from .i18n import _t
 from . import edit, roads
 from .geo import HEADERS, Frame, GeoError, Progress
-from .level import Level
 
 SERVERS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter",
            "https://overpass.kumi.systems/api/interpreter")
-ATTRIBUTION = _t("Drogi: © autorzy OpenStreetMap, licencja ODbL")
+ATTRIBUTION = "Roads: © OpenStreetMap contributors, ODbL licence"
 PREFIX = "osm_"
 
 
@@ -28,14 +26,14 @@ class Kind:
 
 
 KINDS = [
-    Kind("main", _t("Główne"), "paved1lane", 6),
-    Kind("local", _t("Lokalne"), "city_temp_road_6m", 5),
-    Kind("street", _t("Ulice i dojazdy"), "RR_Suburbs_XP2", 4),
-    Kind("cobble", _t("Brukowane"), "stoneroad_qinling", 3),
-    Kind("gravel", _t("Szutrowe"), "gravel_road_xpack", 2),
-    Kind("dirt", _t("Gruntowe i polne"), "dirtroad", 1),
-    Kind("drive", _t("Podjazdy i alejki parkingów"), "RR_Suburbs_XP2", 0, False),
-    Kind("path", _t("Ścieżki i chodniki"), "dirt_path_xpack", 0, False),
+    Kind("main", "Main", "paved1lane", 6),
+    Kind("local", "Local", "city_temp_road_6m", 5),
+    Kind("street", "Streets and access roads", "RR_Suburbs_XP2", 4),
+    Kind("cobble", "Cobbled", "stoneroad_qinling", 3),
+    Kind("gravel", "Gravel", "gravel_road_xpack", 2),
+    Kind("dirt", "Dirt and field tracks", "dirtroad", 1),
+    Kind("drive", "Driveways and parking aisles", "RR_Suburbs_XP2", 0, False),
+    Kind("path", "Paths and pavements", "dirt_path_xpack", 0, False),
 ]
 BY_KEY = {k.key: k for k in KINDS}
 
@@ -85,9 +83,9 @@ def fetch(fr: Frame, half: float, progress: Progress = lambda s: None, what: str
     lon, lat = fr.lonlat(x, z)
     box = f"{lat.min():.6f},{lon.min():.6f},{lat.max():.6f},{lon.max():.6f}"
     query = f'[out:json][timeout:40];way["{what}"]({box});out tags geom;'
-    err = _t("brak odpowiedzi")
+    err = "no response"
     for i, url in enumerate((SERVERS[0], *SERVERS)):
-        progress(_t("Pobieram z OpenStreetMap ({0})").format(url.split('/')[2]))
+        progress("Downloading from OpenStreetMap ({0})".format(url.split('/')[2]))
         try:
             r = requests.post(url, data={"data": query}, headers=HEADERS, timeout=(10, 60))
             if r.status_code == 200 and "json" in r.headers.get("content-type", ""):
@@ -96,12 +94,12 @@ def fetch(fr: Frame, half: float, progress: Progress = lambda s: None, what: str
                     return [w for w in d["elements"] if len(w.get("geometry", ())) > 1]
                 err = d["remark"]
             else:
-                err = _t("serwer zajęty ({0})").format(r.status_code)
+                err = "server busy ({0})".format(r.status_code)
         except (requests.RequestException, ValueError) as ex:
             err = type(ex).__name__
         if i == 0:
             time.sleep(3)
-    raise GeoError(_t("Nie udało się pobrać danych z OpenStreetMap: {0}. Spróbuj za kilka minut.").format(err))
+    raise GeoError("Could not download data from OpenStreetMap: {0}. Try again in a few minutes.".format(err))
 
 
 def outlines(ways: list[dict], fr: Frame, half: float) -> list[np.ndarray]:
@@ -361,7 +359,7 @@ def shape(st: edit.Stroke, new: list[roads.Road], templates: dict[str, roads.Tem
     lock = np.zeros_like(st.lv.height, bool) if terrain else None
     for i, r in enumerate(new):
         if i % 10 == 0:
-            progress(_t("Układam drogi: {0}/{1}").format(i, len(new)))
+            progress("Laying roads: {0}/{1}".format(i, len(new)))
         t = templates[r.template.lower()]
         if terrain:
             roads.conform(st, r, t, shoulder, smooth, lock)

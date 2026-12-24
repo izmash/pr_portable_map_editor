@@ -1,7 +1,7 @@
 """Próba okna: malowanie detalem z kolorem z palety. Użycie: python tests/gui_palette.py <kopia mapy> <folder na zrzuty>"""
 import json, sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
@@ -44,7 +44,7 @@ w._set_tint((1, 2, 3)); w.layer_list.setCurrentRow((i + 1) % 6); hold(c, .05, Qt
 w.color_from.setCurrentIndex(0); w._set_tint((1, 2, 3)); hold(c, .05, Qt.ControlModifier); assert w.tint == (1, 2, 3); w.color_from.setCurrentIndex(1)
 # dodawanie, wspólna paleta, usuwanie, zapis ustawień
 n = len(P.cells); QTest.mouseClick(P.keep, Qt.LeftButton); spin(.1)
-assert len(P.cells) == n + 1 == len(w.palettes[1].cells) and not P.keep.isEnabled(); cfg = json.loads(A.SETTINGS.read_text("utf-8")); assert cfg["paleta"][-1] == [1, 2, 3] and cfg["kolor_z_palety"] is True
+assert len(P.cells) == n + 1 == len(w.palettes[1].cells) and not P.keep.isEnabled(); cfg = json.loads(A.SETTINGS.read_text("utf-8")); assert cfg["palette"][-1] == [1, 2, 3] and cfg["palette_colour"] is True
 tool("color"); shot("3_maluj_kolorem"); assert w.palettes[1].isVisible(); QTest.mouseClick(w.palettes[1].cells[0], Qt.LeftButton); assert w.tint == up.START[0]
 hold(c, 1.0); assert np.abs(lv.color[px].astype(int) - up.START[0]).max() <= 1 and lv.weights[px].argmax() == i
 P.remove((1, 2, 3)); spin(.1); assert len(P.cells) == n

@@ -15,10 +15,10 @@ from typing import NamedTuple
 import numpy as np
 
 from . import edit, roads
-from .level import Backup, Level
+from .level import Backup, Level, state_file
 
-STATE_FILE, CON = "Editor/skrzyzowania_map_edytor.json", "Skrzyzowania.con"
-PREFIX = "skrzyzowanie_"
+STATE_FILE, CON = "Editor/bf2pme_junctions.json", "Junctions.con"
+PREFIX = "junction_"
 VERSION = 2                                     # rośnie, gdy zmienia się sposób liczenia siatek
 FADE = 2.5                                      # metry, na których łata przechodzi w drogę
 
@@ -509,7 +509,7 @@ def level_ground(st: edit.Stroke, sh: Shape, shoulder: float = 4.0):
 
 # ---------------------------------------------------------------- pliki
 def load_state(lv: Level) -> list[Junction]:
-    f = lv.path / STATE_FILE
+    f = state_file(lv.path, STATE_FILE)
     if not f.exists():
         return []
     out = []
@@ -522,8 +522,8 @@ def load_state(lv: Level) -> list[Junction]:
 
 def outdated(lv: Level) -> bool:
     """Siatki z wcześniejszej wersji edytora, do policzenia od nowa przy zapisie."""
-    f = lv.path / CON
-    return f.exists() and "loadMesh" in (t := f.read_text("latin-1")) and f"ksztalt {VERSION} " not in t
+    f = state_file(lv.path, CON)
+    return f.exists() and "loadMesh" in (t := f.read_text("latin-1")) and not re.search(rf"(?:ksztalt|shape) {VERSION} ", t)
 
 
 def shapes(js: list[Junction], rs, templates, looks) -> tuple[dict[Junction, Shape], list[Junction]]:
@@ -547,13 +547,13 @@ def holes(sh: dict[Junction, Shape]) -> dict[str, list[np.ndarray]]:
     return out
 
 
-_HOOK = re.compile(r"^[ \t]*run[ \t]+/?Skrzyzowania\.con", re.I | re.M)
+_HOOK = re.compile(r"^[ \t]*run[ \t]+/?(?:Skrzyzowania|Junctions)\.con", re.I | re.M)
 
 
 def hook_missing(lv: Level) -> bool:
     """BF2Editor pisze Init.con od nowa i gubi wpis o skrzyżowaniach."""
     f = lv.path / "Init.con"
-    return (lv.path / CON).exists() and f.exists() and not _HOOK.search(f.read_bytes().decode("latin-1"))
+    return state_file(lv.path, CON).exists() and f.exists() and not _HOOK.search(f.read_bytes().decode("latin-1"))
 
 
 def hook(lv: Level, bk: Backup) -> bool:
@@ -579,7 +579,7 @@ def export(lv: Level, js: list[Junction], sh: dict[Junction, Shape], looks, bk: 
     p = lv.path
     if not built and not (p / CON).exists() and not js:
         return 0
-    text, keep = f"rem *** Skrzyzowania z edytora map, ksztalt {VERSION} ***\n\n", set()
+    text, keep = f"rem *** Junctions made by BF2 Portable Map Editor, shape {VERSION} ***\n\n", set()
     (p / "Roads").mkdir(exist_ok=True)
     for i, (name, m, data) in enumerate(built, 1):
         f = p / "Roads" / f"{PREFIX}{i}_compiled.mesh"

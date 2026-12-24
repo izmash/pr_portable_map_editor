@@ -12,7 +12,6 @@ import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .i18n import _t
 from .level import Backup, Level
 from .objects import Problem
 
@@ -29,9 +28,10 @@ ORDER = {
           "setControlPointName", "radius", "team", "controlPointId", "unableToChangeTeam", "timeToGetControl",
           "timeToLoseControl", "areaValueTeam1", "areaValueTeam2", "MinimapNameOffset", "supplyGroupId", "hoistMinMax"],
     "O": ["modifiedByUser", "isNotSaveable", "hasMobilePhysics", "setObjectTemplate", "minSpawnDelay", "maxSpawnDelay",
-          "spawnDelayAtStart", "TimeToLive", "Distance", "team", "teamOnVehicle"],
+          "spawnDelayAtStart", "TimeToLive", "Distance", "maxNrOfObjectSpawned", "holdObject", "team", "teamOnVehicle"],
     "S": ["modifiedByUser", "isNotSaveable", "setSpawnPositionOffset", "setGroup", "setControlPointId",
-          "setAllowSpawnCloseToVehicle"]}
+          "setAIEnterOnSpawn", "setOnlyForAI", "setOnlyForHuman", "setEnterOnSpawn", "setSpawnAsParaTroper", "setScatterSpawnPositions",
+          "setSpawnPreventionDelay", "setAllowSpawnCloseToVehicle"]}
 
 
 @dataclass(frozen=True)
@@ -325,7 +325,7 @@ def _patch(text: str, old: Game, new: Game) -> str | None:
         diff = {n: i for n, i in B.items() if A.get(n) != i}
         out = [diff.pop(i.name, i) for i in have if i.name not in gone]
         return tuple(out) + tuple(diff.values())
-    return dump(replace(g, items=merge(g.items, old.items, new.items), areas=merge(g.areas, old.areas, new.areas))) + tail
+    return dump(replace(g, manager=new.manager if new.manager != old.manager else g.manager, items=merge(g.items, old.items, new.items), areas=merge(g.areas, old.areas, new.areas))) + tail
 
 
 def _objects(text: str) -> list[str]:
@@ -481,6 +481,18 @@ def new_area(g: Game, l: Layer, pts, team: int = 0) -> Area:
     return Area(f"CombatArea_{i}_{l.name}", tuple((round(float(x), 3), round(float(z), 3)) for x, z in pts), team, 4, l.id, team > 0)
 
 
+def manager(g: Game, key: str, default):
+    """Setting of all combat areas of the map, e.g. timeAllowedOutside."""
+    return next((l.split()[1] for l in g.manager if l.lower().startswith(f"combatareamanager.{key.lower()} ") and len(l.split()) > 1), default)
+
+
+def set_manager(g: Game, key: str, value) -> Game:
+    line, k = f"CombatAreaManager.{key} {value}", f"combatareamanager.{key.lower()} "
+    if any(l.lower().startswith(k) for l in g.manager):
+        return replace(g, manager=tuple(line if l.lower().startswith(k) else l for l in g.manager))
+    return replace(g, manager=g.manager + (line,))
+
+
 def copy_layer(g: Game, src: Layer, dst: Layer) -> Game:
     """Kopiuje całą zawartość warstwy do innej, z nowymi nazwami. Numery flag zostają, bo warstwy nie grają razem."""
     ren = lambda n: re.sub(re.escape(src.name), dst.name.lower(), n, flags=re.I) if src.name.lower() in n.lower() else f"{n}_{dst.name.lower()}"
@@ -513,92 +525,91 @@ def check(g: Game, known=None) -> list[Problem]:
         ids = {f.id for f in flags}
 
         def say(text, i=None):
-            out.append(Problem(_t("Rozgrywka {0}").format(l.name), text, *((i.pos[0], i.pos[2]) if i else (0.0, 0.0))))
+            out.append(Problem("Gameplay {0}".format(l.name), text, *((i.pos[0], i.pos[2]) if i else (0.0, 0.0))))
         if not flags:
-            say(_t("nie ma ani jednej flagi"))
+            say("there is not a single flag")
             continue
         dup = {f.id for f in flags if sum(q.id == f.id for q in flags) > 1}
         for f in flags:
             if f.id in dup:
-                say(_t("{0}: numer flagi {1} jest użyty więcej niż raz").format(f.name, f.id), f)
+                say("{0}: flag number {1} is used more than once".format(f.name, f.id), f)
             if f.name != f.name.lower() or not f.name.startswith("cpname_"):
-                say(_t("{0}: nazwa flagi powinna być małymi literami i zaczynać się od cpname_").format(f.name), f)
+                say("{0}: the flag name should be lowercase and start with cpname_".format(f.name), f)
         for i in g.of(l.id):
             if i.kind != "C" and i.id not in ids:
-                say(_t("{0}: przypisany do flagi nr {1}, której nie ma w tej warstwie").format(i.name, i.id), i)
+                say("{0}: assigned to flag no. {1}, which is not in this layer".format(i.name, i.id), i)
             if i.kind == "O" and known:
                 for v in i.vehicles.values():
                     if not known(v):
-                        say(_t("{0}: w modzie nie ma pojazdu {1}").format(i.name, v), i)
+                        say("{0}: the mod has no vehicle {1}".format(i.name, v), i)
         M = mains(flags)
         if set(l.modes) & {"gpm_cq", "gpm_skirmish", "gpm_insurgency", "gpm_vehicles"}:
             for t in (1, 2):
                 if not M[t] and not (l.modes == ("gpm_insurgency",)):
-                    say(_t("drużyna {0} nie ma bazy głównej").format(t))
+                    say("team {0} has no main base".format(t))
                 for m in M[t]:
                     if not any(i.kind == "S" and i.id == m.id for i in g.of(l.id)):
-                        say(_t("{0}: baza główna nie ma żadnego punktu odrodzenia").format(m.name), m)
+                        say("{0}: the main base has no spawn point".format(m.name), m)
         areas = [a for a in g.areas if a.layer in (l.id, 1)]
         if not any(a.team == 0 or not a.inverted for a in areas):
-            say(_t("nie ma granicy mapy (obszar dla obu drużyn)"))
+            say("there is no map border (area for both teams)")
         if "gpm_cq" not in l.modes:
             continue
         R = routes(flags)
         if not R:
-            say(_t("żadna flaga nie ma ustawionej kolejności"))
+            say("no flag has its order set")
             continue
         first = min((s[0] for f in flags if not f.main and (s := split(f.sgid))), default=0)
         for m in M[1]:
             if m.sgid != 1 and not (first == 1 and m.sgid == -1):
-                say(_t("{0}: baza drużyny 1 powinna mieć supplyGroupId 1 (jest {1})").format(m.name, m.sgid), m)
+                say("{0}: the team 1 base should have supplyGroupId 1 (it has {1})".format(m.name, m.sgid), m)
         for m in M[2]:
             if m.sgid not in (-1, None):
-                say(_t("{0}: baza drużyny 2 powinna mieć supplyGroupId -1 (jest {1})").format(m.name, m.sgid), m)
+                say("{0}: the team 2 base should have supplyGroupId -1 (it has {1})".format(m.name, m.sgid), m)
         for f in flags:
             if not f.main and split(f.sgid) is None:
-                say(_t("{0}: flaga nie ma kolejności (supplyGroupId), więc nie wejdzie do gry").format(f.name), f)
+                say("{0}: the flag has no order (supplyGroupId), so it will not be in play".format(f.name), f)
         start = 1 if M[1] and all(m.sgid == -1 for m in M[1]) else 2
         long = {}
         for c, steps in R.items():
             have = [split(s[0].sgid)[0] for s in steps]
-            name = _t("trasa {0}").format(c) if c else _t("kolejność flag")
+            name = "route {0}".format(c) if c else "flag order"
             long[c] = have[-1]
             miss = sorted(set(range(start, have[-1] + 1)) - set(have))
             if miss:
-                say(_t("{0}: brakuje kroku {1}").format(name, ', '.join(map(str, miss))), steps[0][0])
+                say("{0}: step {1} is missing".format(name, ', '.join(map(str, miss))), steps[0][0])
             for s in steps:
                 for f in s:
                     b = split(f.sgid)[1]
                     if b > sum(split(q.sgid)[1:] == split(f.sgid)[1:] for q in s):
-                        say(_t("{0}: gra ma losować {1} flag, a w tym kroku jest ich mniej").format(f.name, b), f)
+                        say("{0}: the game should pick {1} flags at random, but this step has fewer".format(f.name, b), f)
         if any(split(f.sgid)[2] == 0 and split(f.sgid)[0] == max(long.values()) for f in flags if not f.main and split(f.sgid)) \
                 and len(set(long.values())) > 1:
-            say(_t("ostatnia flaga jest wspólna, więc wszystkie trasy muszą mieć tyle samo kroków"))
+            say("the last flag is shared, so all routes must have the same number of steps")
         if 0 < len(R) < 3:
-            say(_t("tras jest {0}, a poradnik zaleca co najmniej 3").format(len(R)) if 0 not in R else _t("jest tylko jedna trasa, a poradnik zaleca co najmniej 3"))
+            say("there are {0} routes, but the guide recommends at least 3".format(len(R)) if 0 not in R else ("there is only one route, but the guide "
+                                                                                                        "recommends at least 3"))
     return out
 
 
 # ---------------------------------------------------------------- frakcje i tickety
-def factions(mod: Path) -> list[str]:
-    f = mod / "factions" / "faction_init.con"
-    return sorted(set(re.findall(r'v_arg2 == "(\w+)"', f.read_text("latin-1")))) if f.exists() else []
-
-
 @dataclass(frozen=True)
 class Setup:
     faction: tuple[str, str] = ("", "")                 # puste: mapa ma własne, ręczne ustawienia
     tickets: dict = field(default_factory=dict)         # (rozmiar, drużyna) -> liczba
     bleed: tuple[int, int] = (10, 10)
     view: int = 0
+    manual: tuple[str, str] = field(default=("", ""), compare=False)                  # team names of BF2 written by hand, when there is no PR faction
 
 
 def read_setup(text: str) -> Setup:
     F = dict(re.findall(r'(?im)^[ \t]*run[ \t]+\S*faction_init\.con[ \t]+([12])[ \t]+"?(\w+)"?', text))
+    N = dict(re.findall(r'(?im)^[ \t]*gameLogic\.setTeamName[ \t]+([12])[ \t]+"?(\w+)"?', text))
     T = {(a, int(b)): int(c) for a, b, c in re.findall(r"(?im)^[ \t]*gameLogic\.setDefaultNumberOfTicketsEx[ \t]+(\d+)[ \t]+([12])[ \t]+(\d+)", text)}
     B = dict(re.findall(r"(?im)^[ \t]*gameLogic\.setTicketLossPerMin[ \t]+([12])[ \t]+(\d+)", text))
     v = re.search(r"(?im)^[ \t]*GameLogic\.MaximumLevelViewDistance[ \t]+(\d+)", text)
-    return Setup((F.get("1", ""), F.get("2", "")), T, (int(B.get("1", 10)), int(B.get("2", 10))), int(v[1]) if v else 0)
+    return Setup((F.get("1", ""), F.get("2", "")), T, (int(B.get("1", 10)), int(B.get("2", 10))), int(v[1]) if v else 0,
+                 tuple("" if F.get(t) else N.get(t, "") for t in "12"))
 
 
 def write_setup(text: str, s: Setup) -> str:

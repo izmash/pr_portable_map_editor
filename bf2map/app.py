@@ -1,6 +1,7 @@
 """Główne okno edytora."""
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -23,8 +24,8 @@ from PySide6.QtWidgets import (
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
-from .i18n import LANG, LANGUAGES, _t, table
-from . import dds, digging, edit, fields, geo, grass, growth, junctions, level, newlevel, osm, roads, updates
+from . import dds, digging, edit, fields, geo, grass, growth, junctions, level, osm, roads, updates
+from .overgrowth_compile import Forest
 from .ui_game import GameTools
 from .ui_map import MapTools
 from .ui_mech import MechTools
@@ -35,60 +36,63 @@ from .ui_preview import AreaPreview
 from .ui_roads import BIG, PictureBox, RoadBox, Thumbs
 from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPage, bold_keys, fit, group, icon
 from .ui_palette import Palette
+from .ui_save import Saving
 from .ui_sound import SoundTools
 from .ui_trench import TrenchTools
 from .ui_lines import LineTools
 from .view3d import LAYER_COLORS, View3D
 
 ROOT = Path(__file__).resolve().parents[1]
-SETTINGS = ROOT / "ustawienia.json"
-ICON = Path(__file__).parent / "ikona" / "koparka.ico"
+SETTINGS = ROOT / "settings.json"
+ICON = Path(__file__).parent / "icon" / "excavator.ico"
 APP_ID = "izmash.bf2map"                                 # osobna pozycja na pasku zadań, a nie wspólna z Pythonem
-BACKUPS = ROOT / "kopie_zapasowe"
+BACKUPS = ROOT / "backups"
+NAME = "BF2 Portable Map Editor"
 DEFAULT_MOD = Path(r"C:\Program Files (x86)\Project Reality\Project Reality BF2\mods\pr_repo")
-SIZES = [(_t("512 × 512 m (siatka 2 m)"), 257, 2), (_t("1024 × 1024 m (siatka 2 m)"), 513, 2),
-         (_t("2048 × 2048 m (siatka 2 m)"), 1025, 2), (_t("4096 × 4096 m (siatka 4 m)"), 1025, 4),
-         (_t("1024 × 1024 m (siatka 1 m)"), 1025, 1)]
+SIZES = [("512 × 512 m (2 m grid)", 257, 2), ("1024 × 1024 m (2 m grid)", 513, 2),
+         ("2048 × 2048 m (2 m grid)", 1025, 2), ("4096 × 4096 m (4 m grid)", 1025, 4),
+         ("1024 × 1024 m (1 m grid)", 1025, 1)]
 
-TOOLS = [("raise", _t("Podnieś / obniż"), _t("Lewy przycisk podnosi, z Ctrl obniża.")),
-         ("smooth", _t("Wygładź"), _t("Usuwa nierówności. Użyj przed postawieniem pola.")),
-         ("flatten", _t("Wyrównaj"), _t("Zrównuje teren do wysokości miejsca kliknięcia.")),
-         ("noise", _t("Nierówności"), _t("Dodaje drobne, losowe nierówności.")),
-         ("ramp", _t("Równy zjazd"), _t("Przeciągnij od punktu A do B, żeby zrobić równy zjazd.")),
-         ("cut", _t("Ostre cięcie"), _t("Wycina rów o stałej głębokości i stromych ścianach. Z Ctrl usypuje wał.")),
-         ("trench", _t("Okop"), _t("Klikaj kolejne punkty. Dwuklik lub Enter kopie okop, Backspace cofa punkt, Esc anuluje.")),
-         ("crater", _t("Kratery"), _t("Kliknij albo przeciągnij, żeby rozrzucić leje po wybuchach w obrębie pędzla.")),
-         ("layer", _t("Maluj detalem"), _t("Maluje teksturę detalu widoczną z bliska, razem z teksturą koloru albo kolorem z palety. Ctrl + klik wybiera detal spod kursora, a przy palecie także kolor.")),
-         ("color", _t("Maluj kolorem"), _t("Barwi colormapę. Ctrl + klik pobiera kolor z terenu.")),
-         ("road", _t("Rysuj drogę"), _t("Klikaj kolejne punkty. Dwuklik lub Enter kończy, Backspace cofa punkt, Esc anuluje.")),
-         ("roadedit", _t("Popraw drogę"), _t("Kliknij drogę, żeby ją wybrać, i przeciągaj punkty. Ctrl + klik na drodze dodaje punkt, na punkcie "
-                                         "go usuwa. Delete usuwa drogę.")),
-         ("junction", _t("Skrzyżowanie"), _t("Kliknij miejsce, gdzie schodzą się drogi. Kliknij istniejące, żeby je zmienić. Delete usuwa.")),
-         ("field", _t("Maluj pole kępami"), _t("Dodaje kępy do wybranego pola, z Ctrl usuwa.")),
-         ("poly", _t("Obrysuj pole"), _t("Klikaj narożniki, dwuklik lub Enter wypełnia pole. Esc anuluje.")),
-         ("over", _t("Drzewa (overgrowth)"), _t("Maluje wybranym zestawem drzew i krzaków, z Ctrl usuwa.")),
-         ("under", _t("Trawa (undergrowth)"), _t("Maluje wybranym zestawem trawy, z Ctrl usuwa."))]
-
-# pytanie o ponowne uruchomienie pojawia się już w nowym języku, więc tłumaczy je set_language()
-_LANG_ASK = "Język zmieni się po ponownym uruchomieniu programu. Uruchomić go ponownie teraz?"
-_LANG_NOW, _LANG_LATER = "Uruchom ponownie", "Później"
+TOOLS = [("raise", "Raise / lower", "Left button raises, with Ctrl lowers."),
+         ("smooth", "Smooth", "Removes bumps. Use it before placing a field."),
+         ("flatten", "Flatten", "Levels the terrain to the height of the point you click."),
+         ("noise", "Roughen", "Adds small random bumps."),
+         ("ramp", "Even ramp", "Drag from point A to B to make an even slope."),
+         ("cut", "Sharp cut", "Cuts a ditch with constant depth and steep walls. With Ctrl builds a bank."),
+         ("trench", "Trench", ("Click point after point. Double-click or Enter digs the trench, Backspace removes a point, "
+                                 "Esc cancels.")),
+         ("crater", "Craters", "Click or drag to scatter explosion craters within the brush."),
+         ("layer", "Paint detail", ("Paints the detail texture seen up close, together with a colour texture or a palette "
+                                         "colour. Ctrl + click picks the detail under the cursor, and with the palette also the "
+                                         "colour.")),
+         ("color", "Paint colour", "Tints the colormap. Ctrl + click picks a colour from the terrain."),
+         ("road", "Draw road", ("Click point after point. Double-click or Enter finishes, Backspace removes a point, Esc "
+                                      "cancels.")),
+         ("roadedit", "Edit road", ("Click a road to select it, then drag its points. Ctrl + click on the road adds a "
+                                           "point, on a point removes it. Delete removes the road.")),
+         ("junction", "Junction", "Click where roads meet. Click an existing junction to change it. Delete removes it."),
+         ("field", "Paint field with clumps", "Adds clumps to the selected field, with Ctrl removes them."),
+         ("poly", "Outline field", "Click the corners, double-click or Enter fills the field. Esc cancels."),
+         ("over", "Trees (overgrowth)", "Paints the selected set of trees and bushes, with Ctrl removes them."),
+         ("under", "Grass (undergrowth)", "Paints the selected set of grass, with Ctrl removes it.")]
 
 # Działy w kolejności pracy nad mapą. Puste uzupełniają moduły ui_*.
-SECTIONS = {_t("Teren"): ("raise", "smooth", "flatten", "noise", "ramp", "cut", "trench", "crater"), _t("Podłoże"): ("layer", "color"),
-            _t("Drogi"): ("road", "roadedit", "junction"), _t("Pola"): ("poly", "field"), _t("Rośliny"): ("over", "under"),
-            _t("Obiekty"): (), _t("Ruchome"): (), _t("Rozgrywka"): (), _t("Dźwięki"): (), _t("Na koniec"): ()}
-ABOUT = {_t("Teren"): _t("wysokości, okopy, kratery"), _t("Podłoże"): _t("detal i kolor ziemi"), _t("Drogi"): _t("drogi i skrzyżowania"), _t("Pola"): _t("uprawy"),
-         _t("Rośliny"): _t("drzewa i trawa"), _t("Obiekty"): _t("budynki, płoty, drobiazgi"), _t("Ruchome"): _t("windy, bramy, przyciski"),
-         _t("Rozgrywka"): _t("flagi, bazy, pojazdy, granice"), _t("Dźwięki"): _t("odgłosy otoczenia"), _t("Na koniec"): _t("niebo, kontrola, minimapa, zapis")}
+SECTIONS = {"Terrain": ("raise", "smooth", "flatten", "noise", "ramp", "cut", "trench", "crater"), "Ground": ("layer", "color"),
+            "Roads": ("road", "roadedit", "junction"), "Fields": ("poly", "field"), "Plants": ("over", "under"),
+            "Objects": (), "Moving": (), "Gameplay": (), "Sounds": (), "Finish": ()}
+ABOUT = {"Terrain": "heights, trenches, craters", "Ground": "ground detail and colour", "Roads": "roads and junctions", "Fields": "crops",
+         "Plants": "trees and grass", "Objects": "buildings, fences, clutter", "Moving": "elevators, gates, buttons",
+         "Gameplay": "flags, bases, vehicles, borders", "Sounds": "ambient sounds", "Finish": "sky, check, minimap, saving"}
 # dodatkowe słowa dla wyszukiwarki
-WORDS = {"raise": _t("góra dół wzgórze rzeźba"), "smooth": _t("gładki"), "flatten": _t("płasko plac"), "ramp": _t("rampa skarpa stok"), "cut": _t("rów wał"),
-         "trench": _t("transzeja"), "crater": _t("lej wybuch dziura"), "layer": _t("tekstura malowanie detail"), "color": _t("barwa colormap"),
-         "road": _t("ulica ścieżka spline"), "roadedit": _t("ulica punkty usuń"), "junction": _t("rondo zjazd"), "poly": _t("zboże pszenica kukurydza"),
-         "field": _t("zboże pszenica kukurydza kępy"), "over": _t("las krzaki"), "under": _t("krzaki"), "obj": _t("statics budynek dom usuń obróć"),
-         "objadd": _t("statics budynek dom biblioteka model dym ogień efekt"), "objline": _t("płot mur słupy żywopłot"), "objbrush": _t("kamienie gruz śmieci"), "objtrench": _t("transzeja bunkier ziemianka"), "objpoles": _t("kabel przewód prąd druty linia energetyczna słup"), "objpipes": _t("rura rury gazociąg kolano zawór"),
-         "objgroup": _t("gospodarstwo zestaw"), "gp": _t("flaga pojazd spawn usuń"), "gpflag": _t("aas insurgency cp cap baza main"), "gpcar": _t("czołg skrzynia ciężarówka"),
-         "gpspawn": "spawn respawn", "gparea": _t("combat area zakaz dome"), "snd": "ambient", "sndadd": _t("ambient las rzeka"), "mech": _t("winda brama"),
-         "mechadd": _t("winda brama drzwi szlaban most"), "mechbtn": _t("winda brama włącznik trigger"), "finish": _t("bf2editor lightmapy kompilacja")}
+WORDS = {"raise": "up down hill sculpt", "smooth": "even soften", "flatten": "flat level plaza", "ramp": "ramp bank slope", "cut": "ditch bank",
+         "trench": "dugout", "crater": "shell hole explosion", "layer": "texture painting detail", "color": "tint colormap",
+         "road": "street path spline", "roadedit": "street points delete", "junction": "roundabout exit crossroads", "poly": "crop wheat corn",
+         "field": "crop wheat corn clumps", "over": "forest bushes", "under": "bushes", "obj": "statics building house delete rotate",
+         "objadd": "statics building house library model smoke fire effect", "objline": "fence wall poles hedge", "objbrush": "stones rubble trash", "objtrench": "trench bunker dugout", "objpoles": ("cable wire power electricity line pole "
+                                                                                                                                                                                                                              "pylon"), "objpipes": "pipe pipes gas oil bend elbow valve",
+         "objgroup": "farm set prefab", "gp": "flag vehicle spawn delete", "gpflag": "aas insurgency cp cap base main", "gpcar": "tank crate truck",
+         "gpspawn": "spawn respawn", "gparea": "combat area no entry dome", "snd": "ambient", "sndadd": "ambient forest river", "mech": "elevator lift gate",
+         "mechadd": "elevator lift gate door barrier bridge", "mechbtn": "elevator gate switch trigger", "finish": "bf2editor lightmaps compile"}
 
 
 class Worker(QThread):
@@ -123,7 +127,7 @@ def spin(v, lo, hi, step=1.0, dec=1, suffix="") -> QDoubleSpinBox:
 def buttons(dlg: QDialog, ok: str) -> QDialogButtonBox:
     b = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
     b.button(QDialogButtonBox.Ok).setText(ok)
-    b.button(QDialogButtonBox.Cancel).setText(_t("Anuluj"))
+    b.button(QDialogButtonBox.Cancel).setText("Cancel")
     b.accepted.connect(dlg.accept)
     b.rejected.connect(dlg.reject)
     return b
@@ -144,7 +148,7 @@ def read_heightmap(path: Path) -> np.ndarray:
             s = int(round(n ** 0.5))
             if s * s * np.dtype(dtype).itemsize == len(d):
                 return np.frombuffer(d, dtype).reshape(s, s).astype(np.float32) / np.iinfo(dtype).max
-        raise ValueError(_t("Plik .raw musi być kwadratowy, 16- lub 8-bitowy, bez nagłówka"))
+        raise ValueError("The .raw file must be square, 16- or 8-bit, without a header")
     im = Image.open(path)
     if im.mode.startswith("I;16") or im.mode == "I":
         a = np.asarray(im).astype(np.float32) / 65535
@@ -163,40 +167,40 @@ class BlankDialog(QDialog):
     def __init__(self, win, levels: Path):
         super().__init__(win)
         self.win, self.levels = win, levels
-        self.setWindowTitle(_t("Nowa pusta mapa"))
+        self.setWindowTitle("New empty map")
         f = QFormLayout(self)
-        self.name = QLineEdit(_t("moja_mapa"))
+        self.name = QLineEdit("my_map")
         self.name.setMinimumWidth(240)
-        f.addRow(_t("Nazwa mapy"), self.name)
+        f.addRow("Map name", self.name)
         self.size = QComboBox()
         self.size.addItems([t for t, *_ in SIZES])
         self.size.setCurrentIndex(2)
-        f.addRow(_t("Rozmiar"), self.size)
+        f.addRow("Size", self.size)
         self.base = spin(50, 0, 2000, 1, 1, " m")
-        self.base.setToolTip(_t("Zapas w dół na doliny, rzeki i okopy. Teren nie może zejść poniżej 0 m."))
-        f.addRow(_t("Wysokość terenu"), self.base)
+        self.base.setToolTip("Room below for valleys, rivers and trenches. Terrain cannot go below 0 m.")
+        f.addRow("Terrain height", self.base)
         self.ground = QComboBox()
         for l in level.DEFAULT_LAYERS:
             px = QPixmap(16, 16)
             px.fill(QColor(*l.color))
             self.ground.addItem(QIcon(px), l.name)
         self.ground.setCurrentIndex(1)
-        f.addRow(_t("Podłoże"), self.ground)
-        self.sea_on, self.sea = QCheckBox(_t("Woda na poziomie")), spin(40, 0, 2000, 0.25, 2, " m")
+        f.addRow("Ground", self.ground)
+        self.sea_on, self.sea = QCheckBox("Water at level"), spin(40, 0, 2000, 0.25, 2, " m")
         self.sea.setEnabled(False)
         self.sea_on.toggled.connect(self.sea.setEnabled)
         f.addRow(self.sea_on, self.sea)
-        note = QLabel(_t("Powstanie równa płaszczyzna. Rzeźbę, drogi i resztę dodasz narzędziami."), wordWrap=True)
+        note = QLabel("You get a level plain. Add hills, roads and everything else with the tools.", wordWrap=True)
         note.setStyleSheet("color:gray")
         f.addRow(note)
-        f.addRow(buttons(self, _t("Utwórz mapę")))
+        f.addRow(buttons(self, "Create map"))
         self.name.selectAll()
 
     def accept(self):
         try:
             check_name(self.levels, self.name.text())
         except ValueError as e:
-            QMessageBox.warning(self, _t("Sprawdź dane"), str(e))
+            QMessageBox.warning(self, "Check the data", str(e))
             return
         super().accept()
 
@@ -211,15 +215,15 @@ class BlankDialog(QDialog):
             level.fill_ground(lv, i, tex)
             if sea is not None:
                 lv.sea_level = sea
-            return lv, _t("pusta mapa")
+            return lv, "blank map"
         return run
 
 
 def check_name(levels: Path, name: str):
     if not re.fullmatch(r"[a-z0-9_]+", name):
-        raise ValueError(_t("Nazwa mapy może zawierać tylko małe litery a-z, cyfry i podkreślenia."))
+        raise ValueError("The map name may contain only lowercase letters a-z, digits and underscores.")
     if (levels / name).exists():
-        raise ValueError(_t("Folder {0} już istnieje. Wybierz inną nazwę.").format(name))
+        raise ValueError("Folder {0} already exists. Choose another name.".format(name))
 
 
 class LocationDialog(QDialog):
@@ -228,71 +232,72 @@ class LocationDialog(QDialog):
     def __init__(self, parent, levels: Path, from_file: bool):
         super().__init__(parent)
         self.from_file, self.levels, self.worker = from_file, levels, None
-        self.setWindowTitle(_t("Nowa mapa z heightmapy") if from_file else _t("Nowa mapa z prawdziwego miejsca"))
+        self.setWindowTitle("New map from a heightmap" if from_file else "New map from a real place")
         lay = QHBoxLayout(self)
         f = QFormLayout()
         lay.addLayout(f)
-        self.name = QLineEdit(_t("moja_mapa"))
-        f.addRow(_t("Nazwa mapy"), self.name)
+        self.name = QLineEdit("my_map")
+        f.addRow("Map name", self.name)
         if from_file:
             self.file = QLineEdit()
-            b = QPushButton(_t("Wybierz…"), clicked=self._browse)
+            b = QPushButton("Browse…", clicked=self._browse)
             r = QHBoxLayout()
             r.addWidget(self.file), r.addWidget(b)
-            f.addRow(_t("Plik (.raw .png .tif)"), r)
-            self.flip = QCheckBox(_t("Odwróć północ z południem"))
+            f.addRow("File (.raw .png .tif)", r)
+            self.flip = QCheckBox("Flip north and south")
             f.addRow("", self.flip)
         else:
-            self.coords = QLineEdit(placeholderText=_t("52.2297, 21.0122 albo link z Map Google"))
+            self.coords = QLineEdit(placeholderText="52.2297, 21.0122 or a Google Maps link")
             self.coords.setMinimumWidth(300)
-            f.addRow(_t("Środek mapy"), self.coords)
+            f.addRow("Map centre", self.coords)
         self.size = QComboBox()
         for t, *_ in SIZES:
             self.size.addItem(t)
         self.size.setCurrentIndex(2)
-        f.addRow(_t("Rozmiar"), self.size)
-        self.auto = QCheckBox(_t("Zachowaj prawdziwe różnice wysokości"))
+        f.addRow("Size", self.size)
+        self.auto = QCheckBox("Keep real height differences")
         self.auto.setChecked(not from_file)
         self.auto.setVisible(not from_file)
         f.addRow("", self.auto)
         self.hmin = spin(20, 0, 5000, 1, 1, " m")
         self.hmax = spin(80, 1, 8000, 1, 1, " m")
-        f.addRow(_t("Najniższy punkt"), self.hmin)
-        f.addRow(_t("Najwyższy punkt"), self.hmax)
+        f.addRow("Lowest point", self.hmin)
+        f.addRow("Highest point", self.hmax)
         self.auto.toggled.connect(lambda v: self.hmax.setEnabled(not v))
         self.hmax.setEnabled(from_file)
-        self.photo = QCheckBox(_t("Pobierz zdjęcie jako kolor terenu"))
-        self.classify = QCheckBox(_t("Rozpoznaj trawę, ziemię i skały ze zdjęcia"))
-        self.osm = QCheckBox(_t("Potem wczytaj drogi z OpenStreetMap"))
+        self.photo = QCheckBox("Download imagery as terrain colour")
+        self.classify = QCheckBox("Detect grass, soil and rock from the imagery")
+        self.osm = QCheckBox("Then load roads from OpenStreetMap")
         self.sat = spin(0.9, 0, 2, 0.05, 2)
         self.bri = spin(0.85, 0.2, 2, 0.05, 2)
         self.preview = AreaPreview()
-        self.preview.clear(_t("Wpisz współrzędne\ni kliknij Podgląd"))
+        self.preview.clear("Enter coordinates\nand click Preview")
         self.shown = None                               # współrzędne i rozmiar, dla których pobrano podgląd
         if not from_file:
             for w in (self.photo, self.classify, self.osm):
                 w.setChecked(True)
                 f.addRow("", w)
-            f.addRow(_t("Jasność zdjęcia"), self.bri)
-            f.addRow(_t("Nasycenie zdjęcia"), self.sat)
-            self.pv = QPushButton(_t("Podgląd"), clicked=self._preview)
+            f.addRow("Imagery brightness", self.bri)
+            f.addRow("Imagery saturation", self.sat)
+            self.pv = QPushButton("Preview", clicked=self._preview)
             f.addRow("", self.pv)
             side = QVBoxLayout()
             lay.addLayout(side)
             side.addWidget(self.preview)
-            self.far = QCheckBox(_t("Pokaż otoczenie (secondary)"), checked=True)
+            self.far = QCheckBox("Show surroundings (secondary)", checked=True)
             self.far.toggled.connect(self.preview.set_far)
             side.addWidget(self.far)
             side.addStretch(1)
             self.size.currentIndexChanged.connect(self._resized)
             self._resized()
-            note = QLabel(_t("Polska: teren 1 m i ortofotomapa z Geoportalu.\nReszta świata: ok. 10–30 m, zdjęcia Sentinel-2."))
+            note = QLabel(("Poland: 1 m terrain and orthophoto from Geoportal.\nRest of the world: approx. 10–30 m, Sentinel-2 "
+                           "imagery."))
             note.setStyleSheet("color:gray")
             f.addRow("", note)
-        f.addRow(buttons(self, _t("Utwórz mapę")))
+        f.addRow(buttons(self, "Create map"))
 
     def _browse(self):
-        p, _ = QFileDialog.getOpenFileName(self, _t("Heightmapa"), "", _t("Heightmapy (*.raw *.png *.tif *.tiff *.bmp *.jpg)"))
+        p, _ = QFileDialog.getOpenFileName(self, "Heightmap", "", "Heightmaps (*.raw *.png *.tif *.tiff *.bmp *.jpg)")
         if p:
             self.file.setText(p)
 
@@ -311,7 +316,7 @@ class LocationDialog(QDialog):
         _, n, s = SIZES[self.size.currentIndex()]
         w = (n - 1) * s
         self.pv.setEnabled(False)
-        self.preview.clear(_t("Pobieram podgląd…"))
+        self.preview.clear("Downloading preview…")
         key = self.coords.text(), self.size.currentIndex()
 
         def job(progress):
@@ -331,7 +336,7 @@ class LocationDialog(QDialog):
             self.shown, near = key, h[96:193, 96:193]
             self.preview.show_data(img, far, near, h)
             self.preview.setToolTip(src)
-            self.setWindowTitle(_t("{0}. Teren ok. {1:.0f}–{2:.0f} m n.p.m.").format(src, near.min(), near.max()))
+            self.setWindowTitle("{0}. Terrain approx. {1:.0f}–{2:.0f} m a.s.l.".format(src, near.min(), near.max()))
 
         def bad(msg):
             self.preview.clear(msg)
@@ -351,13 +356,13 @@ class LocationDialog(QDialog):
             check_name(self.levels, self.name.text())
             if self.from_file:
                 if not Path(self.file.text()).is_file():
-                    raise ValueError(_t("Wskaż plik heightmapy."))
+                    raise ValueError("Choose a heightmap file.")
             else:
                 geo.parse_coords(self.coords.text())
             if not self.auto.isChecked() and self.hmax.value() <= self.hmin.value():
-                raise ValueError(_t("Najwyższy punkt musi być wyżej niż najniższy."))
+                raise ValueError("The highest point must be above the lowest one.")
         except ValueError as e:
-            QMessageBox.warning(self, _t("Sprawdź dane"), str(e))
+            QMessageBox.warning(self, "Check the data", str(e))
             return
         super().accept()
 
@@ -369,7 +374,7 @@ class LocationDialog(QDialog):
             src, flip = Path(self.file.text()), self.flip.isChecked()
 
             def run(progress):
-                progress(_t("Wczytuję heightmapę"))
+                progress("Loading heightmap")
                 a = read_heightmap(src)
                 if flip:
                     a = a[::-1]
@@ -383,7 +388,7 @@ class LocationDialog(QDialog):
                     lv.height[:] = lo
                 level.extend_secondary(lv)
                 lv.fit_height_range()
-                return lv, _t("plik ") + src.name
+                return lv, "file " + src.name
             return run
         lat, lon = geo.parse_coords(self.coords.text())
         auto, want_photo, want_cls = self.auto.isChecked(), self.photo.isChecked(), self.classify.isChecked()
@@ -422,7 +427,7 @@ def build_real(path, n, s, lat, lon, lo, hi, want_photo=True, want_cls=True, bri
         img, psrc = geo.photo(fr, -w / 2, -w / 2, w, c, progress)
         note += ", " + psrc
         if want_cls:
-            progress(_t("Rozpoznaję rodzaj podłoża"))
+            progress("Detecting ground types")
             lv.weights[:] = geo.classify(img, lv.height, lv.scale)
             lv.update_materials()
         lv.color[:] = geo.grade(img, bri, 1.0, sat)
@@ -446,25 +451,25 @@ class OsmDialog(QDialog):
     def __init__(self, win: "MainWindow", auto: bool):
         super().__init__(win)
         self.win, self.lv, self.net, self.worker = win, win.lv, None, None
-        self.setWindowTitle(_t("Drogi z OpenStreetMap"))
+        self.setWindowTitle("Roads from OpenStreetMap")
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
         lay.addLayout(left)
         f = QFormLayout()
         left.addLayout(f)
-        self.coords = QLineEdit(placeholderText=_t("52.2297, 21.0122 albo link z Map Google"))
+        self.coords = QLineEdit(placeholderText="52.2297, 21.0122 or a Google Maps link")
         if self.lv.geo:
             self.coords.setText("{:.6f}, {:.6f}".format(*self.lv.geo))
-        f.addRow(_t("Środek mapy"), self.coords)
-        self.get = QPushButton(_t("Pobierz drogi"), clicked=self.download)
+        f.addRow("Map centre", self.coords)
+        self.get = QPushButton("Download roads", clicked=self.download)
         f.addRow("", self.get)
         self.info = QLabel(wordWrap=True)
-        self.info.setText("" if self.lv.geo else _t("Ta mapa nie ma zapisanego położenia. Podaj środek prawdziwego miejsca. Północ mapy musi być "
-                                                    "prawdziwą północą, a skala 1:1."))
+        self.info.setText("" if self.lv.geo else ("This map has no saved location. Enter the centre of the real place. Map "
+                                                  "north must be true north and the scale 1:1."))
         f.addRow(self.info)
         g = QGridLayout()
         left.addLayout(g)
-        for c, t in enumerate((_t("Drogi w terenie"), _t("Znaleziono"), _t("Rodzaj drogi w grze"))):
+        for c, t in enumerate(("Roads in reality", "Found", "Road type in game")):
             g.addWidget(QLabel(f"<b>{t}</b>"), 0, c)
         self.rows = {}
         for r, k in enumerate(osm.KINDS, 1):
@@ -472,7 +477,7 @@ class OsmDialog(QDialog):
             px.fill(QColor(KIND_COLORS[k.key]))
             on, n, combo = QCheckBox(k.label), QLabel("–"), RoadBox()
             on.setIcon(QIcon(px))
-            n.setMinimumWidth(n.fontMetrics().horizontalAdvance(_t("9999, razem 999.9 km")) + 8)
+            n.setMinimumWidth(n.fontMetrics().horizontalAdvance("9999, total 999.9 km") + 8)
             on.setChecked(k.on)
             on.toggled.connect(self.redraw)
             for i in range(win.road_type.count()):
@@ -483,22 +488,22 @@ class OsmDialog(QDialog):
             for c, w in enumerate((on, n, combo)):
                 g.addWidget(w, r, c)
             self.rows[k.key] = on, n, combo
-        self.level_on, self.paint_on = QCheckBox(_t("Wyrównaj teren pod drogami")), QCheckBox(
-            _t("Maluj detal pod drogami (kolor terenu zostaje)"))
-        self.junc_on = QCheckBox(_t("Zrób skrzyżowania"))
+        self.level_on, self.paint_on = QCheckBox("Level the terrain under roads"), QCheckBox(
+            "Paint detail under roads (terrain colour stays)")
+        self.junc_on = QCheckBox("Make junctions")
         for c in (self.level_on, self.paint_on, self.junc_on):
             c.setChecked(True)
             left.addWidget(c)
         self.old = [r for r in win.roads if r.name.lower().startswith(osm.PREFIX)]
-        self.replace = QCheckBox(_t("Zastąp drogi wczytane wcześniej z OpenStreetMap ({0})").format(len(self.old)))
+        self.replace = QCheckBox("Replace roads loaded earlier from OpenStreetMap ({0})".format(len(self.old)))
         self.replace.setChecked(True)
         self.replace.setVisible(bool(self.old))
         left.addWidget(self.replace)
-        note = QLabel(osm.ATTRIBUTION + _t(". Podaj to źródło w opisie mapy."), wordWrap=True)
+        note = QLabel(osm.ATTRIBUTION + ". Credit this source in the map description.", wordWrap=True)
         note.setStyleSheet("color:gray")
         left.addWidget(note)
         left.addStretch(1)
-        self.box = buttons(self, _t("Wczytaj drogi"))
+        self.box = buttons(self, "Load roads")
         self.box.button(QDialogButtonBox.Ok).setEnabled(False)
         self.get.setAutoDefault(False)
         left.addWidget(self.box)
@@ -517,7 +522,7 @@ class OsmDialog(QDialog):
             self.info.setText(str(e))
             return
         self.get.setEnabled(False)
-        self.info.setText(_t("Pobieram drogi…"))
+        self.info.setText("Downloading roads…")
         fr, half = geo.Frame(*self.geo), self.lv.half
         self.worker = Worker(lambda pr: osm.build(osm.fetch(fr, half, pr), fr, half), self)
         self.worker.progress.connect(self.info.setText)
@@ -531,7 +536,7 @@ class OsmDialog(QDialog):
         s = net.summary()
         for k, (_, n, _) in self.rows.items():
             c, d = s.get(k, (0, 0))
-            n.setText(_t("{0}, razem {1:.1f} km").format(c, d / 1000) if c else "–")
+            n.setText("{0}, total {1:.1f} km".format(c, d / 1000) if c else "–")
         self.redraw()
 
     def redraw(self, *_):
@@ -553,11 +558,11 @@ class OsmDialog(QDialog):
             p.drawEllipse(QPointF((x + h) * k, (h - z) * k), 6, 6)
         p.end()
         self.view.setPixmap(px)
-        t = _t("Do wczytania: {0} dróg.").format(n) if self.net.lines else _t("W tym miejscu OpenStreetMap nie ma dróg.")
+        t = "To load: {0} roads.".format(n) if self.net.lines else "OpenStreetMap has no roads here."
         if n > 380:
-            t += _t(" To więcej niż na jakiejkolwiek mapie PR (najwięcej, 383, ma Muttrah). Wyłącz mniej ważne rodzaje.")
+            t += " That is more than on any PR map (the most, 383, is on Muttrah). Turn off less important types."
         if self.net.bridges:
-            t += _t(" Pominięte mosty: {0} (czerwone kółka). Tam postaw obiekt mostu.").format(len(self.net.bridges))
+            t += " Skipped bridges: {0} (red circles). Place a bridge object there.".format(len(self.net.bridges))
         self.info.setText(t)
         self.box.button(QDialogButtonBox.Ok).setEnabled(n > 0)
 
@@ -578,13 +583,13 @@ class OsmDialog(QDialog):
         shoulder, smooth, band = win.shoulder.value(), win.road_smooth.value(), win.road_band.value() / 100
 
         def run(progress):
-            progress(_t("Wyznaczam przebieg dróg"))
+            progress("Working out road paths")
             new = osm.to_roads(net, choice, T, {r.name for r in keep})
             st = edit.Stroke(lv)
             osm.shape(st, new, T, level_on, shoulder, smooth, layers, band, progress)
             js, bad = have, 0
             if junc_on:
-                progress(_t("Robię skrzyżowania"))
+                progress("Making junctions")
                 js, bad = junctions.find(keep + new, T, radius)
                 js = have + [j for j in js if all(np.hypot(j.x - h.x, j.z - h.z) > 9 for h in have)]
                 sh, gone = junctions.shapes(js, keep + new, T, win.look)
@@ -602,11 +607,11 @@ class LibraryDialog(QDialog):
 
     def __init__(self, parent, kind, items):
         super().__init__(parent)
-        self.setWindowTitle(_t("{0}: zestawy z map PR").format(growth.NAMES[kind]))
+        self.setWindowTitle("{0}: sets from PR maps".format(growth.NAMES[kind]))
         self.resize(1080, 620)
         self.items, self.kind, self.plants = items, kind, parent.plants
         lay = QVBoxLayout(self)
-        self.find = QLineEdit(placeholderText=_t("Szukaj po mapie, nazwie albo roślinie, np. kassel, fir, birch"))
+        self.find = QLineEdit(placeholderText="Search by map, name or plant, e.g. kassel, fir, birch")
         self.find.textChanged.connect(self.filter)
         lay.addWidget(self.find)
         self.list = QListWidget()
@@ -622,7 +627,7 @@ class LibraryDialog(QDialog):
         self.list.currentRowChanged.connect(self.show_plants)
         self.list.verticalScrollBar().valueChanged.connect(self.icons)
         self.plants.ready.connect(self.show_plants)
-        lay.addWidget(buttons(self, _t("Dodaj")))
+        lay.addWidget(buttons(self, "Add"))
         self.filter()
 
     def filter(self):
@@ -668,12 +673,12 @@ class PlantsDialog(QDialog):
 
     def __init__(self, parent, kind, mat, names):
         super().__init__(parent)
-        self.setWindowTitle(_t("Rośliny w zestawie {0}").format(mat.name))
+        self.setWindowTitle("Plants in set {0}".format(mat.name))
         self.resize(1060, 520)
         self.keys, self.kind, self.plants = list(growth.KEYS[kind]), kind, parent.plants
         lay = QVBoxLayout(self)
         self.table = QTableWidget(0, len(self.keys) + 1)
-        self.table.setHorizontalHeaderLabels([_t("Nazwa")] + [growth.LABELS[k] for k in self.keys])
+        self.table.setHorizontalHeaderLabels(["Name"] + [growth.LABELS[k] for k in self.keys])
         self.extra = [{k: v for k, v in d.items() if k not in self.keys} for _, d in mat.types]
         self.names = names
         for n, d in mat.types:
@@ -689,13 +694,13 @@ class PlantsDialog(QDialog):
         self.pictures()
         lay.addWidget(self.table)
         r = QHBoxLayout()
-        r.addWidget(QPushButton(_t("Dodaj roślinę"), clicked=self.add, autoDefault=False))
-        r.addWidget(QPushButton(_t("Usuń zaznaczoną"), clicked=self.remove, autoDefault=False))
+        r.addWidget(QPushButton("Add plant", clicked=self.add, autoDefault=False))
+        r.addWidget(QPushButton("Remove selected", clicked=self.remove, autoDefault=False))
         r.addStretch(1)
         lay.addLayout(r)
         if kind == "over":
-            lay.addWidget(QLabel(_t("Gęstość 1 to ok. 10 roślin na hektar. Odstępy liczą się w promieniach modelu.")))
-        lay.addWidget(buttons(self, _t("Zastosuj")))
+            lay.addWidget(QLabel("Density 1 is approx. 10 plants per hectare. Distances are measured in model radii."))
+        lay.addWidget(buttons(self, "Apply"))
 
     def row(self, name, d):
         i = self.table.rowCount()
@@ -759,10 +764,10 @@ class PlantsDialog(QDialog):
             for k, v in d.items():
                 if k in growth.KEYS[self.kind] and k not in ("geometry", "Mesh", "Texture") and not re.fullmatch(
                         r"-?[\d.]+( -?[\d.]+)?", v):
-                    QMessageBox.warning(self, _t("Zła wartość"), _t("{0}: „{1}” musi być liczbą, z kropką.").format(n, growth.LABELS[k]))
+                    QMessageBox.warning(self, "Invalid value", "{0}: “{1}” must be a number, with a decimal point.".format(n, growth.LABELS[k]))
                     return
             if self.kind == "over" and not d["geometry"]:
-                QMessageBox.warning(self, _t("Brak modelu"), _t("{0}: wybierz model.").format(n))
+                QMessageBox.warning(self, "No model", "{0}: choose a model.".format(n))
                 return
         super().accept()
 
@@ -770,21 +775,27 @@ class PlantsDialog(QDialog):
 class HeightDialog(QDialog):
     def __init__(self, parent, lv):
         super().__init__(parent)
-        self.setWindowTitle(_t("Zakres wysokości"))
+        self.setWindowTitle("Height range")
         f = QFormLayout(self)
         lo, hi = float(lv.height.min()), float(lv.height.max())
-        f.addRow(QLabel(_t("Teraz: od {0:.1f} m do {1:.1f} m").format(lo, hi)))
+        f.addRow(QLabel("Now: from {0:.1f} m to {1:.1f} m".format(lo, hi)))
         self.lo, self.hi = spin(lo, 0, 5000, 1, 1, " m"), spin(hi, 1, 8000, 1, 1, " m")
-        self.sea_on = QCheckBox(_t("Woda na poziomie"))
+        self.sea_on = QCheckBox("Water at level")
         self.sea_on.setChecked(lv.sea_level > -1000)
         self.sea = spin(max(lv.sea_level, 0), 0, 5000, 0.25, 2, " m")
-        f.addRow(_t("Najniższy punkt"), self.lo)
-        f.addRow(_t("Najwyższy punkt"), self.hi)
+        f.addRow("Lowest point", self.lo)
+        f.addRow("Highest point", self.hi)
         f.addRow(self.sea_on, self.sea)
-        f.addRow(buttons(self, _t("Zastosuj")))
+        f.addRow(buttons(self, "Apply"))
 
 
-class MainWindow(QMainWindow):
+class MainWindow(QMainWindow, Saving):
+    trees_ready = Signal(object)
+
+    @property
+    def backups(self) -> Path:
+        return BACKUPS
+
     def __init__(self):
         super().__init__()
         p = QApplication.palette()                       # barwa zaznaczeń taka sama jak reszty okna, a nie z ustawień Windows
@@ -805,7 +816,9 @@ class MainWindow(QMainWindow):
         self.junctions: list[junctions.Junction] = []
         self.junc_disk, self._shapes, self._looks, self.junc_sel = {}, {}, {}, None
         self.growth: dict[str, growth.Growth] = {}
-        self.scatter, self.meshes, self._block, self.trees_on = growth.Scatter(), None, {}, True
+        self.forest, self.meshes, self._block, self.trees_on = Forest(), None, {}, True
+        self._grown, self._growing = None, False
+        self.trees_ready.connect(self._trees_done)
         self.trench_pts = []
         self.tool, self.tint, self.poly, self.ramp_a, self.target = "raise", (110, 95, 60), [], None, 0.0
         self.palettes: list[Palette] = []
@@ -841,14 +854,14 @@ class MainWindow(QMainWindow):
     def whole_map(self) -> dict[str, list]:
         """Polecenia działające na całej mapie, według działów. Są w panelu, w menu Mapa i w wyszukiwarce."""
         O, S, M, D = self.ext[0], self.ext[2], self.ext[3], self.ext[4]
-        return {_t("Teren"): [(_t("Zakres wysokości i poziom wody…"), self.heights), (_t("Wygładź całą mapę"), self.smooth_all)],
-                _t("Podłoże"): [(_t("Nałóż obraz jako kolor ziemi…"), self.import_image)],
-                _t("Drogi"): [(_t("Wczytaj drogi z OpenStreetMap…"), self.import_osm), (_t("Zrób brakujące skrzyżowania"), self.all_junctions)],
-                _t("Pola"): [(_t("Scal pola w obiekty i zapisz"), self.export_fields)],
-                _t("Rośliny"): [(_t("Usuń rośliny z dróg i pól"), self.clear_growth)],
-                _t("Obiekty"): [(_t("Postaw budynki z OpenStreetMap…"), O.osm_buildings)],
-                _t("Dźwięki"): [(_t("Rozstaw dźwięki automatycznie…"), D.auto)],
-                _t("Na koniec"): [(_t("Niebo, słońce, mgła i woda…"), S.open), (_t("Sprawdź mapę…"), O.check), (_t("Minimapa…"), M.open)]}
+        return {"Terrain": [("Height range and water level…", self.heights), ("Smooth the whole map", self.smooth_all)],
+                "Ground": [("Apply an image as ground colour…", self.import_image)],
+                "Roads": [("Load roads from OpenStreetMap…", self.import_osm), ("Make missing junctions", self.all_junctions)],
+                "Fields": [("Merge fields into objects and save", self.export_fields)],
+                "Plants": [("Remove plants from roads and fields", self.clear_growth)],
+                "Objects": [("Place buildings from OpenStreetMap…", O.osm_buildings)],
+                "Sounds": [("Place sounds automatically…", D.auto)],
+                "Finish": [("Sky, sun, fog and water…", S.open), ("Check map…", O.check), ("Minimap…", M.open)]}
 
     def _build_menu(self):
         def act(menu, text, fn, key=None, pic=None, on=None):
@@ -868,67 +881,64 @@ class MainWindow(QMainWindow):
             menu.addAction(a)
             return a
         S = self.ext[2]
-        m = self.menuBar().addMenu(_t("Plik"))
-        a_real = act(m, _t("Nowa mapa z prawdziwego miejsca…"), lambda: self.new_map(False), "Ctrl+N")
-        a_file = act(m, _t("Nowa mapa z heightmapy…"), lambda: self.new_map(True))
-        a_blank = act(m, _t("Nowa pusta mapa…"), self.new_blank)
+        m = self.menuBar().addMenu("File")
+        a_real = act(m, "New map from a real place…", lambda: self.new_map(False), "Ctrl+N")
+        a_file = act(m, "New map from a heightmap…", lambda: self.new_map(True))
+        a_blank = act(m, "New blank map…", self.new_blank)
         m.addSeparator()
-        a_open = act(m, _t("Otwórz mapę…"), self.open_dialog, "Ctrl+O", "otworz")
-        self.m_recent = m.addMenu(_t("Ostatnio otwierane"))
+        a_open = act(m, "Open map…", self.open_dialog, "Ctrl+O", "otworz")
+        self.m_recent = m.addMenu("Recently opened")
         self.m_recent.aboutToShow.connect(self._fill_recent)
-        self.a_save = act(m, _t("Zapisz"), self.save, "Ctrl+S", "zapisz")
+        self.a_save = act(m, "Save", self.save, "Ctrl+S", "zapisz")
+        a_parts = act(m, "Save selected parts…", self.save_as_parts, "Ctrl+Shift+S")
+        a_comp = act(m, "Compile map…", lambda: self.save_as_parts(True), "Ctrl+B")
+        self.a_compile = act(m, "Compile when saving", lambda on: (self.cfg.update(compile=on), self._save_cfg()), on=self.cfg.get("compile", True))
         m.addSeparator()
-        act(m, _t("Pokaż kopie zapasowe"), lambda: (BACKUPS.mkdir(exist_ok=True), QDesktopServices.openUrl(
+        act(m, "Show backups", lambda: (BACKUPS.mkdir(exist_ok=True), QDesktopServices.openUrl(
             QUrl.fromLocalFile(str(BACKUPS)))))
-        act(m, _t("Wybierz folder moda…"), self.choose_mod)
-        m = self.menuBar().addMenu(_t("Edycja"))
-        self.a_undo = act(m, _t("Cofnij"), lambda: self._undo(True), "Ctrl+Z", "cofnij")
-        self.a_redo = act(m, _t("Ponów"), lambda: self._undo(False), "Ctrl+Y", "ponow")
-        m = self.m_map = self.menuBar().addMenu(_t("Mapa"))
-        keys = {_t("Sprawdź mapę…"): ("Ctrl+K", "sprawdz"), _t("Minimapa…"): ("Ctrl+M", "minimapa")}
+        act(m, "Choose mod folder…", self.choose_mod)
+        m = self.menuBar().addMenu("Edit")
+        self.a_undo = act(m, "Undo", lambda: self._undo(True), "Ctrl+Z", "cofnij")
+        self.a_redo = act(m, "Redo", lambda: self._undo(False), "Ctrl+Y", "ponow")
+        m = self.m_map = self.menuBar().addMenu("Map")
+        keys = {"Check map…": ("Ctrl+K", "sprawdz"), "Minimap…": ("Ctrl+M", "minimapa")}
         self.a_whole = {}
         for sec, A in self.whole_map().items():
             m.addSection(sec)
             for t, fn in A:
                 self.a_whole[t] = act(m, t, fn, *keys.get(t, ()))
-        m = self.menuBar().addMenu(_t("Widok"))
+        m = self.menuBar().addMenu("View")
         g, modes = QActionGroup(self), []
-        for k, (i, t) in enumerate(((0, _t("Kolor i detal")), (4, _t("Sam kolor")), (1, _t("Warstwy detalu")),
-                                    (2, _t("Wysokości z warstwicami")), (3, _t("Sama rzeźba")))):
+        for k, (i, t) in enumerate(((0, "Colour and detail"), (4, "Colour alone"), (1, "Detail layers"),
+                                    (2, "Heights with contours"), (3, "Relief only"))):
             a = act(m, t, lambda on, i=i: on and self._mode(i), f"F{k + 1}", on=i == 0)
             g.addAction(a)
             modes.append(a)
         m.addSeparator()
         self.toggles = []
-        self.a_trees = act(m, _t("Drzewa"), self._trees_toggled, "F6", _t("Rośliny"), True)
-        self.a_grass = act(m, _t("Trawa"), lambda on: (setattr(self.view, "grass_on", on), self.view.update()), "F9", "trawa", True)
-        a_objs = act(m, _t("Obiekty"), lambda on: (setattr(self.view, "objects_on", on), self.view.update()), "F7", _t("Obiekty"), True)
-        self.a_fx = act(m, _t("Dym i ogień"), lambda on: (setattr(self.view, "effects_on", on), self.view.update()), "Shift+F7", on=True)
-        S.a_on = act(m, _t("Światło jak w grze"), S.show_env, "F8", "swiatlo", False)
-        a_grid = act(m, _t("Siatka"), lambda on: (setattr(self.view, "grid", on), self.view.update()), "G", "siatka", True)
+        self.a_trees = act(m, "Trees", self._trees_toggled, "F6", "Plants", True)
+        self.a_grass = act(m, "Grass", lambda on: (setattr(self.view, "grass_on", on), self.view.update()), "F9", "trawa", True)
+        a_objs = act(m, "Objects", lambda on: (setattr(self.view, "objects_on", on), self.view.update()), "F7", "Objects", True)
+        self.a_fx = act(m, "Smoke and fire", lambda on: (setattr(self.view, "effects_on", on), self.view.update()), "Shift+F7", on=True)
+        S.a_on = act(m, "In-game lighting", S.show_env, "F8", "swiatlo", False)
+        a_grid = act(m, "Grid", lambda on: (setattr(self.view, "grid", on), self.view.update()), "G", "siatka", True)
         m.addSeparator()
-        a_top = act(m, _t("Widok z góry"), self.view.top_view, "T", "gora")
-        self.a_walk = act(m, _t("Chodź jako żołnierz"), self._walk_toggled, "C", "zolnierz", False)
-        self.a_walk.setIconText(_t("Żołnierz"))
+        a_top = act(m, "Top view", self.view.top_view, "T", "gora")
+        self.a_walk = act(m, "Walk as a soldier", self._walk_toggled, "C", "zolnierz", False)
+        self.a_walk.setIconText("Soldier")
         self.view.walking.connect(self.a_walk.setChecked)
-        m = self.menuBar().addMenu(_t("Pomoc"))
-        act(m, _t("Sterowanie i skróty"), self.help, "F12")
-        act(m, _t("Utwórz skrót na pulpicie"), self.shortcut)
+        m = self.menuBar().addMenu("Help")
+        act(m, "Controls and shortcuts", self.help, "F12")
+        act(m, "Create desktop shortcut", self.shortcut)
         m.addSeparator()
-        act(m, _t("Sprawdź aktualizacje…"), self.check_updates)
-        self.a_auto = act(m, _t("Sprawdzaj aktualizacje przy starcie"), self._auto_updates, on=self.cfg.get("aktualizacje", True))
+        act(m, "Check for updates…", self.check_updates)
+        self.a_auto = act(m, "Check for updates at startup", self._auto_updates, on=self.cfg.get("updates", True))
         self.b_update = QPushButton(objectName="update", clicked=lambda: self.offer_update(self.news))
         self.b_update.hide()
         self.menuBar().setCornerWidget(self.b_update)
         self.news: list[dict] = []
-        m.addSeparator()
-        m = m.addMenu("Język / Language")
-        g = QActionGroup(self)
-        for k, name in LANGUAGES.items():
-            g.addAction(act(m, name, lambda on, k=k: on and self.set_language(k), on=k == LANG))
-        self.lang_menu = m
 
-        bar = QToolBar(_t("Pasek"), self)
+        bar = QToolBar("Toolbar", self)
         bar.setMovable(False)
         bar.setIconSize(QSize(20, 20))
         bar.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
@@ -948,22 +958,22 @@ class MainWindow(QMainWindow):
             b.setMenu(q)
             bar.addWidget(b)
             return b
-        drop(_t("Nowa ▾"), "nowa", a_real, a_file, a_blank)
-        drop(_t("Otwórz"), "otworz", menu=self.m_recent, main=a_open)
+        drop("New ▾", "nowa", a_real, a_file, a_blank)
+        drop("Open", "otworz", menu=self.m_recent, main=a_open)
         bar.addAction(self.a_save)
         bar.addSeparator()
         for a in (self.a_undo, self.a_redo):
             bar.addAction(a)
             bar.widgetForAction(a).setToolButtonStyle(Qt.ToolButtonIconOnly)
         bar.addSeparator()
-        self.b_mode = drop(_t("Podgląd ▾"), "widok", *modes)
+        self.b_mode = drop("View ▾", "widok", *modes)
         self.toggles = [self.a_trees, self.a_grass, a_objs, S.a_on, a_grid, a_top, self.a_walk]
         for a in self.toggles:
             bar.addAction(a)
         q = QWidget()
         q.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         bar.addWidget(q)
-        self.map_only = [self.a_save, self.b_mode, self.a_trees, self.a_grass, a_objs, S.a_on, a_grid, a_top, self.a_walk, *modes, *self.a_whole.values()]
+        self.map_only = [self.a_save, a_parts, a_comp, self.b_mode, self.a_trees, self.a_grass, a_objs, S.a_on, a_grid, a_top, self.a_walk, *modes, *self.a_whole.values()]
         self.bar = bar
 
     def _build_panel(self):
@@ -976,7 +986,7 @@ class MainWindow(QMainWindow):
             self.tips.update({t[0]: t for t in e.TOOLS})
         self.last_tool: dict[str, str] = {}
         # działy: pasek po lewej
-        rail = self.rail = QToolBar(_t("Działy"), self, objectName="rail")
+        rail = self.rail = QToolBar("Sections", self, objectName="rail")
         rail.setMovable(False)
         rail.setIconSize(QSize(24, 24))
         rail.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
@@ -986,7 +996,7 @@ class MainWindow(QMainWindow):
         for i, n in enumerate(self.sections):
             a = QAction(icon(n), n, self, checkable=True)
             a.setShortcut(QKeySequence(str((i + 1) % 10)))
-            a.setToolTip(_t("{0}: {1} (klawisz {2})").format(n, ABOUT.get(n, ''), (i + 1) % 10))
+            a.setToolTip("{0}: {1} (key {2})".format(n, ABOUT.get(n, ''), (i + 1) % 10))
             a.triggered.connect(lambda _=0, n=n: self._select_tool(self.last_tool.get(n, self.sections[n][0])))
             grp.addAction(a)
             rail.addAction(a)
@@ -1011,17 +1021,18 @@ class MainWindow(QMainWindow):
             lay.addWidget(box)
         self.hint = QLabel(wordWrap=True, objectName="hint", textFormat=Qt.RichText)
         lay.addWidget(self.hint)
+        lay.addWidget(self.ext[0].layer_box)
 
-        box = self.brush_box = QGroupBox(_t("Pędzel"))
+        box = self.brush_box = QGroupBox("Brush")
         f = QFormLayout(box)
         self.radius = spin(20, 1, 400, 1, 1, " m")
         self.strength = QSlider(Qt.Horizontal, minimum=1, maximum=100, value=35)
         self.hard = QSlider(Qt.Horizontal, minimum=0, maximum=95, value=30)
         self.radius.valueChanged.connect(self._brush)
         self.hard.valueChanged.connect(self._brush)
-        f.addRow(_t("Promień"), self.radius)
-        f.addRow(_t("Siła"), self.strength)
-        f.addRow(_t("Twardość"), self.hard)
+        f.addRow("Radius", self.radius)
+        f.addRow("Strength", self.strength)
+        f.addRow("Hardness", self.hard)
         lay.addWidget(box)
 
         self.stack = Pages()
@@ -1034,53 +1045,53 @@ class MainWindow(QMainWindow):
         self.layer_list.currentRowChanged.connect(self._layer_changed)
         f.addRow(self.layer_list)
         self.paint_what = QComboBox()
-        self.paint_what.addItems([_t("Detal i kolor"), _t("Tylko detal"), _t("Tylko kolor")])
-        f.addRow(_t("Maluj"), self.paint_what)
+        self.paint_what.addItems(["Detail and colour", "Detail only", "Colour only"])
+        f.addRow("Paint", self.paint_what)
         self.color_from = QComboBox()
-        self.color_from.addItems([_t("z tekstury"), _t("z palety")])
-        self.color_from.setCurrentIndex(int(self.cfg.get("kolor_z_palety") is True))
-        f.addRow(_t("Kolor"), self.color_from)
+        self.color_from.addItems(["from a texture", "from the palette"])
+        self.color_from.setCurrentIndex(int(self.cfg.get("palette_colour") is True))
+        f.addRow("Colour", self.color_from)
         self.palettes.append(Palette(self))
         f.addRow(self.palettes[0])
         self.paint_what.currentIndexChanged.connect(self._color_rows)
         self.color_from.currentIndexChanged.connect(self._color_rows)
         self.color_from.activated.connect(self._color_from_kept)
         self.tex = QComboBox()
-        f.addRow(_t("Tekstura koloru"), self.tex)
+        f.addRow("Colour texture", self.tex)
         self.tex_view = QLabel(alignment=Qt.AlignCenter)
         f.addRow(self.tex_view)
         self.tex.currentTextChanged.connect(lambda n: self._show_tex(n, self.tex_view))
         self._color_rows()
         box = QWidget()
-        self.where_box = Fold(self, _t("Tylko w wybranych miejscach"), box)
+        self.where_box = Fold(self, "Only in chosen places", box)
         g = QGridLayout(box)
-        self.slope_on, self.height_on = QCheckBox(_t("nachylenie")), QCheckBox(_t("wysokość"))
+        self.slope_on, self.height_on = QCheckBox("slope"), QCheckBox("height")
         self.slope = spin(25, 0, 90, 1, 0, "°"), spin(90, 0, 90, 1, 0, "°")
         self.hband = spin(0, 0, 8000, 1, 1, " m"), spin(100, 0, 8000, 1, 1, " m")
         for i, (c, (lo, hi)) in enumerate(((self.slope_on, self.slope), (self.height_on, self.hband))):
             g.addWidget(c, i, 0), g.addWidget(lo, i, 1), g.addWidget(hi, i, 2)
-        self.everywhere = QPushButton(_t("Nałóż na całą mapę według warunków"), clicked=self.paint_all)
+        self.everywhere = QPushButton("Apply to the whole map using these conditions", clicked=self.paint_all)
         self.on_layer = QComboBox()
-        self.on_layer.setToolTip(_t("Dla roślin: tylko w miejscach, gdzie przeważa wybrany detal"))
-        self.on_layer_label = QLabel(_t("detal"))
+        self.on_layer.setToolTip("For plants: only where the selected detail dominates")
+        self.on_layer_label = QLabel("detail")
         g.addWidget(self.on_layer_label, 2, 0), g.addWidget(self.on_layer, 2, 1, 1, 2)
         g.addWidget(self.everywhere, 3, 0, 1, 3)
         for q in (self.slope_on, self.height_on):
             q.toggled.connect(self._where_marked)
         self.on_layer.currentIndexChanged.connect(self._where_marked)
         box = QWidget()
-        fold = Fold(self, _t("Zmień wybraną warstwę na całej mapie"), box)
+        fold = Fold(self, "Change the selected layer on the whole map", box)
         g = QFormLayout(box)
         self.detail = QComboBox()
         self.detail.setMaxVisibleItems(25)
-        g.addRow(_t("Tekstura detalu"), self.detail)
+        g.addRow("Detail texture", self.detail)
         self.detail_view = QLabel(alignment=Qt.AlignCenter)
         g.addRow(self.detail_view)
         self.tiling = spin(4, 0.5, 256, 0.5, 2, " m")
-        g.addRow(_t("Bok jednej tekstury"), self.tiling)
+        g.addRow("Size of one texture", self.tiling)
         self.material = QComboBox()
         self.material.addItems(list(level.MATERIAL_NAMES))
-        g.addRow(_t("Powierzchnia w grze"), self.material)
+        g.addRow("In-game surface", self.material)
         self.detail.currentTextChanged.connect(lambda n: self._layer_edit(detail=n))
         self.tiling.editingFinished.connect(lambda: self._layer_edit(tiling=self.tiling.value()))
         self.material.activated.connect(lambda _: self._layer_edit(material=self.material.currentText()))
@@ -1100,22 +1111,22 @@ class MainWindow(QMainWindow):
         self.field_list.itemDoubleClicked.connect(self._goto_field)
         f.addRow(self.field_list)
         r = QHBoxLayout()
-        r.addWidget(QPushButton(_t("Nowe pole"), clicked=self.add_field))
-        r.addWidget(QPushButton(_t("Usuń pole"), clicked=self.del_field))
+        r.addWidget(QPushButton("New field", clicked=self.add_field))
+        r.addWidget(QPushButton("Delete field", clicked=self.del_field))
         f.addRow(r)
         self.crop = QComboBox()
-        f.addRow(_t("Uprawa"), self.crop)
+        f.addRow("Crop", self.crop)
         self.margin = spin(4, 0, 20, 0.5, 1, " m")
-        f.addRow(_t("Odstęp od obrysu"), self.margin)
+        f.addRow("Gap from outline", self.margin)
         self.field_form = f
         box = QWidget()
-        f.addRow(Fold(self, _t("Ziemia pod polem"), box))
+        f.addRow(Fold(self, "Ground under the field", box))
         g = QFormLayout(box)
-        self.ground = QCheckBox(_t("Maluj też ziemię pod polem"))
+        self.ground = QCheckBox("Also paint the ground under the field")
         self.ground.setChecked(True)
         g.addRow(self.ground)
         self.ground_tex = QComboBox()
-        g.addRow(_t("Tekstura ziemi"), self.ground_tex)
+        g.addRow("Ground texture", self.ground_tex)
         self.ground_view = QLabel(alignment=Qt.AlignCenter)
         g.addRow(self.ground_view)
         self.ground_tex.currentTextChanged.connect(lambda n: self._show_tex(n, self.ground_view))
@@ -1131,48 +1142,48 @@ class MainWindow(QMainWindow):
         f.addRow(self.road_list)
         self.road_type = RoadBox()
         self.road_type.currentIndexChanged.connect(self._road_type_changed)
-        f.addRow(_t("Rodzaj drogi"), self.road_type)
+        f.addRow("Road type", self.road_type)
         self.road_view = QLabel(alignment=Qt.AlignCenter)
         f.addRow(self.road_view)
         box = QWidget()
-        self.road_new = Fold(self, _t("Co zrobić przy nowej drodze"), box)
+        self.road_new = Fold(self, "What to do with a new road", box)
         f.addRow(self.road_new)
         g = QFormLayout(box)
         extra = QWidget()
-        f.addRow(Fold(self, _t("Końce drogi i kolejność"), extra))
+        f.addRow(Fold(self, "Road ends and order", extra))
         f = QFormLayout(extra)
         self.fade_a, self.fade_b = spin(3, 0, 50, 1, 1, " m"), spin(3, 0, 50, 1, 1, " m")
         self.road_prio = spin(0, 0, 20, 1, 0)
-        self.road_prio.setToolTip(_t("Na skrzyżowaniu droga o wyższej wartości leży na wierzchu"))
-        for w_, name in ((self.fade_a, _t("Zanikanie na początku")), (self.fade_b, _t("Zanikanie na końcu")),
-                         (self.road_prio, _t("Kolejność na skrzyżowaniu"))):
+        self.road_prio.setToolTip("At a junction the road with the higher value lies on top")
+        for w_, name in ((self.fade_a, "Fade at the start"), (self.fade_b, "Fade at the end"),
+                         (self.road_prio, "Order at junctions")):
             w_.valueChanged.connect(self._road_params)
             f.addRow(name, w_)
-        self.road_snap = QCheckBox(_t("Przyciągaj punkty do innych dróg"))
+        self.road_snap = QCheckBox("Snap points to other roads")
         self.road_snap.setChecked(True)
         g.addRow(self.road_snap)
-        self.road_junc = QCheckBox(_t("Zrób skrzyżowania z innymi drogami"))
+        self.road_junc = QCheckBox("Make junctions with other roads")
         self.road_junc.setChecked(True)
         g.addRow(self.road_junc)
-        self.road_clear = QCheckBox(_t("Usuń drzewa i trawę spod drogi"))
+        self.road_clear = QCheckBox("Remove trees and grass from under the road")
         self.road_clear.setChecked(True)
         g.addRow(self.road_clear)
-        self.road_level = QCheckBox(_t("Wyrównaj teren pod drogą"))
-        self.road_paint = QCheckBox(_t("Maluj pod drogą detal i kolor"))
+        self.road_level = QCheckBox("Level the terrain under the road")
+        self.road_paint = QCheckBox("Paint detail and colour under the road")
         self.road_level.setChecked(True), self.road_paint.setChecked(True)
         self.shoulder, self.road_smooth = spin(4, 0, 50, 1, 1, " m"), spin(12, 0, 100, 1, 0, " m")
         self.road_layer = QComboBox()
         g.addRow(self.road_level)
-        g.addRow(_t("Szerokość pobocza"), self.shoulder)
-        g.addRow(_t("Wygładzenie wzdłuż"), self.road_smooth)
+        g.addRow("Shoulder width", self.shoulder)
+        g.addRow("Smoothing along the road", self.road_smooth)
         g.addRow(self.road_paint)
-        g.addRow(_t("Detal"), self.road_layer)
-        self.road_band = spin(70, 10, 300, 5, 0, _t("% drogi"))
-        g.addRow(_t("Szerokość malowania"), self.road_band)
+        g.addRow("Detail", self.road_layer)
+        self.road_band = spin(70, 10, 300, 5, 0, "% of road")
+        g.addRow("Painting width", self.road_band)
         f = self.road_form
-        self.b_fit = QPushButton(_t("Dopasuj teren do tej drogi"), clicked=self.road_terrain)
-        self.b_fit.setToolTip(_t("Wyrównuje i maluje ziemię według ustawień z „Co zrobić przy nowej drodze”"))
-        self.b_delroad = QPushButton(_t("Usuń tę drogę"), clicked=self.del_road)
+        self.b_fit = QPushButton("Fit the terrain to this road", clicked=self.road_terrain)
+        self.b_fit.setToolTip("Levels and paints the ground using the settings from “What to do with a new road”")
+        self.b_delroad = QPushButton("Delete this road", clicked=self.del_road)
         f.addRow(self.b_fit)
         f.addRow(self.b_delroad)
         self.stack.addWidget(p)
@@ -1181,38 +1192,38 @@ class MainWindow(QMainWindow):
         f = self.dig_form = QFormLayout(p)
         t = digging.Trench()
         box = QWidget()
-        self.dig_more, self.dig_form2 = Fold(self, _t("Więcej o kształcie i ziemi"), box), QFormLayout(box)
+        self.dig_more, self.dig_form2 = Fold(self, "More about shape and ground", box), QFormLayout(box)
         self.cut_depth = spin(1.8, 0.2, 20, 0.1, 1, " m")
-        f.addRow(_t("Głębokość cięcia"), self.cut_depth)
+        f.addRow("Cut depth", self.cut_depth)
         self.tr_pattern = QComboBox()
         for k, name in digging.PATTERNS.items():
             self.tr_pattern.addItem(name, k)
         self.tr_width, self.tr_depth = spin(t.width, 1, 12, 0.5, 1, " m"), spin(t.depth, 0.3, 8, 0.1, 1, " m")
         self.tr_par, self.tr_sides = spin(t.parapet, 0, 3, 0.1, 1, " m"), QComboBox()
-        for k, name in (("both", _t("po obu stronach")), ("left", _t("po lewej")), ("right", _t("po prawej"))):
+        for k, name in (("both", "on both sides"), ("left", "on the left"), ("right", "on the right")):
             self.tr_sides.addItem(name, k)
         self.tr_len, self.tr_amp = spin(t.length, 4, 60, 1, 0, " m"), spin(t.amp, 1, 30, 1, 0, " m")
         self.tr_ramp, self.tr_rough = spin(t.ramp, 0, 30, 1, 0, " m"), spin(15, 0, 100, 5, 0, "%")
-        self.tr_snap = QCheckBox(_t("Dosuwaj załamania do siatki (ostrzejszy kształt)"))
+        self.tr_snap = QCheckBox("Snap corners to the grid (sharper shape)")
         self.tr_snap.setChecked(True)
-        for name, w_ in ((_t("Wzór"), self.tr_pattern), (_t("Szerokość dna"), self.tr_width), (_t("Głębokość"), self.tr_depth),
-                         (_t("Wysokość wału"), self.tr_par), (_t("Wał"), self.tr_sides), (_t("Długość odcinka"), self.tr_len),
-                         (_t("Wychylenie"), self.tr_amp), (_t("Wyjścia na końcach"), self.tr_ramp), (_t("Nierówność"), self.tr_rough)):
+        for name, w_ in (("Pattern", self.tr_pattern), ("Bottom width", self.tr_width), ("Depth", self.tr_depth),
+                         ("Bank height", self.tr_par), ("Bank", self.tr_sides), ("Section length", self.tr_len),
+                         ("Offset", self.tr_amp), ("Exits at the ends", self.tr_ramp), ("Roughness", self.tr_rough)):
             (f if w_ in (self.tr_pattern, self.tr_width, self.tr_depth, self.tr_par) else self.dig_form2).addRow(name, w_)
         self.dig_form2.addRow(self.tr_snap)
         self.cr_min, self.cr_max = spin(2.5, 0.5, 40, 0.5, 1, " m"), spin(6, 0.5, 60, 0.5, 1, " m")
-        self.cr_depth, self.cr_rim = spin(35, 5, 80, 5, 0, _t("% promienia")), spin(10, 0, 40, 1, 0, _t("% promienia"))
+        self.cr_depth, self.cr_rim = spin(35, 5, 80, 5, 0, "% of radius"), spin(10, 0, 40, 1, 0, "% of radius")
         self.cr_gap, self.cr_rough = spin(110, 40, 400, 10, 0, "%"), spin(25, 0, 100, 5, 0, "%")
         self.cr_scorch = spin(60, 0, 100, 5, 0, "%")
-        for name, w_ in ((_t("Najmniejszy promień"), self.cr_min), (_t("Największy promień"), self.cr_max), (_t("Głębokość"), self.cr_depth),
-                         (_t("Wał wokół"), self.cr_rim), (_t("Odstęp między lejami"), self.cr_gap), (_t("Nieregularność"), self.cr_rough),
-                         (_t("Osmalenie"), self.cr_scorch)):
+        for name, w_ in (("Smallest radius", self.cr_min), ("Largest radius", self.cr_max), ("Depth", self.cr_depth),
+                         ("Rim", self.cr_rim), ("Gap between craters", self.cr_gap), ("Irregularity", self.cr_rough),
+                         ("Scorching", self.cr_scorch)):
             (f if w_ in (self.cr_min, self.cr_max, self.cr_depth) else self.dig_form2).addRow(name, w_)
-        self.dig_paint, self.dig_layer = QCheckBox(_t("Maluj ziemię")), QComboBox()
+        self.dig_paint, self.dig_layer = QCheckBox("Paint the ground"), QComboBox()
         self.dig_paint.setChecked(True)
         self.dig_form2.addRow(self.dig_paint)
-        self.dig_form2.addRow(_t("Detal"), self.dig_layer)
-        self.dig_clear = QCheckBox(_t("Usuń stąd drzewa i trawę"))
+        self.dig_form2.addRow("Detail", self.dig_layer)
+        self.dig_clear = QCheckBox("Remove trees and grass from here")
         self.dig_clear.setChecked(True)
         self.dig_form2.addRow(self.dig_clear)
         f.addRow(self.dig_more)
@@ -1233,15 +1244,15 @@ class MainWindow(QMainWindow):
         f.addRow(self.junc_info)
         self.junc_radius = spin(6, 0, 40, 1, 1, " m")
         self.junc_radius.valueChanged.connect(self._junc_params)
-        f.addRow(_t("Promień łuków"), self.junc_radius)
+        f.addRow("Corner radius", self.junc_radius)
         self.junc_type = RoadBox()
         self.junc_type.currentIndexChanged.connect(self._junc_params)
-        f.addRow(_t("Nawierzchnia"), self.junc_type)
-        self.junc_level = QCheckBox(_t("Wyrównuj teren na nowych skrzyżowaniach"))
+        f.addRow("Surface", self.junc_type)
+        self.junc_level = QCheckBox("Level the terrain at new junctions")
         self.junc_level.setChecked(True)
         f.addRow(self.junc_level)
-        f.addRow(QPushButton(_t("Usuń wybrane"), clicked=self.del_junction))
-        f.addRow(QPushButton(_t("Usuń wszystkie"), clicked=lambda: self._set_junctions([])))
+        f.addRow(QPushButton("Delete selected", clicked=self.del_junction))
+        f.addRow(QPushButton("Delete all", clicked=lambda: self._set_junctions([])))
         self.stack.addWidget(p)
         # --- roślinność
         p = QWidget()
@@ -1253,20 +1264,20 @@ class MainWindow(QMainWindow):
         f.addRow(self.mat_list)
         self.plant_view = QLabel(alignment=Qt.AlignLeft, wordWrap=True)
         f.addRow(self.plant_view)
-        f.addRow(QPushButton(_t("Dodaj zestaw z innej mapy…"), clicked=self.add_plants))
+        f.addRow(QPushButton("Add a set from another map…", clicked=self.add_plants))
         r = QHBoxLayout()
-        r.addWidget(QPushButton(_t("Edytuj rośliny…"), clicked=self.edit_plants))
-        r.addWidget(QPushButton(_t("Usuń zestaw"), clicked=self.del_plants))
+        r.addWidget(QPushButton("Edit plants…", clicked=self.edit_plants))
+        r.addWidget(QPushButton("Delete set", clicked=self.del_plants))
         f.addRow(r)
         box = QWidget()
-        f.addRow(Fold(self, _t("Omijanie dróg i pól"), box))
+        f.addRow(Fold(self, "Avoiding roads and fields", box))
         g = QFormLayout(box)
-        self.avoid = QCheckBox(_t("Omijaj drogi, skrzyżowania i pola"))
+        self.avoid = QCheckBox("Avoid roads, junctions and fields")
         self.avoid.setChecked(True)
         g.addRow(self.avoid)
         self.avoid_m = spin(1.5, 0, 30, 0.5, 1, " m")
         self.avoid_m.valueChanged.connect(lambda _: self._block.clear())
-        g.addRow(_t("Odstęp od drogi"), self.avoid_m)
+        g.addRow("Distance from road", self.avoid_m)
         self.growth_info = QLabel(wordWrap=True)
         self.growth_info.setObjectName("hint")
         f.addRow(self.growth_info)
@@ -1275,7 +1286,7 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(e.page)
         lay.addWidget(self.stack)
         lay.addWidget(self.where_box)
-        self.whole_boxes = {n: group(_t("Na całej mapie"), A) for n, A in self.whole_map().items() if n != _t("Na koniec")}
+        self.whole_boxes = {n: group("Whole map", A) for n, A in self.whole_map().items() if n != "Finish"}
         for b in self.whole_boxes.values():
             lay.addWidget(b)
         lay.addStretch(1)
@@ -1283,7 +1294,7 @@ class MainWindow(QMainWindow):
         sc.setWidget(w)
         sc.setMinimumWidth(365)
         sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        d = self.dock = QDockWidget(_t("Narzędzia"), self)
+        d = self.dock = QDockWidget("Tools", self)
         d.setFeatures(QDockWidget.NoDockWidgetFeatures)
         d.setTitleBarWidget(QWidget())
         d.setWidget(sc)
@@ -1294,10 +1305,10 @@ class MainWindow(QMainWindow):
         # wyszukiwarka i skróty na końcu górnego paska
         items = [(f"{n}: {self.tips[k][1]}", f"{self.tips[k][2]} {WORDS.get(k, '')}", lambda k=k: self._select_tool(k))
                  for n, v in self.sections.items() for k in v]
-        items += [(_t("{0}, cała mapa: {1}").format(n, t.rstrip('…')), "osm minimap sky check", fn) for n, A in self.whole_map().items() for t, fn in A]
+        items += [("{0}, whole map: {1}".format(n, t.rstrip('…')), "osm minimap sky check", fn) for n, A in self.whole_map().items() for t, fn in A]
         self.search = Search([(t, words, lambda fn=fn: self._go(fn)) for t, words, fn in items])
         self.bar.addWidget(self.search)
-        for t in (_t("Sprawdź mapę…"), _t("Minimapa…")):
+        for t in ("Check map…", "Minimap…"):
             self.bar.addAction(self.a_whole[t])
         for i in range(1, 5):
             QShortcut(QKeySequence(f"Ctrl+{i}"), self, lambda i=i: self.ext[0].shortcut(i))
@@ -1352,7 +1363,7 @@ class MainWindow(QMainWindow):
         self._fill_road_types()
         self._filling = True
         self.junc_type.clear()
-        self.junc_type.addItem(_t("jak najważniejsza droga"), "")
+        self.junc_type.addItem("same as the most important road", "")
         for k in sorted(self.templates):
             self.junc_type.addItem(self.templates[k].name, k)
         self.junc_type.set_thumbs(self.thumbs)
@@ -1367,7 +1378,7 @@ class MainWindow(QMainWindow):
             if hasattr(e, "load_library"):
                 e.load_library()
         if not self.crops:
-            self.statusBar().showMessage(_t("Nie znalazłem kęp pól. Wskaż folder moda w menu Plik."))
+            self.statusBar().showMessage("No field clumps found. Choose the mod folder in the File menu.")
 
     def texture(self, name: str) -> np.ndarray | None:
         if name not in self.textures:
@@ -1420,7 +1431,7 @@ class MainWindow(QMainWindow):
         self.view.lines = []
         self.tool_btns[k].setChecked(True)
         self.view.brush_visible = k in new.BRUSH if new else k not in ("poly", "road", "roadedit", "trench", "junction")
-        self.hint.setText(bold_keys(self.tips[k][2] + (_t(" Shift + kółko zmienia wielkość pędzla.") if self.view.brush_visible else "")))
+        self.hint.setText(bold_keys(self.tips[k][2] + (" Shift + wheel changes the brush size." if self.view.brush_visible else "")))
         sec = next(n for n, v in self.sections.items() if k in v)
         if self.head.text() != sec:
             self.scroll.verticalScrollBar().setValue(0)
@@ -1431,6 +1442,7 @@ class MainWindow(QMainWindow):
             b.setVisible(n == sec and len(self.sections[n]) > 1)
         for n, b in self.whole_boxes.items():
             b.setVisible(n == sec)
+        self.ext[0].layer_box.setVisible(sec == "Objects")
         self.stack.setCurrentIndex({"layer": 1, "color": 2, "field": 3, "poly": 3, "road": 4, "roadedit": 4, "cut": 5,
                                     "trench": 5, "crater": 5, "junction": 6, "over": 7, "under": 7}.get(k, 0)
                                    if not new else self.stack.indexOf(new.page))
@@ -1498,7 +1510,7 @@ class MainWindow(QMainWindow):
         self.layer_list.blockSignals(True)
         self.layer_list.clear()
         self.road_layer.clear(), self.dig_layer.clear(), self.on_layer.clear()
-        self.on_layer.addItem(_t("dowolny"))
+        self.on_layer.addItem("any")
         for i, l in enumerate(lv.layers):
             img = np.asarray(Image.fromarray(self._detail_image(l.detail_name)).resize((60, 60)).convert("RGB")).copy()
             img = np.concatenate([np.tile(LAYER_COLORS[i].astype(np.uint8), (60, 14, 1)), img], 1)
@@ -1534,7 +1546,7 @@ class MainWindow(QMainWindow):
             self._fill_growth(mask)
             return
         if mask is None:
-            self.statusBar().showMessage(_t("Zaznacz nachylenie albo wysokość, żeby określić, gdzie malować"))
+            self.statusBar().showMessage("Tick slope or height to set where to paint")
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         st = edit.Stroke(self.lv)
@@ -1545,7 +1557,7 @@ class MainWindow(QMainWindow):
             c = self.lv.color.shape[0]
             self._inv("weights", (0, c, 0, c)), self._inv("color", (0, c, 0, c))
         self._title()
-        self.statusBar().showMessage(_t("Pomalowano {0}% mapy").format(done))
+        self.statusBar().showMessage("Painted {0}% of the map".format(done))
 
     def _paint_with(self):
         """Czym maluje „Maluj detalem”: (warstwa, tekstura koloru, jednolity kolor)."""
@@ -1559,7 +1571,7 @@ class MainWindow(QMainWindow):
             self.layer_form.setRowVisible(q, show)
 
     def _color_from_kept(self, i):
-        self.cfg["kolor_z_palety"] = i == 1
+        self.cfg["palette_colour"] = i == 1
         self._save_cfg()
 
     def _set_tint(self, rgb):
@@ -1569,7 +1581,7 @@ class MainWindow(QMainWindow):
 
     def _title(self):
         star = "*" if self.dirty else ""
-        self.setWindowTitle(_t("{0}{1} – edytor map BF2").format(self.lv.name, star) if self.lv else _t("Edytor map BF2 / Project Reality"))
+        self.setWindowTitle(f"{self.lv.name}{star} – {NAME}" if self.lv else NAME)
         on = self.lv is not None
         for a in self.map_only:
             a.setEnabled(on)
@@ -1582,7 +1594,7 @@ class MainWindow(QMainWindow):
 
     @property
     def dirty(self) -> bool:
-        return self.lv is not None and (self.lv.modified or self.fields_dirty or self.roads_dirty or self.junc_dirty
+        return self.lv is not None and (self.road_lag or self.field_lag or self.lv.modified or self.fields_dirty or self.roads_dirty or self.junc_dirty
                                         or any(e.dirty for e in self.ext))
 
     @property
@@ -1596,24 +1608,24 @@ class MainWindow(QMainWindow):
     # ---- mapy ----
     def _run(self, text, fn, ok):
         dlg = QProgressDialog(text, None, 0, 0, self)
-        dlg.setWindowTitle(_t("Pracuję"))
+        dlg.setWindowTitle("Working")
         dlg.setWindowModality(Qt.WindowModal)
         dlg.setMinimumDuration(0)
         dlg.show()
         w = self.worker = Worker(fn, self)
         w.progress.connect(dlg.setLabelText)
         w.done.connect(lambda r: (dlg.close(), ok(r)))
-        w.failed.connect(lambda m: (dlg.close(), QMessageBox.critical(self, _t("Nie udało się"), m)))
+        w.failed.connect(lambda m: (dlg.close(), QMessageBox.critical(self, "Something went wrong", m)))
         w.start()
 
     def _confirm_leave(self) -> bool:
         if not self.dirty:
             return True
-        b = QMessageBox(QMessageBox.Question, _t("Niezapisane zmiany"), _t("Zapisać zmiany w mapie {0}?").format(self.lv.name),
+        b = QMessageBox(QMessageBox.Question, "Unsaved changes", "Save changes to map {0}?".format(self.lv.name),
                         parent=self)
-        s = b.addButton(_t("Zapisz"), QMessageBox.AcceptRole)
-        n = b.addButton(_t("Nie zapisuj"), QMessageBox.DestructiveRole)
-        b.addButton(_t("Anuluj"), QMessageBox.RejectRole)
+        s = b.addButton("Save", QMessageBox.AcceptRole)
+        n = b.addButton("Don’t save", QMessageBox.DestructiveRole)
+        b.addButton("Cancel", QMessageBox.RejectRole)
         b.exec()
         return self.save() if b.clickedButton() is s else b.clickedButton() is n
 
@@ -1623,33 +1635,33 @@ class MainWindow(QMainWindow):
         dlg = LocationDialog(self, Path(self.cfg.get("levels", self.mod / "levels")), from_file)
         if dlg.exec():
             then = dlg.osm.isChecked() and not from_file
-            self._run(_t("Tworzę mapę…"), dlg.job(), lambda res: (self._created(res), then and self.import_osm(True)))
+            self._run("Creating map…", dlg.job(), lambda res: (self._created(res), then and self.import_osm(True)))
 
     def new_blank(self):
         if self._confirm_leave():
             dlg = BlankDialog(self, Path(self.cfg.get("levels", self.mod / "levels")))
             if dlg.exec():
-                self._run(_t("Tworzę mapę…"), dlg.job(), self._created)
+                self._run("Creating map…", dlg.job(), self._created)
 
     def _created(self, res):
         lv, note = res
         self.set_level(lv, True)
-        self.statusBar().showMessage(_t("Gotowe: {0}. Zapisz mapę (Ctrl+S), żeby powstały pliki.").format(note))
+        self.statusBar().showMessage("Done: {0}. Save the map (Ctrl+S) to create the files.".format(note))
 
     def open_dialog(self):
         if not self._confirm_leave():
             return
-        p = QFileDialog.getExistingDirectory(self, _t("Folder mapy"), str(self.cfg.get("last", self.mod / "levels")))
+        p = QFileDialog.getExistingDirectory(self, "Map folder", str(self.cfg.get("last", self.mod / "levels")))
         if p:
             self.open_level(Path(p))
 
     def recent(self) -> list[Path]:
-        R = self.cfg.get("ostatnie") or [self.cfg[k] for k in ("last",) if k in self.cfg]
+        R = self.cfg.get("recent") or [self.cfg[k] for k in ("last",) if k in self.cfg]
         return [p for p in map(Path, R) if p.exists()][:6]
 
     def _remember(self, path: Path):
         self.cfg["last"] = str(path)
-        self.cfg["ostatnie"] = [str(path)] + [str(p) for p in self.recent() if p != Path(path)][:5]
+        self.cfg["recent"] = [str(path)] + [str(p) for p in self.recent() if p != Path(path)][:5]
         self._save_cfg()
 
     def _fill_recent(self):
@@ -1658,7 +1670,7 @@ class MainWindow(QMainWindow):
             self.m_recent.addAction(p.name).triggered.connect(lambda _=0, p=p: self.open_recent(p))
         self.m_recent.setToolTipsVisible(True)
         if self.m_recent.isEmpty():
-            self.m_recent.addAction(_t("Jeszcze nic")).setEnabled(False)
+            self.m_recent.addAction("Nothing yet").setEnabled(False)
 
     def open_recent(self, path: Path):
         if self._confirm_leave():
@@ -1669,14 +1681,14 @@ class MainWindow(QMainWindow):
             self.set_level(lv, False)
             self._remember(path)
             if lv.warnings:
-                QMessageBox.information(self, _t("Uwagi do mapy"), "\n".join(lv.warnings))
-        self._run(_t("Wczytuję {0}…").format(path.name), lambda pr: level.load(path), ok)
+                QMessageBox.information(self, "Notes about the map", "\n".join(lv.warnings))
+        self._run("Loading {0}…".format(path.name), lambda pr: level.load(path), ok)
 
     def _save_cfg(self):
         SETTINGS.write_text(json.dumps(self.cfg, indent=1, ensure_ascii=False), "utf-8")
 
     def choose_mod(self):
-        p = QFileDialog.getExistingDirectory(self, _t("Folder moda (np. mods/pr_repo)"), str(self.mod))
+        p = QFileDialog.getExistingDirectory(self, "Mod folder (e.g. mods/pr_repo)", str(self.mod))
         if p:
             self.mod = Path(p)
             self.cfg["mod"] = p
@@ -1688,7 +1700,7 @@ class MainWindow(QMainWindow):
         self.lv, self.new_level, self.history = lv, new, edit.History()
         self.poly, self.stroke = [], None
         self.fields = [] if new else fields.load_state(lv, self.crops)
-        self.fields_dirty = False
+        self.fields_dirty = self.road_lag = self.field_lag = False
         self.view.set_level(lv)
         self._refresh_layers()
         self.roads = [] if new else roads.load_state(lv)
@@ -1700,13 +1712,15 @@ class MainWindow(QMainWindow):
         self.junctions = [] if new else junctions.load_state(lv)
         self._road_sync()
         if not new and junctions.hook_missing(lv):
-            lv.warnings.append(_t("BF2Editor usunął z Init.con wpis o skrzyżowaniach. Zapisz mapę tutaj jeszcze raz, żeby wrócił."))
+            lv.warnings.append(("BF2Editor removed the junctions entry from Init.con. Save the map here once more to bring it "
+                                "back."))
             lv.dirty.add("junctions")
         if not new and junctions.outdated(lv):
-            lv.warnings.append(_t("Skrzyżowania tej mapy mają siatki ze starszej wersji edytora, z klinami przy zakrętach. Zapisz mapę, żeby je poprawić."))
+            lv.warnings.append(("The junctions on this map have meshes from an older version of the editor, with wedges at "
+                                "bends. Save the map to fix them."))
             lv.dirty.add("junctions")
         if not new and fields.hook_missing(lv):
-            lv.warnings.append(_t("BF2Editor usunął z Init.con wpis o polach. Zapisz mapę tutaj jeszcze raz, żeby wrócił."))
+            lv.warnings.append("BF2Editor removed the fields entry from Init.con. Save the map here once more to bring it back.")
             lv.dirty.add("fields_hook")
         self.hband[0].setValue(float(lv.height.min())), self.hband[1].setValue(float(lv.height.max()))
         self._ribbons = {}
@@ -1718,96 +1732,17 @@ class MainWindow(QMainWindow):
         for e in self.ext:
             e.set_level(lv, new)
         self._title()
-        self.statusBar().showMessage(_t("{0}: {1:g} × {2:g} m, siatka {3:g} m, wysokości {4:.1f}–{5:.1f} m").format(lv.name, lv.world, lv.world, lv.scale, lv.height.min(), lv.height.max()))
+        self.statusBar().showMessage("{0}: {1:g} × {2:g} m, grid {3:g} m, heights {4:.1f}–{5:.1f} m".format(lv.name, lv.world, lv.world, lv.scale, lv.height.min(), lv.height.max()))
 
     def _legacy(self) -> int:
         return sum(1 for f in self.fields for k in f.clumps if k[0] <= -10**6)
 
-    def save(self) -> bool:
-        lv = self.lv
-        if lv is None:
-            return False
-        redrape = "height" in lv.dirty and (lv.path / fields.STATE_FILE).exists()
-        if self.fields_dirty and self._legacy() and not (lv.path / fields.STATE_FILE).exists():
-            n = self._legacy()
-            if QMessageBox.question(self, _t("Scalić pola?"), _t("Fields.con tej mapy ma {0} pojedynczych kęp. Zostaną scalone w obiekty: {1}. Stary plik trafi do "
-                                                             "kopii zapasowych. Kontynuować?").format(n, len(self.fields))) != QMessageBox.Yes:
-                return False
-        try:
-            QApplication.setOverrideCursor(Qt.WaitCursor)
-            if self.new_level:
-                newlevel.write_skeleton(lv)
-                self.new_level = False
-            moved = roads.touched(lv, self.roads, self.h_saved, self.templates) if "height" in lv.dirty else set()
-            shapes = self._junction_shapes()
-            now = {j: self._shapes[j][0] for j in shapes}
-            redo = {j for j in now.keys() | self.junc_disk.keys() if now.get(j) != self.junc_disk.get(j)}
-            if junctions.outdated(lv):
-                redo |= now.keys()
-            under = {n for j in redo for k in (now.get(j), self.junc_disk.get(j)) if k for n in (q[0] for q in k[1])}
-            moved |= under & {r.name for r in self.roads}       # pod skrzyżowaniem droga ma wyciętą siatkę
-            moved |= roads.smeared(lv, self.roads, self.templates)
-            road_work = self.roads_dirty or moved
-            junc_work = redo or self.junc_dirty or "junctions" in lv.dirty or any(
-                q[0] in moved for k in now.values() for q in k[1])
-            lv.dirty -= {"junctions", "fields_hook"}
-            bk = level.save(lv, BACKUPS)
-            plants = growth.save(lv, self.growth, bk)
-            msg = _t("Zapisano {0}.").format(lv.name)
-            if road_work:
-                roads.relink(self.roads, self.road_disk)
-                r = roads.export(lv, self.roads, self.templates, bk, moved, set(self.road_disk),
-                                 junctions.holes(shapes))
-                msg += _t(" Drogi: {0} siatek.").format(r['count'])
-                if r["skipped"]:
-                    msg += _t(" Bez siatki (brak szablonu albo poza mapą): ") + ", ".join(r["skipped"]) + "."
-            if junc_work:
-                msg += _t(" Skrzyżowania: {0}.").format(junctions.export(lv, self.junctions, shapes, self.look, bk))
-            if fields.hook_missing(lv):
-                fields._hook_init(lv, bk)
-            if plants:
-                msg += _t(" Zapisano: ") + _t(" i ").join(plants) + "."
-            for e in self.ext:
-                msg += e.save(bk)
-            self._road_sync()
-            if self.fields_dirty or redrape:
-                r = fields.export(lv, self.fields, self.crops, bk)
-                self.fields_dirty = False
-                msg += _t(" Pola: {0} obiektów z {1} kęp ({2:.1f} MB).").format(r['count'], r['clumps'], r['bytes'] / 1e6)
-            if bk.count:
-                msg += _t(" Kopia zapasowa: {0} plików.").format(bk.count)
-            self.statusBar().showMessage(msg + _t(" Otwórz mapę w BF2Editorze i zapisz, żeby skompilować teren."))
-        except (OSError, ValueError) as e:
-            QApplication.restoreOverrideCursor()
-            hint = _t("\n\nBrak uprawnień do zapisu w tym folderze.") if isinstance(e, PermissionError) else ""
-            QMessageBox.critical(self, _t("Nie udało się zapisać"), f"{e}{hint}")
-            return False
-        QApplication.restoreOverrideCursor()
-        self._remember(lv.path)
-        self._title()
-        return True
-
     def shortcut(self):
         try:
             p = make_shortcut(Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)))
-            self.statusBar().showMessage(_t("Na pulpicie jest skrót „{0}”.").format(p.stem))
+            self.statusBar().showMessage("The shortcut “{0}” is on the desktop.".format(p.stem))
         except (OSError, subprocess.SubprocessError) as e:
-            QMessageBox.warning(self, _t("Utwórz skrót na pulpicie"), _t("Nie udało się utworzyć skrótu: {0}").format(e))
-
-    def set_language(self, lang: str):
-        """Zapisuje wybór. Teksty wczytują się przy starcie, więc proponuje ponowne uruchomienie."""
-        self.cfg["jezyk"] = lang
-        self._save_cfg()
-        if lang == LANG:
-            return
-        new = table(lang)
-        tr = lambda s: new.get(s, s)
-        b = QMessageBox(QMessageBox.Question, "Język / Language", tr(_LANG_ASK), parent=self)
-        now = b.addButton(tr(_LANG_NOW), QMessageBox.AcceptRole)
-        b.addButton(tr(_LANG_LATER), QMessageBox.RejectRole)
-        b.exec()
-        if b.clickedButton() is now and self.close():
-            self._restart()
+            QMessageBox.warning(self, "Create desktop shortcut", "Could not create the shortcut: {0}".format(e))
 
     def _restart(self):
         path = [str(self.lv.path)] if self.lv and Path(self.lv.path).exists() else []
@@ -1815,7 +1750,7 @@ class MainWindow(QMainWindow):
 
     # ---- aktualizacje ----
     def _auto_updates(self, on: bool):
-        self.cfg["aktualizacje"] = bool(on)
+        self.cfg["updates"] = bool(on)
         self._save_cfg()
 
     def watch_updates(self):
@@ -1842,7 +1777,7 @@ class MainWindow(QMainWindow):
         self.news = new
         self.b_update.setVisible(bool(new))
         if new:
-            self.b_update.setText(_t("Nowa wersja {0}").format(new[0]["wersja"]))
+            self.b_update.setText("New version {0}".format(new[0]["version"]))
             self.menuBar().setCornerWidget(self.b_update)     # bez tego pasek nie robi miejsca na ukryty dotąd przycisk
             self.b_update.show()
 
@@ -1852,31 +1787,31 @@ class MainWindow(QMainWindow):
             if new:
                 self.offer_update(new)
             else:
-                QMessageBox.information(self, _t("Aktualizacja"), _t("Masz najnowszą wersję ({0}).").format(updates.current()))
-        self._run(_t("Sprawdzam aktualizacje…"), lambda say: updates.check(), ok)
+                QMessageBox.information(self, "Update", "You have the latest version ({0}).".format(updates.current()))
+        self._run("Checking for updates…", lambda say: updates.check(), ok)
 
     def offer_update(self, new: list[dict]):
-        b = QMessageBox(QMessageBox.Question, _t("Aktualizacja"), _t("Jest nowa wersja {0}. Masz {1}.").format(new[0]["wersja"], updates.current()), parent=self)
+        b = QMessageBox(QMessageBox.Question, "Update", "Version {0} is available. You have {1}.".format(new[0]["version"], updates.current()), parent=self)
         b.setTextFormat(Qt.PlainText)
-        b.setInformativeText("\n".join("• " + str(t) for h in new for t in h.get(LANG) or h.get("en") or [])
-                             + "\n\n" + _t("Mapy, kopie zapasowe i ustawienia zostają. Program sam uruchomi się ponownie."))
-        now = b.addButton(_t("Zaktualizuj"), QMessageBox.AcceptRole)
-        b.addButton(_t("Później"), QMessageBox.RejectRole)
+        b.setInformativeText("\n".join("• " + str(t) for h in new for t in h.get("changes") or [])
+                             + "\n\n" + "Maps, backups and settings stay. The program restarts by itself.")
+        now = b.addButton("Update now", QMessageBox.AcceptRole)
+        b.addButton("Later", QMessageBox.RejectRole)
         b.exec()
         if b.clickedButton() is now:
-            self._run(_t("Pobieram nową wersję…"), updates.prepare, self._install)
+            self._run("Downloading the new version…", updates.prepare, self._install)
 
     def _install(self, new: Path):
         app = QApplication.instance()
         app.setQuitOnLastWindowClosed(False)            # po zamknięciu okna trzeba jeszcze podmienić pliki
         if not self.close():
             app.setQuitOnLastWindowClosed(True)
-            self.statusBar().showMessage(_t("Aktualizacja przerwana. Możesz ją uruchomić później."))
+            self.statusBar().showMessage("Update cancelled. You can run it later.")
             return
         try:
             updates.apply(new)
         except OSError as e:
-            QMessageBox.critical(None, _t("Aktualizacja"), _t("Nie udało się podmienić plików, więc zostaje poprzednia wersja.\n\n{0}").format(e))
+            QMessageBox.critical(None, "Update", "The files could not be replaced, so the previous version stays.\n\n{0}".format(e))
         self._restart()
         app.quit()
 
@@ -1895,7 +1830,7 @@ class MainWindow(QMainWindow):
     def _hover(self, p):
         if p and self.lv:
             i = np.rint((np.array(p) + self.lv.half) / self.lv.scale).astype(int)
-            self.pos.setText(_t("x {0:.1f}   z {1:.1f}   wysokość {2:.2f} m   wierzchołek {3}, {4}   detal: {5}").format(p[0], p[1], float(self.lv.height_at(*p)), i[0], i[1], self._detail_at(*p)))
+            self.pos.setText("x {0:.1f}   z {1:.1f}   height {2:.2f} m   vertex {3}, {4}   detail: {5}".format(p[0], p[1], float(self.lv.height_at(*p)), i[0], i[1], self._detail_at(*p)))
             if self.poly:
                 self._poly_lines(p)
             if self.trench_pts:
@@ -1921,7 +1856,7 @@ class MainWindow(QMainWindow):
             return
         if self.tool == "road":
             if not self.templates:
-                QMessageBox.warning(self, _t("Brak dróg"), _t("Nie znalazłem szablonów dróg. Wskaż folder moda w menu Plik."))
+                QMessageBox.warning(self, "No roads", "No road templates found. Choose the mod folder in the File menu.")
                 return
             p = self._snapped(x, z)
             if not self.road_pts or np.hypot(p[0] - self.road_pts[-1][0], p[1] - self.road_pts[-1][1]) > 1:
@@ -1939,7 +1874,7 @@ class MainWindow(QMainWindow):
             self._trench_lines()
             return
         if self.tool in ("over", "under") and not self.invert and self._mat() is None:
-            self.statusBar().showMessage(_t("Najpierw dodaj albo wybierz zestaw roślin z listy"))
+            self.statusBar().showMessage("First add a plant set or select one from the list")
             return
         if self.tool == "layer" and self.invert:
             self.layer_list.setCurrentRow(int(self.lv.weights[self._px(x, z)].argmax()))
@@ -2116,7 +2051,7 @@ class MainWindow(QMainWindow):
         self.road_type.clear()
         for k in sorted(self.templates, key=lambda k: (-used.get(k, 0), k)):
             t = self.templates[k]
-            self.road_type.addItem(f"{t.name}  ·  {t.width:g} m" + (_t("  ·  użyta {0}×").format(used[k]) if k in used else ""), k)
+            self.road_type.addItem(f"{t.name}  ·  {t.width:g} m" + ("  ·  used {0}×".format(used[k]) if k in used else ""), k)
         i = self.road_type.findData(cur or ("dirt_road_dry" if not used else None))
         self.road_type.setCurrentIndex(max(i, 0))
         self._filling = False
@@ -2217,7 +2152,7 @@ class MainWindow(QMainWindow):
         P = [p for i, p in enumerate(pts) if i == 0 or np.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.5]
         t = self._tpl()
         if len(P) > 1 and t:
-            todo.append((roads.new_road(_t(" nowa"), t.name, P, prio=99), False))
+            todo.append((roads.new_road(" new", t.name, P, prio=99), False))
         for r, sel in todo:
             t, key = self._tpl(r), (r.ctrl, r.template, r.fade)
             if t and r.usable:
@@ -2254,7 +2189,7 @@ class MainWindow(QMainWindow):
         t = self._tpl()
         if len(pts) < 2 or t is None:
             self._draw_roads()
-            self.statusBar().showMessage(_t("Droga musi mieć co najmniej 2 punkty"))
+            self.statusBar().showMessage("A road needs at least 2 points")
             return
         r = roads.new_road(roads.unique_name(self.roads + list(self.road_disk.values())), t.name, pts,
                            prio=int(self.road_prio.value()), fade=(self.fade_a.value(), self.fade_b.value()))
@@ -2267,7 +2202,7 @@ class MainWindow(QMainWindow):
         if self.road_clear.isChecked():
             self._cleared(growth.clear_line(st, roads.curve(r.ctrl, 2.0)[0], t.width / 2 + self.avoid_m.value()))
         self._road_push(before, st, len(self.roads) - 1, before_j)
-        warn = _t(" Zakręt jest ciaśniejszy niż szerokość drogi.") if roads.tight_turn(r, t) else ""
+        warn = " The bend is tighter than the road is wide." if roads.tight_turn(r, t) else ""
         self.statusBar().showMessage(f"{r.name}: {roads.curve(r.ctrl)[1][-1]:.0f} m, {t.name}.{warn}")
 
     def _shape_under(self, st, r, t, terrain, paint):
@@ -2285,10 +2220,10 @@ class MainWindow(QMainWindow):
 
     def import_osm(self, auto=False):
         if not self.lv:
-            self.statusBar().showMessage(_t("Najpierw otwórz albo utwórz mapę"))
+            self.statusBar().showMessage("First open or create a map")
             return
         if not self.templates:
-            QMessageBox.warning(self, _t("Brak dróg"), _t("Nie znalazłem szablonów dróg. Wskaż folder moda w menu Plik."))
+            QMessageBox.warning(self, "No roads", "No road templates found. Choose the mod folder in the File menu.")
             return
         dlg = OsmDialog(self, auto or self.lv.geo is not None)
         if not dlg.exec():
@@ -2307,20 +2242,20 @@ class MainWindow(QMainWindow):
             self._select_tool("roadedit")
             self._fill_road_types()
             self._road_push(before, st, len(self.roads) - n, before_j)
-            tight = _t(" W {0} ciasnych miejscach skrzyżowania się nie mieszczą.").format(bad) if bad else ""
-            self.statusBar().showMessage(_t("Wczytano {0} dróg z OpenStreetMap, skrzyżowań: {1}.{2} Ctrl+Z cofa całość.").format(n, len(js), tight))
-        self._run(_t("Wczytuję drogi…"), dlg.job(), ok)
+            tight = " In {0} tight spots the junctions do not fit.".format(bad) if bad else ""
+            self.statusBar().showMessage("Loaded {0} roads from OpenStreetMap, junctions: {1}.{2} Ctrl+Z undoes everything.".format(n, len(js), tight))
+        self._run("Loading roads…", dlg.job(), ok)
 
     def road_terrain(self):
         r = self._road() if self.lv else None
         t = self._tpl(r) if r else None
         if t is None or not r.usable:
-            self.statusBar().showMessage(_t("Najpierw wybierz drogę z listy"))
+            self.statusBar().showMessage("First select a road from the list")
             return
         st = edit.Stroke(self.lv)
         self._shape_under(st, r, t, True, self.road_paint.isChecked())
         self._road_push(list(self.roads), st)
-        self.statusBar().showMessage(_t("Dopasowano teren do drogi {0}").format(r.name))
+        self.statusBar().showMessage("Fitted the terrain to road {0}".format(r.name))
 
     def del_road(self):
         r = self._road() if self.lv else None
@@ -2401,15 +2336,15 @@ class MainWindow(QMainWindow):
 
     def all_junctions(self):
         if not self.lv or not self.roads:
-            self.statusBar().showMessage(_t("Na mapie nie ma jeszcze dróg"))
+            self.statusBar().showMessage("There are no roads on the map yet")
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         before, st = list(self.junctions), edit.Stroke(self.lv)
         n, bad = self._add_junctions(st)
         QApplication.restoreOverrideCursor()
         self._junc_push(before, st)
-        self.statusBar().showMessage(_t("Nowe skrzyżowania: {0}.").format(n) + (
-            _t(" W {0} miejscach się nie mieszczą, bo drogi są za blisko siebie.").format(bad) if bad else ""))
+        self.statusBar().showMessage("New junctions: {0}.".format(n) + (
+            " In {0} places they do not fit because the roads are too close together.".format(bad) if bad else ""))
 
     def _junc_push(self, before, st=None):
         self._block.clear()
@@ -2442,7 +2377,7 @@ class MainWindow(QMainWindow):
         spots = [p for p in net.nodes() if np.hypot(p[0] - x, p[1] - z) < 15]
         spots = [p for p in spots if len(net.arms(*p)) >= 3]
         if not spots:
-            self.statusBar().showMessage(_t("Tu nie spotykają się co najmniej trzy ramiona dróg (polna droga po prostu dochodzi do asfaltu)"))
+            self.statusBar().showMessage("Fewer than three road arms meet here (a dirt road simply runs up to the asphalt)")
             return
         p = min(spots, key=lambda p: np.hypot(p[0] - x, p[1] - z))
         j = junctions.Junction(round(p[0], 2), round(p[1], 2), self.junc_radius.value(), self.junc_type.currentData() or "")
@@ -2451,7 +2386,7 @@ class MainWindow(QMainWindow):
         sh = self._junction_shapes().get(j)
         if sh is None:
             self.junctions = before
-            self.statusBar().showMessage(_t("Skrzyżowanie się tu nie mieści. Rozsuń drogi albo zmień kąt."))
+            self.statusBar().showMessage("The junction does not fit here. Move the roads apart or change the angle.")
             self._draw_roads()
             return
         if self.junc_level.isChecked():
@@ -2471,9 +2406,9 @@ class MainWindow(QMainWindow):
 
     def _junc_text(self):
         bad = sum(self._shapes.get(j, (0, None))[1] is None for j in self.junctions)
-        self.junc_info.setText(_t("Skrzyżowania na mapie: {0}.").format(len(self.junctions)) + (
-            _t("\nCzerwone punkty ({0}): drogi już się tu nie schodzą albo jest za ciasno.").format(bad) if bad else "")
-            + (_t("\nZaznaczone: możesz zmienić promień i nawierzchnię.") if self.junc_sel else ""))
+        self.junc_info.setText("Junctions on the map: {0}.".format(len(self.junctions)) + (
+            "\nRed points ({0}): the roads no longer meet here or there is too little room.".format(bad) if bad else "")
+            + ("\nSelected: you can change its radius and surface." if self.junc_sel else ""))
 
     # ---- okopy i kratery ----
     def _dig_ground(self):
@@ -2484,10 +2419,11 @@ class MainWindow(QMainWindow):
         s = self.lv.scale if self.lv else 2.0
         w = max(self.tr_width.value(), s)
         self.dig_info.setText({
-            "cut": _t("Skarpa zajmuje jedno oczko siatki ({0:g} m). Ostrzejszej krawędzi teren BF2 nie pokaże.").format(s),
-            "trench": _t("Na siatce {0:g} m ten okop ma {1:g} m dna i {2:g} m u góry. ").format(s, w, w + 2 * s)
-                      + (_t("Do wąskich okopów lepsza jest siatka 2 m albo gotowe obiekty okopów.") if s > 2 else ""),
-            "crater": _t("Leje mniejsze niż ok. {0:g} m promienia są tylko malowane, bo nie mieszczą się w siatce {1:g} m.").format(s, s),
+            "cut": "The slope takes one grid cell ({0:g} m). BF2 terrain cannot show a sharper edge.".format(s),
+            "trench": "On a {0:g} m grid this trench is {1:g} m wide at the bottom and {2:g} m at the top. ".format(s, w, w + 2 * s)
+                      + ("For narrow trenches use a 2 m grid or ready-made trench objects." if s > 2 else ""),
+            "crater": ("Craters smaller than approx. {0:g} m in radius are only painted, because they do not fit in the {1:g} m "
+                       "grid.").format(s, s),
         }.get(self.tool, ""))
 
     def _trench(self) -> digging.Trench:
@@ -2507,7 +2443,7 @@ class MainWindow(QMainWindow):
         pts = [q for i, q in enumerate(pts) if i == 0 or np.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 0.5]
         self.view.update()
         if len(pts) < 2:
-            self.statusBar().showMessage(_t("Okop musi mieć co najmniej 2 punkty"))
+            self.statusBar().showMessage("A trench needs at least 2 points")
             return
         st = edit.Stroke(self.lv)
         rect, boxes = digging.trench(st, pts, self._trench(), *self._dig_ground(), int(time.time() * 1000) % (1 << 31))
@@ -2520,7 +2456,7 @@ class MainWindow(QMainWindow):
         if st.before:
             self.history.push(st)
         self._title()
-        self.statusBar().showMessage(_t("Okop: {0:.0f} m").format(float(np.hypot(*np.diff(np.array(pts), axis=0).T).sum())))
+        self.statusBar().showMessage("Trench: {0:.0f} m".format(float(np.hypot(*np.diff(np.array(pts), axis=0).T).sum())))
 
     # ---- roślinność ----
     def _kind(self) -> str:
@@ -2549,15 +2485,15 @@ class MainWindow(QMainWindow):
         for m in g.mats:
             what = list(dict.fromkeys(d.get("geometry") or d.get("Texture", "?") for _, d in m.types))
             self.mat_list.addItem(QListWidgetItem(f"{m.name}\n{', '.join(what)}"))
-            self.mat_list.item(self.mat_list.count() - 1).setToolTip(_t("Numer {0}: ").format(m.id) + ", ".join(what))
+            self.mat_list.item(self.mat_list.count() - 1).setToolTip("Number {0}: ".format(m.id) + ", ".join(what))
         self.mat_list.setCurrentRow(min(max(row, 0), len(g.mats) - 1))
         self._plant_icons()
         fit(self.mat_list, 2, 6)
         self.growth_info.setText(
-            _t("Drzewa w podglądzie stoją w przybliżonych miejscach, ale tak gęsto jak w grze. Po zmianie "
-               "overgrowth skompiluj go w BF2Editorze, bo inaczej kolizje drzew nie będą się zgadzać.") if self._kind() == "over" else
-            _t("Kępy trawy widać z bliska, a z daleka sam kolor. Stoją w przybliżonych miejscach. Po dodaniu lub "
-               "zmianie zestawu zapisz mapę w BF2Editorze, żeby powstały Undergrowth.dat i atlas tekstur."))
+            ("Trees in the preview stand in approximate places, but as densely as in the game. After changing overgrowth, "
+             "compile it in BF2Editor, otherwise the tree collisions will not match.") if self._kind() == "over" else
+            ("Grass clumps are visible up close, from afar only the colour. Their places are approximate. After adding or "
+             "changing a set, save the map in BF2Editor to create Undergrowth.dat and the texture atlas."))
 
     def _plant_icons(self):
         g = self.growth.get(self._kind()) if self.lv else None
@@ -2575,8 +2511,8 @@ class MainWindow(QMainWindow):
             self.plant_view.setMinimumHeight(px.height())   # przy zawijaniu tekstu etykieta nie pilnuje wysokości obrazka
         else:
             self.plant_view.setMinimumHeight(0)
-            self.plant_view.setText(_t("Ten zestaw jest pusty. Dodaj rośliny przyciskiem „Edytuj rośliny…”.") if m else
-                                    _t("Ta mapa nie ma jeszcze zestawów roślin. Dodaj gotowy z innej mapy."))
+            self.plant_view.setText("This set is empty. Add plants with “Edit plants…”." if m else
+                                    "This map has no plant sets yet. Add a ready-made one from another map.")
 
     def _cleared(self, kinds):
         if kinds:
@@ -2593,16 +2529,41 @@ class MainWindow(QMainWindow):
                 self.a_walk.setChecked(False)
                 return
             self.view.start_walk(self.ext[0].lib, self.meshes.file, self.meshes.anchor)
-            self.statusBar().showMessage(_t("Chodzisz jako żołnierz. Esc kończy") + (
-                "" if self.ext[0].lib else _t(". Biblioteka obiektów jeszcze się wczytuje, więc na razie przechodzisz przez ściany")))
+            self.statusBar().showMessage("You are walking as a soldier. Esc ends it" + (
+                "" if self.ext[0].lib else ". The object library is still loading, so for now you walk through walls"))
 
     def _trees_toggled(self, on):
         self.trees_on = on
         self._trees()
 
     def _trees(self):
+        """Works out the trees in the background; while painting only the newest request counts."""
         ok = self.lv is not None and self.trees_on and self.growth
-        self.view.set_trees(self.scatter.place(self.lv, self.growth["over"], self.meshes.radius) if ok else {}, self.meshes.get)
+        self._grown = (self.lv, self.lv.over.copy(), copy.deepcopy(self.growth["over"])) if ok else None
+        if not ok:
+            self.view.set_trees({}, self.meshes.get)
+        elif not self._growing:
+            self._growing = True
+            threading.Thread(target=self._grow, args=(*self._grown, self.meshes), daemon=True).start()
+
+    def _grow(self, lv, over, g, meshes):
+        try:
+            out = self.forest.place(lv, g, meshes, over)
+        except Exception as e:                          # a strange plant definition must not stop the program
+            print("trees:", e)
+            out = {}
+        self.trees_ready.emit((lv, over, out))
+
+    def _trees_done(self, r):
+        lv, over, out = r
+        self._growing, want = False, self._grown
+        if want is None:
+            return
+        if want[0] is lv:
+            self.view.set_trees(out, self.meshes.get)
+        if want[1] is not over:                         # painted in the meantime
+            self._growing = True
+            threading.Thread(target=self._grow, args=(*want, self.meshes), daemon=True).start()
 
     def _blocked(self, kind):
         if not self.avoid.isChecked():
@@ -2617,14 +2578,14 @@ class MainWindow(QMainWindow):
     def _fill_growth(self, mask):
         m = self._mat()
         if m is None or mask is None:
-            self.statusBar().showMessage(_t("Wybierz zestaw roślin i zaznacz warunek: detal, nachylenie albo wysokość"))
+            self.statusBar().showMessage("Choose a plant set and tick a condition: detail, slope or height")
             return
         k, st = self._kind(), edit.Stroke(self.lv)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         n = growth.fill(st, k, m.id, mask, self._blocked(k))
         QApplication.restoreOverrideCursor()
         self._growth_push(st, k)
-        self.statusBar().showMessage(_t("{0}: {1:.1f}% mapy").format(m.name, 100 * n / getattr(self.lv, k).size))
+        self.statusBar().showMessage("{0}: {1:.1f}% of the map".format(m.name, 100 * n / getattr(self.lv, k).size))
 
     def _growth_push(self, st, kind):
         if st.before or st.extra:
@@ -2642,7 +2603,7 @@ class MainWindow(QMainWindow):
                 n[k] = growth.clear(st, k, self._blocked(k))
             self.avoid.setChecked(was)
             self._growth_push(st, "over")
-            self.statusBar().showMessage(_t("Wyczyszczono punktów siatki: overgrowth {0}, undergrowth {1}").format(n['over'], n['under']))
+            self.statusBar().showMessage("Cleared grid points: overgrowth {0}, undergrowth {1}".format(n['over'], n['under']))
 
     def _change_plants(self, fn, row=None):
         """Zmiana definicji zestawów z cofaniem."""
@@ -2664,7 +2625,7 @@ class MainWindow(QMainWindow):
         if d.exec() and d.chosen():
             def fn(g, st):
                 if growth.add(g, d.chosen()) is None:
-                    QMessageBox.information(self, _t("Brak miejsca"), _t("Mapa może mieć najwyżej 15 zestawów. Usuń któryś."))
+                    QMessageBox.information(self, "No room", "A map can have at most 15 sets. Delete one.")
                     return False
             self._change_plants(fn, 99)
 
@@ -2696,7 +2657,7 @@ class MainWindow(QMainWindow):
 
     def _need_field(self) -> bool:
         if not self.crops:
-            QMessageBox.warning(self, _t("Brak kęp"), _t("Nie znalazłem kęp pól. Wskaż folder moda w menu Plik."))
+            QMessageBox.warning(self, "No clumps", "No field clumps found. Choose the mod folder in the File menu.")
             return False
         if self._field() is None or (self._field().crop != self.crop.currentText() and not self.invert):
             self.add_field()
@@ -2724,7 +2685,7 @@ class MainWindow(QMainWindow):
         self.field_list.blockSignals(True)
         self.field_list.clear()
         for f in self.fields:
-            self.field_list.addItem(_t("Pole {0}  ·  {1}  ·  {2} kęp").format(f.name.rsplit('_', 1)[-1], f.crop.replace('_clump', ''), len(f.clumps)))
+            self.field_list.addItem("Field {0}  ·  {1}  ·  {2} clumps".format(f.name.rsplit('_', 1)[-1], f.crop.replace('_clump', ''), len(f.clumps)))
             self.field_list.item(self.field_list.count() - 1).setToolTip(f.name)
         self.field_list.setCurrentRow(min(max(row, 0), len(self.fields) - 1))
         self.field_list.blockSignals(False)
@@ -2742,12 +2703,12 @@ class MainWindow(QMainWindow):
             c = self.crops[cur.crop]
             v = len(cur.clumps) * c.verts
             x, _, z = fields.pivot(self.lv, cur)
-            t = (_t("{0} kęp, ok. {1:.2f} ha, {2:.0f} tys. wierzchołków, {3:.1f} MB.\nŚrodek na wierzchołku x {4:g}, z {5:g}.").format(len(cur.clumps), len(cur.clumps) * c.spacing**2 * .866 / 10000, v / 1000, v * 72 / 1e6, x, z))
+            t = ("{0} clumps, approx. {1:.2f} ha, {2:.0f} k vertices, {3:.1f} MB.\nCentre on vertex x {4:g}, z {5:g}.".format(len(cur.clumps), len(cur.clumps) * c.spacing**2 * .866 / 10000, v / 1000, v * 72 / 1e6, x, z))
             if v > 300_000:
-                t += _t("\nDuże pole: podziel je albo wybierz uprawę o mniejszej liczbie wierzchołków.")
+                t += "\nLarge field: split it or choose a crop with fewer vertices."
             self.field_info.setText(t)
         else:
-            self.field_info.setText(_t("Wybierz uprawę i maluj albo obrysuj pole."))
+            self.field_info.setText("Choose a crop, then paint or outline a field.")
 
     def _goto_field(self, *_):
         f = self._field()
@@ -2775,7 +2736,7 @@ class MainWindow(QMainWindow):
         P = [p for i, p in enumerate(pts) if i == 0 or np.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 0.5]
         self.view.update()
         if len(P) < 3:
-            self.statusBar().showMessage(_t("Obrys pola musi mieć co najmniej 3 narożniki"))
+            self.statusBar().showMessage("A field outline needs at least 3 corners")
             return
         self.invert, before = False, self._snapshot()
         if self._field() is None or self._field().clumps:
@@ -2797,7 +2758,7 @@ class MainWindow(QMainWindow):
         self.fields_dirty = True
         self._refresh_fields()
         self._title()
-        self.statusBar().showMessage(_t("{0}: {1} kęp. Zapis scali je w jeden obiekt.").format(f.name, n))
+        self.statusBar().showMessage("{0}: {1} clumps. Saving will merge them into one object.".format(f.name, n))
 
     def export_fields(self):
         if self.lv and any(f.clumps for f in self.fields):
@@ -2866,7 +2827,7 @@ class MainWindow(QMainWindow):
             try:
                 self.lv.remap_heights(d.lo.value(), d.hi.value())
             except ValueError as e:
-                QMessageBox.warning(self, _t("Zakres wysokości"), str(e))
+                QMessageBox.warning(self, "Height range", str(e))
                 return
             self.history = edit.History()          # otoczenie też się zmienia, więc cofanie zaczyna się od nowa
             self.view.invalidate_all()
@@ -2876,7 +2837,7 @@ class MainWindow(QMainWindow):
     def import_image(self):
         if not self.lv:
             return
-        p, _ = QFileDialog.getOpenFileName(self, _t("Obraz (północ u góry)"), "", _t("Obrazy (*.png *.jpg *.tif *.bmp)"))
+        p, _ = QFileDialog.getOpenFileName(self, "Image (north at the top)", "", "Images (*.png *.jpg *.tif *.bmp)")
         if not p:
             return
         Image.MAX_IMAGE_PIXELS = 20000 * 20000
@@ -2891,27 +2852,27 @@ class MainWindow(QMainWindow):
         self._title()
 
     def help(self):
-        QMessageBox.information(self, _t("Sterowanie"), (
-            _t("Działy po lewej są ułożone w kolejności pracy nad mapą. Klawisze 1–9 i 0 przełączają działy, Ctrl+F "
-               "szuka narzędzia\n\nPrawy przycisk + mysz: obracanie kamery\nŚrodkowy przycisk: przesuwanie\nKółko: "
-               "przybliżanie\nW A S D, Q E: lot kamery\nShift + kółko: rozmiar pędzla\nLewy przycisk: użycie narzędzia\n"
-               "Ctrl + lewy: odwrotne działanie (obniż, usyp wał, usuń kępy lub rośliny, pobierz kolor lub detal)\n"
-               "Drogi i okopy: Enter kończy, Backspace cofa punkt, Ctrl + klik dodaje lub usuwa punkt, Delete usuwa "
-               "drogę\nSkrzyżowanie: klik tworzy albo wybiera, Delete usuwa\nObiekty, rozgrywka, dźwięki: klik "
-               "wybiera, przeciąganie przesuwa, Delete usuwa, przecinek i kropka obracają\nObiekty: Ctrl+1 przesuwanie, Ctrl+2 obracanie, "
-               "Ctrl+3 przyciąganie do siatki, Ctrl+4 do obiektów, dwuklik dokładne wartości\nObiekty: Ctrl+C i Ctrl+V kopiują i wklejają, Ctrl+Shift+C i "
-               "Ctrl+Shift+V położenie z obrotem, Ctrl przy obracaniu skacze co 45°\nStawianie obiektu: środkowy przycisk obraca, a kliknięty zmienia oś\nCtrl+K: sprawdź mapę, "
-               "Ctrl+M: minimapa\nRuchome: „Zrób ruchomy” i klik w obiekt, potem „Dodaj przycisk”, spacja pokazuje "
-               "ruch\nF1–F5: tryby widoku, F6: drzewa, F7: obiekty, F8: światło i mgła jak w grze, F9: trawa, G: "
-               "siatka, T: widok z góry\nC: chodzenie jako żołnierz tam, gdzie patrzy środek widoku. W A S D, mysz, "
-               "Shift sprint, Spacja skok, Ctrl kucnij, Z leż, Esc kończy\nCtrl+Z / Ctrl+Y: cofnij / ponów\n\nPo "
-               "zapisie otwórz mapę w BF2Editorze i zapisz ją tam ponownie. To kompiluje teren (terraindata.raw).\n\n")
+        QMessageBox.information(self, "Controls", (
+            ("The sections on the left follow the order of work on a map. Keys 1–9 and 0 switch sections, Ctrl+F searches for a "
+             "tool\n\nRight button + mouse: rotate the camera\nMiddle button: pan\nWheel: zoom\nW A S D, Q E: fly the camera\nShift + "
+             "wheel: brush size\nLeft button: use the tool\nCtrl + left: reverse action (lower, build a bank, remove clumps or "
+             "plants, pick a colour or detail)\nRoads and trenches: Enter finishes, Backspace removes a point, Ctrl + click adds "
+             "or removes a point, Delete removes the road\nJunction: click creates or selects, Delete removes\nObjects, gameplay, "
+             "sounds: click selects, dragging moves, Delete removes, comma and period rotate\nObjects: Ctrl+1 move, Ctrl+2 "
+             "rotate, Ctrl+3 snap to grid, Ctrl+4 to objects, double-click for exact values\nObjects: Ctrl+C and Ctrl+V copy and "
+             "paste, Ctrl+Shift+C and Ctrl+Shift+V the position with rotation, Ctrl while rotating jumps by 45°\nPlacing an "
+             "object: the middle button rotates, clicking it changes the axis\nCtrl+K: check map, Ctrl+M: minimap\nMoving: “Make "
+             "movable” and click an object, then “Add button”, Space shows the movement\nF1–F5: view modes, F6: trees, F7: "
+             "objects, F8: in-game light and fog, F9: grass, G: grid, T: top view\nC: walk as a soldier where the centre of the "
+             "view points. W A S D, mouse, Shift sprint, Space jump, Ctrl crouch, Z prone, Esc ends\nCtrl+Z / Ctrl+Y: undo / "
+             "redo\n\nCtrl+S saves what has changed and compiles it for the game. Ctrl+Shift+S: only chosen parts, Ctrl+B: "
+             "compile everything. Lightmaps are still calculated in BF2Editor.\n\n")
             + geo.ATTRIBUTION + "\n" + osm.ATTRIBUTION))
 
 
 def make_shortcut(folder: Path) -> Path:
     """Skrót z ikoną koparki. Plik .bat nie może mieć własnej ikony."""
-    link = Path(folder) / (_t("Edytor map BF2") + ".lnk")
+    link = Path(folder) / f"{NAME}.lnk"
     exe = Path(sys.executable)
     exe = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").exists() else exe
     # ścieżki idą przez zmienne środowiskowe, więc apostrofy i polskie litery w nich nie szkodzą
@@ -2924,6 +2885,15 @@ def make_shortcut(folder: Path) -> Path:
 
 
 def main():
+    updates.rename_old_files()
+    for n in ("Edytor map BF2.lnk", "BF2 map editor.lnk"):      # its icon file has moved
+        old = Path(QStandardPaths.writableLocation(QStandardPaths.DesktopLocation)) / n
+        try:
+            if old.exists():
+                make_shortcut(old.parent)
+                old.unlink()
+        except (OSError, subprocess.SubprocessError):
+            pass
     try:                                                # bez tego pasek zadań pokazuje ikonę Pythona
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)

@@ -8,7 +8,6 @@ import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QPushButton, QWidget
 
-from .i18n import _t
 from . import edit, trenches as tr
 from .ext import Ext
 from .ui_shell import Fold
@@ -17,9 +16,10 @@ YELLOW = (1, .8, .2, 1)
 
 
 class TrenchTools(Ext):
-    SECTION, KEY = _t("Obiekty"), "trenches"
-    TOOLS = [("objtrench", _t("Okop z obiektów"), _t("Klikaj kolejne punkty okopu. Dwuklik lub Enter stawia moduły i dopasowuje teren, Backspace cofa "
-                                                  "punkt, Esc anuluje. Zacznij albo skończ na istniejącym okopie, żeby zrobić odnogę."))]
+    SECTION, KEY = "Objects", "trenches"
+    TOOLS = [("objtrench", "Trench from objects", ("Click point after point. Double-click or Enter places the modules and fits "
+                                                   "the terrain, Backspace removes a point, Esc cancels. Start or end on an "
+                                                   "existing trench to make a branch."))]
 
     def __init__(self, win):
         self.pts, self.plan, self.seed = [], None, 1
@@ -32,31 +32,31 @@ class TrenchTools(Ext):
         f = QFormLayout(w)
         o = tr.Options()
         self.style, self.front, self.first, self.last, self.season = (QComboBox() for _ in range(5))
-        for q, items, now in ((self.style, tr.STYLES, o.style), (self.front, {False: _t("po lewej stronie linii"), True: _t("po prawej stronie linii")}, o.right),
-                              (self.first, tr.ENDS, o.start), (self.last, tr.ENDS, o.end), (self.season, {False: _t("zwykła"), True: _t("zimowa")}, o.winter)):
+        for q, items, now in ((self.style, tr.STYLES, o.style), (self.front, {False: "left of the line", True: "right of the line"}, o.right),
+                              (self.first, tr.ENDS, o.start), (self.last, tr.ENDS, o.end), (self.season, {False: "normal", True: "winter"}, o.winter)):
             for k, name in items.items():
                 q.addItem(name, k)
             q.setCurrentIndex(q.findData(now))
             q.currentIndexChanged.connect(self._later)
-        f.addRow(_t("Układ"), self.style)
-        f.addRow(_t("Nieprzyjaciel"), self.front)
-        f.addRow(_t("Początek"), self.first)
-        f.addRow(_t("Koniec"), self.last)
-        f.addRow(_t("Wersja"), self.season)
-        f.addRow(QPushButton(_t("Wylosuj inny układ"), clicked=self._again))
+        f.addRow("Layout", self.style)
+        f.addRow("Enemy", self.front)
+        f.addRow("Start", self.first)
+        f.addRow("End", self.last)
+        f.addRow("Version", self.season)
+        f.addRow(QPushButton("Shuffle the layout", clicked=self._again))
         self.shoulder, self.tuck = spin(o.shoulder, 1, 20, 1, 0, " m"), spin(o.tuck * 100, 0, 30, 1, 0, " cm")
         self.terrain, self.paint, self.clear = (QCheckBox(t, checked=True) for t in (
-            _t("Dopasuj teren do okopu"), _t("Maluj ziemię"), _t("Usuń stąd drzewa i trawę")))
+            "Fit the terrain to the trench", "Paint the ground", "Remove trees and grass from here"))
         self.layer = QComboBox()
         f.addRow(self.terrain)
         body = QWidget()
         g = QFormLayout(body)
-        g.addRow(_t("Szerokość skarpy"), self.shoulder)
-        g.addRow(_t("Ziemia zachodzi na nasyp"), self.tuck)
+        g.addRow("Slope width", self.shoulder)
+        g.addRow("Soil overlaps the bank by", self.tuck)
         g.addRow(self.paint)
-        g.addRow(_t("Detal"), self.layer)
+        g.addRow("Detail", self.layer)
         g.addRow(self.clear)
-        f.addRow(Fold(self.win, _t("Więcej o terenie"), body))
+        f.addRow(Fold(self.win, "More about the terrain", body))
         self.info = QLabel(wordWrap=True, objectName="hint")
         f.addRow(self.info)
         return w
@@ -97,14 +97,14 @@ class TrenchTools(Ext):
         """Czy mod ma modele okopów."""
         lib = self.objects.lib
         if lib is None:
-            self.info.setText(_t("Biblioteka obiektów jeszcze się wczytuje"))
+            self.info.setText("The object library is still loading")
             return False
         if "okop_prosty_8m" not in lib.templates:
-            self.info.setText(_t("W modzie nie ma okopów. Skopiuj foldery trenches i textures z izmash_pack do objects/staticobjects/izmash_pack w modzie "
-                                 "i uruchom program ponownie."))
+            self.info.setText(("The mod has no trenches. Copy the trenches and textures folders of izmash_pack to "
+                               "objects/staticobjects/izmash_pack in the mod and restart the program."))
             return False
         if not self.pts:
-            self.info.setText(_t("Żółty obrys pokazuje moduły. Teren zmieni się dopiero po Enterze."))
+            self.info.setText("The yellow outline shows the modules. The terrain changes only after Enter.")
         return True
 
     # ---- rysowanie ----
@@ -134,7 +134,7 @@ class TrenchTools(Ext):
         if self.plan:
             self.view.lines += [(self.ground_line(q.outline, True), YELLOW, True) for q in self.plan.pieces]
             self.view.set_ghost(self.plan.objects(self.season.currentData()))
-            self.info.setText("\n".join([_t("Moduły: {0}, długość {1:.0f} m").format(len(self.plan.pieces), self.plan.length)] + self.plan.notes))
+            self.info.setText("\n".join(["Modules: {0}, length {1:.0f} m".format(len(self.plan.pieces), self.plan.length)] + self.plan.notes))
         else:
             self.view.set_ghost([])
         self.view.update()
@@ -181,7 +181,7 @@ class TrenchTools(Ext):
         o, T = self.options(), self.objects
         p = tr.plan(self.lv, T.objs, pts, o) if len(pts) > 1 else None
         if p is None:
-            self.say(_t("Okop musi mieć co najmniej 2 punkty i 6 m długości"))
+            self.say("A trench needs at least 2 points and 6 m of length")
             return
         st, before, notes = edit.Stroke(self.lv), T.state(), list(p.notes)
         near = [q for i, q in tr.existing(T.objs).items() if i not in p.drop]
@@ -200,7 +200,7 @@ class TrenchTools(Ext):
         T.push(before, st)
         T.refresh()
         self.seed += 1
-        text = _t("Okop: {0} modułów, {1:.0f} m. Ctrl+Z cofa.").format(len(p.pieces), p.length)
+        text = "Trench: {0} modules, {1:.0f} m. Ctrl+Z undoes it.".format(len(p.pieces), p.length)
         self.info.setText("\n".join([text] + notes))
         self.say(text)
         self.view.update()

@@ -6,14 +6,13 @@ import unicodedata
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSize, QStringListModel, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QComboBox, QCompleter, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton,
     QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from . import updates
-from .i18n import _t
 from .ext import Ext
 
 BLUE = "#2f7dd1"
@@ -42,17 +41,17 @@ QLabel#hint {{color: #a9b2bc;}}
 """
 
 ICONS = {
-    _t("Teren"): "M2 19 L9 7 L13 13 L16 9 L22 19 Z",
-    _t("Podłoże"): "M20 3 L11 12 M11 12 a3.5 3.5 0 0 0 -4 4 c0 2 -2 3 -4 3 c3 3 10 3 10 -2 a3.5 3.5 0 0 0 -2 -5",
-    _t("Drogi"): "M8 3 L4 21 M16 3 L20 21 M12 3 v3.5 M12 10 v3.5 M12 17 v4",
-    _t("Pola"): "M12 22 V7 M12 7 c-2 -1 -2 -3 0 -5 c2 2 2 4 0 5 M12 12 c-4 0 -5 -2 -5 -5 c3 0 5 2 5 5 c0 -3 2 -5 5 -5 c0 3 -1 5 -5 5 "
+    "Terrain": "M2 19 L9 7 L13 13 L16 9 L22 19 Z",
+    "Ground": "M20 3 L11 12 M11 12 a3.5 3.5 0 0 0 -4 4 c0 2 -2 3 -4 3 c3 3 10 3 10 -2 a3.5 3.5 0 0 0 -2 -5",
+    "Roads": "M8 3 L4 21 M16 3 L20 21 M12 3 v3.5 M12 10 v3.5 M12 17 v4",
+    "Fields": "M12 22 V7 M12 7 c-2 -1 -2 -3 0 -5 c2 2 2 4 0 5 M12 12 c-4 0 -5 -2 -5 -5 c3 0 5 2 5 5 c0 -3 2 -5 5 -5 c0 3 -1 5 -5 5 "
             "M12 18 c-4 0 -5 -2 -5 -5 c3 0 5 2 5 5 c0 -3 2 -5 5 -5 c0 3 -1 5 -5 5",
-    _t("Rośliny"): "M12 22 v-5 M12 2 L6 10 h3 L5 17 h14 L15 10 h3 Z",
-    _t("Obiekty"): "M3 11 L12 4 L21 11 M5 10 V20 H19 V10 M10 20 v-6 h4 v6",
-    _t("Ruchome"): "M3 21 V3 h9 v18 Z M9 12 v1 M15 12 h6 M18.5 9 l3 3 l-3 3",
-    _t("Rozgrywka"): "M5 22 V3 M5 4 h14 l-3 4 l3 4 H5",
-    _t("Dźwięki"): "M3 9 h4 l5 -4 v14 l-5 -4 H3 Z M15.5 9 a4 4 0 0 1 0 6 M18 6 a8.5 8.5 0 0 1 0 12",
-    _t("Na koniec"): "M12 3 a9 9 0 1 0 .01 0 M8 12 l3 3 l5 -6",
+    "Plants": "M12 22 v-5 M12 2 L6 10 h3 L5 17 h14 L15 10 h3 Z",
+    "Objects": "M3 11 L12 4 L21 11 M5 10 V20 H19 V10 M10 20 v-6 h4 v6",
+    "Moving": "M3 21 V3 h9 v18 Z M9 12 v1 M15 12 h6 M18.5 9 l3 3 l-3 3",
+    "Gameplay": "M5 22 V3 M5 4 h14 l-3 4 l3 4 H5",
+    "Sounds": "M3 9 h4 l5 -4 v14 l-5 -4 H3 Z M15.5 9 a4 4 0 0 1 0 6 M18 6 a8.5 8.5 0 0 1 0 12",
+    "Finish": "M12 3 a9 9 0 1 0 .01 0 M8 12 l3 3 l5 -6",
     "nowa": "M12 5 v14 M5 12 h14", "otworz": "M3 6 h6 l2 2 h10 v11 H3 Z",
     "zapisz": "M4 4 h13 l3 3 v13 H4 Z M8 4 v5 h7 V4 M8 20 v-7 h8 v7",
     "cofnij": "M9 5 L4 10 l5 5 M4 10 h10 a5 5 0 0 1 0 10 h-4", "ponow": "M15 5 l5 5 l-5 5 M20 10 h-10 a5 5 0 0 0 0 10 h4",
@@ -110,7 +109,7 @@ class Fold(QWidget):
         self.head.toggled.connect(self._toggle)
         lay.addWidget(self.head)
         lay.addWidget(body)
-        self._show(title in win.cfg.get("rozwiniete", []))
+        self._show(title in win.cfg.get("unfolded", []))
 
     def _show(self, on):
         self.head.blockSignals(True)
@@ -121,13 +120,13 @@ class Fold(QWidget):
 
     def _toggle(self, on):
         self._show(on)
-        s = [t for t in self.win.cfg.get("rozwiniete", []) if t != self.title] + ([self.title] if on else [])
-        self.win.cfg["rozwiniete"] = s
+        s = [t for t in self.win.cfg.get("unfolded", []) if t != self.title] + ([self.title] if on else [])
+        self.win.cfg["unfolded"] = s
         self.win._save_cfg()
 
     def mark(self, on: bool) -> None:
         """Zaznacza, że w środku jest włączone coś, co działa także po zwinięciu."""
-        self.head.setText(self.title + (_t("   ● włączone") if on else ""))
+        self.head.setText(self.title + ("   ● on" if on else ""))
         self.head.setStyleSheet("color: #ffb347" if on else "")
 
 
@@ -179,7 +178,7 @@ class Search(QLineEdit):
 
     def __init__(self, items):
         """items: [(napis, dodatkowe słowa, funkcja)]"""
-        super().__init__(placeholderText=_t("Szukaj narzędzia (Ctrl+F)"), clearButtonEnabled=True)
+        super().__init__(placeholderText="Search tools (Ctrl+F)", clearButtonEnabled=True)
         self.items = [(t, plain(t), plain(t + " " + w), fn) for t, w, fn in items]
         self.setFixedWidth(230)
         self.names = QStringListModel(self)
@@ -228,19 +227,20 @@ class StartPage(QWidget):
         lay = QVBoxLayout(box)
         lay.setSpacing(8)
         t = QLabel(alignment=Qt.AlignLeft)
-        t.setPixmap(QIcon(str(Path(__file__).parent / "ikona" / "koparka.ico")).pixmap(QSize(72, 72)))
+        t.setPixmap(QIcon(str(Path(__file__).parent / "icon" / "excavator.ico")).pixmap(QSize(72, 72)))
         lay.addWidget(t)
-        t = QLabel(_t("Edytor map BF2 / Project Reality"))
+        t = QLabel("BF2 Portable Map Editor")
         t.setStyleSheet("font-size: 24px; font-weight: bold")
         lay.addWidget(t)
-        lay.addWidget(QLabel(_t("Wersja {0}").format(updates.current()), objectName="hint"))
+        lay.addWidget(QLabel("Version {0}".format(updates.current()), objectName="hint"))
         lay.addSpacing(8)
         for name, text, tip, fn in (
-                ("minimapa", _t("Nowa mapa z prawdziwego miejsca"), _t("Podajesz współrzędne albo link z Map Google. Teren, zdjęcie i drogi pobiorą się same."),
+                ("minimapa", "New map from a real place", ("You enter coordinates or a Google Maps link. Terrain, "
+                                                                     "imagery and roads are downloaded for you."),
                  lambda: win.new_map(False)),
-                (_t("Teren"), _t("Nowa mapa z heightmapy"), _t("Z pliku .raw, .png albo .tif."), lambda: win.new_map(True)),
-                ("nowa", _t("Nowa pusta mapa"), _t("Równa płaszczyzna, którą rzeźbisz od zera."), win.new_blank),
-                ("otworz", _t("Otwórz istniejącą mapę"), _t("Wskazujesz folder mapy w levels."), win.open_dialog)):
+                ("Terrain", "New map from a heightmap", "From a .raw, .png or .tif file.", lambda: win.new_map(True)),
+                ("nowa", "New blank map", "A level plain that you sculpt from scratch.", win.new_blank),
+                ("otworz", "Open an existing map", "You choose the map folder in levels.", win.open_dialog)):
             b = QPushButton(icon(name), "  " + text)
             b.setIconSize(QSize(26, 26))
             b.setStyleSheet("text-align: left; padding: 10px; font-size: 15px; font-weight: bold")
@@ -266,11 +266,11 @@ class StartPage(QWidget):
             if q:
                 q.deleteLater()
         if not self.win.crops:
-            self.recent.addWidget(QLabel(_t("Nie znalazłem plików Project Reality w {0}.").format(self.win.mod), wordWrap=True, styleSheet="color: #ffb347"))
-            self.recent.addWidget(QPushButton(_t("Wskaż folder moda (mods/pr_repo)…"), clicked=lambda: self.win.choose_mod()))
+            self.recent.addWidget(QLabel("No Project Reality files found in {0}.".format(self.win.mod), wordWrap=True, styleSheet="color: #ffb347"))
+            self.recent.addWidget(QPushButton("Choose the mod folder (mods/pr_repo)…", clicked=lambda: self.win.choose_mod()))
         R = self.win.recent()
         if R:
-            t = QLabel(_t("Ostatnio otwierane"))
+            t = QLabel("Recently opened")
             t.setStyleSheet("font-weight: bold; margin-top: 8px")
             self.recent.addWidget(t)
         for p in R:
@@ -284,8 +284,9 @@ class StartPage(QWidget):
 
 class FinishTools(Ext):
     """Ostatni etap: to, co robi się raz, gdy mapa jest gotowa."""
-    SECTION = _t("Na koniec")
-    TOOLS = [("finish", _t("Dokończ mapę"), _t("To, co zostaje, gdy teren, obiekty i rozgrywka są gotowe. Przejdź kroki po kolei."))]
+    SECTION = "Finish"
+    TOOLS = [("finish", "Finish the map", ("What remains when terrain, objects and gameplay are ready. Go through the steps "
+                                             "in order."))]
 
     def build(self):
         w = QWidget()
@@ -293,17 +294,19 @@ class FinishTools(Ext):
         lay.setContentsMargins(0, 0, 0, 0)
         e = self.win.ext
         for i, (title, text, B) in enumerate((
-                (_t("Niebo i światło"), _t("Słońce, mgła, kolor wody. Możesz wziąć gotowe ustawienia z innej mapy PR."),
-                 [(_t("Niebo, słońce, mgła i woda…"), lambda: e[2].open())]),
-                (_t("Kontrola mapy"), _t("Szuka obiektów w powietrzu i na drogach, błędów flag, brakujących plików."),
-                 [(_t("Sprawdź mapę…"), lambda: e[0].check())]),
-                (_t("Minimapa"), _t("Mapa topograficzna albo widok z góry, z siatką PR."), [(_t("Minimapa…"), lambda: e[3].open())]),
-                (_t("Zapis"), _t("Poprzednie wersje plików trafiają do kopii zapasowych."),
-                 [(_t("Zapisz mapę"), self.win.save), (_t("Pokaż folder mapy"), self.folder)]),
-                ("BF2Editor", _t("Otwórz mapę w BF2Editorze i zapisz ją tam, żeby skompilować teren. Po zmianie drzew skompiluj też "
-                                 "overgrowth, a po zmianie budynków albo słońca policz lightmapy."), []),
-                (_t("Jeszcze raz tutaj"), _t("Otwórz mapę w tym programie i zapisz. BF2Editor potrafi usunąć z Init.con wpisy o skrzyżowaniach i "
-                                         "polach, a ten zapis je przywraca. Potem wczytaj mapę w grze."), []))):
+                ("Sky and light", "Sun, fog, water colour. You can take ready settings from another PR map.",
+                 [("Sky, sun, fog and water…", lambda: e[2].open())]),
+                ("Map check", "Looks for objects in the air and on roads, flag errors, missing files.",
+                 [("Check map…", lambda: e[0].check())]),
+                ("Minimap", "Topographic map or top view, with the PR grid.", [("Minimap…", lambda: e[3].open())]),
+                ("Saving and compiling", ("Saving also compiles what has changed: terrain, ground textures, trees and grass. "
+                                          "Previous versions of the files go to the backups."),
+                 [("Save map", self.win.save), ("Save selected parts…", self.win.save_as_parts),
+                  ("Compile everything…", lambda: self.win.save_as_parts(True)), ("Show map folder", self.folder)]),
+                ("Lightmaps in BF2Editor", ("Only the lightmaps are still made there. Calculate them after changing buildings, terrain or "
+                                            "the sun."), []),
+                ("Once more here", ("If you saved the map in BF2Editor, open it in this program and save it again. BF2Editor may remove "
+                                    "the junctions and fields entries from Init.con, and this save restores them."), []))):
             f = QFrame()
             v = QVBoxLayout(f)
             v.setContentsMargins(2, 4, 2, 4)
@@ -319,7 +322,7 @@ class FinishTools(Ext):
         if self.lv and Path(self.lv.path).exists():
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.lv.path)))
         else:
-            self.say(_t("Mapa nie ma jeszcze folderu. Najpierw ją zapisz."))
+            self.say("The map has no folder yet. Save it first.")
 
 
 def group(title: str, actions) -> QGroupBox:

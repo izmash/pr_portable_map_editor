@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 from .level import Backup, Level
 
 FILE, ROOT = "AmbientObjects.con", "common/sound"
@@ -83,7 +82,7 @@ def _v(p) -> str:
 
 def _template(s: Sound) -> str:
     o = [f"rem [SoundObjectTemplate: {s.name}]", f"ObjectTemplate.create Sound {s.name}", f"ObjectTemplate.activeSafe Sound {s.name}",
-         'ObjectTemplate.modifiedByUser "map_edytor"', "ObjectTemplate.isNotSaveable 1", "ObjectTemplate.lowSamples 2147483647",
+         'ObjectTemplate.modifiedByUser "bf2pme"', "ObjectTemplate.isNotSaveable 1", "ObjectTemplate.lowSamples 2147483647",
          "ObjectTemplate.mediumSamples 2147483647", f'ObjectTemplate.soundFilename "{s.file}"', f"ObjectTemplate.loopCount {s.loop}",
          "ObjectTemplate.is3dSound 0", "ObjectTemplate.stopType 0", f"ObjectTemplate.volume {s.volume:g}", "ObjectTemplate.pitch 1",
          "ObjectTemplate.pan 0.5", "ObjectTemplate.reverbLevel 0"]
@@ -212,9 +211,9 @@ def auto(lv: Level, forest: np.ndarray, have: list[Sound], kinds: dict[str, tupl
     if n > 8:
         inner = W[4:-4, 4:-4] & W[:-8, 4:-4] & W[8:, 4:-4] & W[4:-4, :-8] & W[4:-4, 8:]
         shore[4:-4, 4:-4] &= ~inner
-    masks = {"woda": shore.ravel(), "las": (wood > 0.45) & ~wet, _t("teren"): (wood < 0.2) & ~wet}
+    masks = {"water": shore.ravel(), "forest": (wood > 0.45) & ~wet, "open ground": (wood < 0.2) & ~wet}
     order = np.random.default_rng(5).permutation(len(X))
-    for kind in ("woda", "las", _t("teren")):
+    for kind in ("water", "forest", "open ground"):
         if kind not in kinds or not kinds[kind][0]:
             continue
         f, r, v = kinds[kind]
@@ -225,7 +224,7 @@ def auto(lv: Level, forest: np.ndarray, have: list[Sound], kinds: dict[str, tupl
                 break
             if len(P) and (np.hypot(P[:, 0] - X[i], P[:, 1] - Z[i]) < (P[:, 2] + r) * 0.62).any():
                 continue
-            y = max(float(lv.height_at(X[i], Z[i])), lv.sea_level if kind == "woda" else -1e9) + 2
+            y = max(float(lv.height_at(X[i], Z[i])), lv.sea_level if kind == "water" else -1e9) + 2
             s = Sound(unique(have + out, len(have) + len(out) + 1), f, (round(float(X[i]), 3), round(y, 3), round(float(Z[i]), 3)), r, v)
             out.append(s)
             P = np.r_[P, [[s.pos[0], s.pos[2], r]]]

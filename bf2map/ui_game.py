@@ -7,13 +7,13 @@ from dataclasses import replace
 import numpy as np
 from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QCheckBox, QComboBox, QCompleter, QDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
-from .i18n import _t
-from . import gameplay as gp, newlevel
+from . import factions, gameplay as gp, modelayers as ml, newlevel
 from .ext import Ext
-from .objects import Obj
+from .ui_spawner import AREAS, AreaBox, ItemDialog
+from .objects import Obj, Problem
 
 TEAM = {0: (.92, .92, .92, 1), 1: (.35, .65, 1, 1), 2: (1, .35, .3, 1)}
 ROUTE = [(1, .85, .2, 1), (.3, .9, .5, 1), (.95, .5, .95, 1), (1, .6, .2, 1), (.4, .85, 1, 1), (.75, .6, 1, 1), (.7, 1, .3, 1),
@@ -21,17 +21,22 @@ ROUTE = [(1, .85, .2, 1), (.3, .9, .5, 1), (.95, .5, .95, 1), (1, .6, .2, 1), (.
 
 
 class GameTools(Ext):
-    SECTION, KEY = _t("Rozgrywka"), "game"
-    TOOLS = [("gp", _t("Zaznacz / przesuń"), _t("Klik wybiera flagę, pojazd, punkt odrodzenia albo róg strefy, przeciąganie przesuwa. Przecinek i "
-                                            "kropka obracają, Delete usuwa. Ctrl + klik na krawędzi strefy dodaje róg, na rogu go usuwa.")),
-             ("gpflag", _t("Flaga / baza"), _t("Ustaw nazwę i kolejność, potem kliknij miejsce.")),
-             ("gpcar", _t("Pojazd"), _t("Wybierz pojazd i kliknij miejsce, a przeciągając ustaw kierunek. Pojazd należy do najbliższej flagi "
-                                    "lub bazy.")),
-             ("gpspawn", _t("Punkt odrodzenia"), _t("Kliknij miejsce, przeciągając ustaw kierunek. Punkt należy do najbliższej flagi lub bazy.")),
-             ("gparea", _t("Granica / strefa"), _t("Klikaj rogi, dwuklik lub Enter kończy, Backspace cofa róg, Esc anuluje."))]
+    PART = "gameplay"
+    SECTION, KEY = "Gameplay", "game"
+    TOOLS = [("gp", "Select / move", ("Click selects a flag, vehicle, spawn point or area corner, dragging moves it. "
+                                              "Double-click opens all its settings. Comma and period rotate, Delete removes. Ctrl + click on an area edge adds a "
+                                              "corner, on a corner removes it.")),
+             ("gpflag", "Flag / base", "Set the name and order, then click the place."),
+             ("gpcar", "Vehicle spawner", ("Choose a vehicle and click the place, drag to set its direction. The vehicle belongs to "
+                                      "the nearest flag or base.")),
+             ("gpspawn", "Player spawn", ("Click the place, drag to set the direction. The point belongs to the nearest "
+                                                  "flag or base.")),
+             ("gparea", "Combat area", ("Click the corners, double-click or Enter finishes, Backspace removes a "
+                                                 "corner, Esc cancels."))]
 
     def __init__(self, win):
         self.g, self.saved, self.setup, self.setup0 = gp.Game(), gp.Game(), gp.Setup(), gp.Setup()
+        self.modes = self.modes0 = ()                   # factions and tickets of single modes
         self.sel, self.pts, self.mv, self.filling, self.disk = None, [], None, False, ""
         super().__init__(win)
 
@@ -41,30 +46,31 @@ class GameTools(Ext):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        b = QGroupBox(_t("Tryb i rozmiar"))
+        b = QGroupBox("Mode and size")
         f = QVBoxLayout(b)
         self.layer = QComboBox()
         self.layer.currentIndexChanged.connect(self._layer_changed)
         self.route = QComboBox()
         self.route.currentIndexChanged.connect(lambda *_: self.draw())
         g = QGridLayout()
-        for i, (t, fn) in enumerate(((_t("Dodaj tryb…"), self.add_layer), (_t("Skopiuj z innego…"), self.copy_layer),
-                                     (_t("Frakcje i tickety…"), self.edit_setup), (_t("Cała mapa jako granica"), self.full_area))):
+        for i, (t, fn) in enumerate((("Add mode…", self.add_layer), ("Copy from another…", self.copy_layer),
+                                     ("Factions and tickets…", self.edit_setup), ("Whole map as border", self.full_area))):
             g.addWidget(QPushButton(t, clicked=lambda _=0, fn=fn: fn()), i // 2, i % 2)
-        for q in (self.layer, self.route):
+        self.teams = QLabel(objectName="hint", wordWrap=True)
+        for q in (self.layer, self.teams, self.route):
             f.addWidget(q)
         f.addLayout(g)
         lay.addWidget(b)
 
-        b = self.box_new = QGroupBox(_t("Nowe"))
+        b = self.box_new = QGroupBox("New")
         f = self.nf = QFormLayout(b)
-        self.n_name = QLineEdit(_t("flaga"), toolTip=_t("Nazwa robocza. W pliku powstanie cpname_mapa_tryb_nazwa"))
+        self.n_name = QLineEdit("flag", toolTip="Working name. The file will contain cpname_map_mode_name")
         self.n_main = QComboBox()
-        self.n_main.addItems([_t("zwykła flaga"), _t("baza główna drużyny 1"), _t("baza główna drużyny 2")])
+        self.n_main.addItems(["ordinary flag", "team 1 main base", "team 2 main base"])
         self.n_main.currentIndexChanged.connect(lambda i: self.n_seq.setEnabled(i == 0))
         self.n_order, self.n_route, self.n_draw = self._seq()
         self.n_seq = self._row(self.n_order, self.n_route, self.n_draw)
-        self.n_find = QLineEdit(placeholderText=_t("Szukaj, np. t72, logistics, supply"), clearButtonEnabled=True)
+        self.n_find = QLineEdit(placeholderText="Search, e.g. t72, logistics, supply", clearButtonEnabled=True)
         self.n_find.textChanged.connect(self._cars)
         self.n_cars = QListWidget()
         self.n_cars.setFixedHeight(170)
@@ -72,64 +78,67 @@ class GameTools(Ext):
         self.n_pic = QLabel(alignment=Qt.AlignCenter)
         self.n_pic.setFixedHeight(130)
         self.n_delay = spin(10, 0, 240, 1, 1, " min")
-        self.n_start = QCheckBox(_t("Pierwszy też dopiero po tym czasie"))
+        self.n_start = QCheckBox("The first one also only after this time")
         self.n_team = QComboBox()
-        self.n_team.addItems([_t("granica mapy dla wszystkich"), _t("zakaz wejścia dla drużyny 1"), _t("zakaz wejścia dla drużyny 2")])
-        f.addRow(_t("Nazwa"), self.n_name)
-        f.addRow(_t("Rodzaj"), self.n_main)
+        self.n_team.addItems(AREAS)
+        self.n_cp = QComboBox(toolTip="The flag whose owner uses the new spawner")
+        f.addRow("Name", self.n_name)
+        f.addRow("Type", self.n_main)
         f.addRow(self.n_seq)
         f.addRow(self.n_find)
         f.addRow(self.n_cars)
         f.addRow(self.n_pic)
-        f.addRow(_t("Odradza się po"), self.n_delay)
+        f.addRow("Belongs to", self.n_cp)
+        f.addRow("Respawns after", self.n_delay)
         f.addRow(self.n_start)
-        f.addRow(_t("Strefa"), self.n_team)
+        f.addRow("Area", self.n_team)
         lay.addWidget(b)
         self.thumb = QTimer(interval=60, timeout=self._thumb)
 
-        b = self.box_sel = QGroupBox(_t("Wybrane"))
+        b = self.box_sel = QGroupBox("Selected")
         f = self.sf = QFormLayout(b)
-        self.s_info = QLabel(_t("Kliknij flagę, pojazd, punkt odrodzenia albo róg strefy."), wordWrap=True)
+        self.s_info = QLabel("Click a flag, vehicle, spawn point or area corner.", wordWrap=True)
         self.s_main = QComboBox()
-        self.s_main.addItems([_t("zwykła flaga"), _t("baza główna drużyny 1"), _t("baza główna drużyny 2")])
+        self.s_main.addItems(["ordinary flag", "team 1 main base", "team 2 main base"])
         self.s_order, self.s_route, self.s_draw = self._seq()
         self.s_seq = self._row(self.s_order, self.s_route, self.s_draw)
         self.s_radius = spin(50, 1, 1000, 5, 0, " m")
         self.s_get, self.s_lose = spin(30, 1, 999, 5, 0, " s"), spin(30, 1, 999, 5, 0, " s")
         self.s_v1, self.s_v2 = spin(0, 0, 99999, 5, 0), spin(0, 0, 99999, 5, 0)
-        self.s_values = self._row(QLabel(_t("dr. 1")), self.s_v1, QLabel(_t("dr. 2")), self.s_v2)
-        self.s_values.setToolTip(_t("Gdy suma wartości flag drużyny dojdzie do 100, przeciwnik zaczyna tracić tickety"))
+        self.s_values = self._row(QLabel("team 1"), self.s_v1, QLabel("team 2"), self.s_v2)
+        self.s_values.setToolTip("When a team’s flag values add up to 100, the enemy starts losing tickets")
         self.s_car1, self.s_car2 = QLineEdit(), QLineEdit()
         self.s_cp = QComboBox()
         self.s_min, self.s_max = spin(10, 0, 600, 1, 1, " min"), spin(20, 0, 600, 1, 1, " min")
-        self.s_start = QCheckBox(_t("Na początku trzeba na niego czekać"))
+        self.s_start = QCheckBox("At the start you have to wait for it")
         self.s_group = spin(0, 0, 20, 1, 0)
         self.s_yaw = spin(0, -360, 360, 5, 1, "°")
-        self.s_team = QComboBox()
-        self.s_team.addItems([_t("granica mapy dla wszystkich"), _t("zakaz wejścia dla drużyny 1"), _t("zakaz wejścia dla drużyny 2")])
-        self.s_del = QPushButton(_t("Usuń"), clicked=lambda: self.delete())
+        self.s_area = AreaBox(self)
+        self.s_more = QPushButton("All settings…", clicked=lambda: self.settings(), toolTip="Double-clicking the object opens the same window")
+        self.s_del = QPushButton("Delete", clicked=lambda: self.delete())
         self.rows = {"C": (self.s_main, self.s_seq, self.s_radius, self.s_get, self.s_lose, self.s_values),
                      "O": (self.s_car1, self.s_car2, self.s_cp, self.s_min, self.s_max, self.s_start, self.s_yaw),
-                     "S": (self.s_cp, self.s_group, self.s_yaw), "A": (self.s_team,)}
+                     "S": (self.s_cp, self.s_group, self.s_yaw), "A": (self.s_area,)}
         f.addRow(self.s_info)
-        for t, q in ((_t("Rodzaj"), self.s_main), (None, self.s_seq), (_t("Promień przejęcia"), self.s_radius), (_t("Czas przejęcia"), self.s_get),
-                     (_t("Czas utraty"), self.s_lose), (_t("Wartość"), self.s_values), (_t("Pojazd drużyny 1"), self.s_car1),
-                     (_t("Pojazd drużyny 2"), self.s_car2), (_t("Należy do"), self.s_cp), (_t("Odradza się od"), self.s_min),
-                     (_t("do"), self.s_max), (None, self.s_start), (_t("Grupa"), self.s_group), (_t("Kierunek"), self.s_yaw), (_t("Strefa"), self.s_team)):
+        for t, q in (("Type", self.s_main), (None, self.s_seq), ("Capture radius", self.s_radius), ("Capture time", self.s_get),
+                     ("Loss time", self.s_lose), ("Value", self.s_values), ("Team 1 vehicle", self.s_car1),
+                     ("Team 2 vehicle", self.s_car2), ("Belongs to", self.s_cp), ("Respawns from", self.s_min),
+                     ("to", self.s_max), (None, self.s_start), ("Group", self.s_group), ("Direction", self.s_yaw), (None, self.s_area)):
             f.addRow(t, q) if t else f.addRow(q)
+        f.addRow(self.s_more)
         f.addRow(self.s_del)
         for q in (self.s_order, self.s_draw, self.s_radius, self.s_get, self.s_lose, self.s_v1, self.s_v2, self.s_min, self.s_max,
                   self.s_group, self.s_yaw):
             q.setKeyboardTracking(False)
             q.valueChanged.connect(self._edited)
-        for q in (self.s_main, self.s_route, self.s_cp, self.s_team):
+        for q in (self.s_main, self.s_route, self.s_cp):
             q.currentIndexChanged.connect(self._edited)
         for q in (self.s_car1, self.s_car2):
             q.editingFinished.connect(self._edited)
         self.s_start.toggled.connect(self._edited)
         lay.addWidget(b)
 
-        b = self.box_err = QGroupBox(_t("Kontrola AASv4"))
+        b = self.box_err = QGroupBox("AASv4 check")
         f = QVBoxLayout(b)
         self.errors = QListWidget(wordWrap=True)
         self.errors.itemClicked.connect(lambda i: i.data(Qt.UserRole) and self.view.look_at(*i.data(Qt.UserRole), 90))
@@ -141,13 +150,13 @@ class GameTools(Ext):
     def _seq(self):
         from .app import spin
         o, r, d = spin(2, 1, 99, 1, 0), QComboBox(), spin(0, 0, 9, 1, 0)
-        o.setToolTip(_t("Kolejność od strony drużyny 1. Gdy drużyna 1 ma bazę z numerem 1, pierwsza flaga ma 2"))
-        r.addItem(_t("każda"), 0)
+        o.setToolTip("Order from the team 1 side. When team 1 has a base numbered 1, the first flag is 2")
+        r.addItem("every", 0)
         for i in range(1, 10):
             r.addItem(str(i), i)
-        r.setToolTip(_t("Na początku rundy gra losuje jedną trasę"))
-        d.setSpecialValueText(_t("wsz."))
-        d.setToolTip(_t("Ile flag z tym samym krokiem i trasą ma wylosować gra. „wsz.” oznacza wszystkie"))
+        r.setToolTip("At the start of the round the game picks one route at random")
+        d.setSpecialValueText("all")
+        d.setToolTip("How many flags with the same step and route the game should pick. “all” means every one")
         return o, r, d
 
     def _row(self, *w):
@@ -155,12 +164,12 @@ class GameTools(Ext):
         h = QHBoxLayout(q)
         h.setContentsMargins(0, 0, 0, 0)
         if len(w) == 3:
-            w = QLabel(_t("Krok")), w[0], QLabel(_t("Trasa")), w[1], QLabel(_t("Losuj")), w[2]
+            w = QLabel("Step"), w[0], QLabel("Route"), w[1], QLabel("Pick"), w[2]
         for x in w:
             h.addWidget(x)
         return q
 
-    ROWS = {"gpflag": ("n_name", "n_main", "n_seq"), "gpcar": ("n_find", "n_cars", "n_pic", "n_delay", "n_start"), "gparea": ("n_team",)}
+    ROWS = {"gpflag": ("n_name", "n_main", "n_seq"), "gpcar": ("n_find", "n_cars", "n_pic", "n_cp", "n_delay", "n_start"), "gpspawn": ("n_cp",), "gparea": ("n_team",)}
 
     def select(self, tool):
         self.pts, self.mv = [], None
@@ -206,7 +215,7 @@ class GameTools(Ext):
         q = self.view.thumbnail(n.lower(), 230, 125)
         if q is not None:
             self.thumb.stop()
-            self.n_pic.setPixmap(QPixmap.fromImage(q)) if lib.bounds(n.lower()) else self.n_pic.setText(_t("Bez modelu do pokazania"))
+            self.n_pic.setPixmap(QPixmap.fromImage(q)) if lib.bounds(n.lower()) else self.n_pic.setText("No model to show")
 
     # ---- dane ----
     def set_level(self, lv, new):
@@ -217,20 +226,21 @@ class GameTools(Ext):
         i = lv.path / "Init.con"
         text = newlevel._init(lv) if new else i.read_bytes().decode("latin-1") if i.exists() else ""
         self.setup = self.setup0 = gp.read_setup(text) if text else gp.Setup()
+        self.modes = self.modes0 = () if new else ml.load(lv.path)
         self._fill_layers()
 
     def state(self):
-        return self.g, self.setup
+        return self.g, self.setup, self.modes
 
     def restore(self, s):
-        self.g, self.setup = s
+        self.g, self.setup, self.modes = s
         if self.sel and not self._get():
             self.sel = None
         self._fill_layers(self.lid)
 
     @property
     def dirty(self):
-        return self.g != self.saved or self.setup != self.setup0
+        return self.g != self.saved or self.setup != self.setup0 or self.modes != self.modes0
 
     def save(self, bk):
         out, p = "", self.lv.path
@@ -239,18 +249,26 @@ class GameTools(Ext):
             t = f.read_bytes().decode("latin-1")
             bk.keep(f).write_bytes(gp.write_setup(t, self.setup).encode("latin-1"))
             self.setup0 = self.setup
+        if self.modes != self.modes0:
+            have = ml.load(p)
+            for l in self.modes:
+                if (l.faction, l.tickets) != ((q := ml.get(self.modes0, *l.key)).faction, q.tickets):
+                    have = ml.put(have, replace(ml.get(have, *l.key), faction=l.faction, tickets=l.tickets))
+            out += "".join(f" Settings of {n}." for n in ml.save(p, have, bk))
+            self.modes = self.modes0 = ml.load(p)
         if self.g != self.saved:
             f = p / gp.FILE
             now = f.read_bytes() if f.exists() else b""
-            why = (_t("Pliki rozgrywki zmieniły się od otwarcia mapy, pewnie w BF2Editorze.") if self.disk and now != self.disk else
-                   _t("Plik rozgrywki ma nietypowe wiersze, których nie umiem zachować.") if gp.odd(now.decode("latin-1")) else "")
-            if why and QMessageBox.question(self.win, _t("Zapis rozgrywki"), why + _t(" Zapisać moją wersję? Obecna trafi do kopii zapasowych.")) != QMessageBox.Yes:
-                return _t(" Rozgrywki nie zapisałem.")
+            why = ("The gameplay files have changed since the map was opened, probably in BF2Editor." if self.disk and now != self.disk else
+                   "The gameplay file has unusual lines that cannot be preserved." if gp.odd(now.decode("latin-1")) else "")
+            if why and QMessageBox.question(self.win, "Saving gameplay", why + (" Save my version? The current one goes to "
+                                                                                    "the backups.")) != QMessageBox.Yes:
+                return " Gameplay was not saved."
             n, skipped = gp.save(self.lv, self.g, bk, self.saved)
             self.saved, self.disk = self.g, f.read_bytes()
-            out = _t(" Rozgrywka: {0} plików trybów.").format(n)
+            out += " Gameplay: {0} mode files.".format(n)
             if skipped:
-                out += _t(" Bez zmian, bo mają nietypową zawartość: ") + ", ".join(skipped) + "."
+                out += " Unchanged, because of unusual contents: " + ", ".join(skipped) + "."
         return out
 
     def change(self, g):
@@ -273,9 +291,9 @@ class GameTools(Ext):
         self.layer.clear()
         for l in self.g.layers:
             n = sum(i.layer == l.id for i in self.g.items)
-            self.layer.addItem(f"{l.label}: {n}" if n else _t("{0}: pusto").format(l.label), l.id)
+            self.layer.addItem(f"{l.label}: {n}" if n else "{0}: empty".format(l.label), l.id)
         if not self.g.layers:
-            self.layer.addItem(_t("Brak trybów. Dodaj pierwszy."), 0)
+            self.layer.addItem("No modes. Add the first one.", 0)
         i = self.layer.findData(keep) if keep else -1
         if i < 0 and self.g.layers:                         # na start najpełniejszy tryb AAS
             best = max(self.g.layers, key=lambda l: ("gpm_cq" in l.modes, sum(q.layer == l.id for q in self.g.items)))
@@ -289,10 +307,15 @@ class GameTools(Ext):
             return
         self.filling = True
         self.route.clear()
-        self.route.addItem(_t("Pokaż wszystkie trasy"), -1)
+        self.route.addItem("Show all routes", -1)
         for r, s in gp.routes(self.g.of(self.lid, "C")).items():
             if r:
-                self.route.addItem(_t("Trasa {0}: {1} kroków").format(r, len(s)), r)
+                self.route.addItem("Route {0}: {1} steps".format(r, len(s)), r)
+        self.n_cp.clear()
+        self.n_cp.addItem("the nearest flag or base", None)
+        for c in self.g.of(self.lid, "C"):
+            self.n_cp.addItem(self.short(c), c.id)
+        self.teams.setText("<br>".join(f"Team {t}: {self.team(t)}" for t in (1, 2)))
         self.filling = False
         self.draw()
 
@@ -301,7 +324,7 @@ class GameTools(Ext):
             return
         opts = [(m, s) for m in gp.MODES for s in gp.SIZES]
         name = lambda m, s: f"{gp.MODES[m][0]} {gp.SIZES[s]} ({s})"
-        t, ok = QInputDialog.getItem(self.win, _t("Dodaj tryb"), _t("Tryb i rozmiar:"), [name(*o) for o in opts], 2, False)
+        t, ok = QInputDialog.getItem(self.win, "Add mode", "Mode and size:", [name(*o) for o in opts], 2, False)
         if ok:
             self.make_layer(*next(o for o in opts if name(*o) == t))
 
@@ -315,9 +338,9 @@ class GameTools(Ext):
         dst = self.cur()
         src = [l for l in self.g.layers if l is not dst and any(i.layer == l.id for i in self.g.items)]
         if not dst or not src:
-            self.say(_t("Potrzebny jest drugi tryb, z którego można skopiować"))
+            self.say("A second mode is needed to copy from")
             return
-        t, ok = QInputDialog.getItem(self.win, _t("Skopiuj tryb"), _t("Dodaj do „{0}” zawartość z:").format(dst.label), [l.label for l in src], 0, False)
+        t, ok = QInputDialog.getItem(self.win, "Copy mode", "Add to “{0}” the contents of:".format(dst.label), [l.label for l in src], 0, False)
         if ok:
             self.change(gp.copy_layer(self.g, next(l for l in src if l.label == t), dst))
             self._fill_layers(dst.id)
@@ -325,7 +348,7 @@ class GameTools(Ext):
     def _need_layer(self):
         if self.cur() is None:
             self.make_layer("gpm_cq", "64")
-            self.say(_t("Dodałem tryb AAS Std (64)"))
+            self.say("Added mode AAS Std (64)")
         return self.cur()
 
     def full_area(self):
@@ -333,7 +356,7 @@ class GameTools(Ext):
             l, h = self._need_layer(), self.lv.half - 1
             old = [a for a in self.g.areas if a.layer in (l.id, 1) and a.team == 0 and not a.inverted]
             if old:
-                self.say(_t("Ten tryb ma już granicę mapy"))
+                self.say("This mode already has a map border")
                 return
             self.change(replace(self.g, areas=self.g.areas + (gp.new_area(self.g, l, [(-h, -h), (-h, h), (h, h), (h, -h)]),)))
 
@@ -342,9 +365,52 @@ class GameTools(Ext):
             d = SetupDialog(self)
             if d.exec():
                 before = self.state()
-                self.setup = d.result_setup()
-                if self.setup != before[1]:
+                self.setup, self.modes = d.result_setup()
+                if self.state() != before:
                     self.push(before)
+                    self._layer_changed()
+
+    def team(self, t: int) -> str:
+        """The faction of a team in the chosen mode, as players see it."""
+        l = self.cur()
+        m = next((ml.get(self.modes, a, b) for a in (l.modes if l else ()) for b in (l.sizes if l else ()) if ml.get(self.modes, a, b).faction[t - 1]), None)
+        code = m.faction[t - 1] if m else self.setup.faction[t - 1]
+        if code:
+            return factions.label(self.win.mod, code)
+        hand = self.setup.manual[t - 1]                 # a name written straight into Init.con
+        return f"{factions.table(self.win.mod).get(hand.lower(), hand)} (set by hand)" if hand else f"team {t}"
+
+    def settings(self):
+        q = self._get()
+        if isinstance(q, gp.Item):
+            d = ItemDialog(self, q)
+            if d.exec():
+                self.swap(q, d.result_item())
+
+    def swap(self, old, new):
+        """Replaces a flag, spawner or area, also under a new name or number."""
+        if new == old:
+            return
+        k = "areas" if isinstance(old, gp.Area) else "items"
+        g = replace(self.g, **{k: tuple(new if q is old else q for q in getattr(self.g, k))})
+        if isinstance(old, gp.Item) and old.kind == "C" and new.id != old.id:       # what belongs to the flag follows its number
+            own = lambda i: i.kind != "C" and i.id == old.id and i.layer == old.layer
+            g = replace(g, items=tuple((replace(i, cp=new.id) if i.kind == "O" else i.put("setControlPointId", new.id)) if own(i) else i for i in g.items))
+        self.sel = (self.sel[0], new.name, *self.sel[2:]) if self.sel else None
+        self.change(g)
+        self._layer_changed()
+
+    def copy_area(self):
+        a, L = self._get(), [l for l in self.g.layers if l.id != self.lid]
+        if not isinstance(a, gp.Area) or not L:
+            self.say("A second mode is needed to copy to")
+            return
+        t, ok = QInputDialog.getItem(self.win, "Copy combat area", "To the mode:", [l.label for l in L], 0, False)
+        if ok:
+            l = next(l for l in L if l.label == t)
+            n = gp.new_area(self.g, l, a.pts, a.team)
+            self.change(replace(self.g, areas=self.g.areas + (replace(n, vehicles=a.vehicles, inverted=a.inverted, extra=a.extra),)))
+            self.say(f"The combat area is now also in {t}")
 
     # ---- wybrany obiekt ----
     def _get(self):
@@ -364,9 +430,8 @@ class GameTools(Ext):
             return
         n = q
         if self.sel[0] == "A":
-            t = self.s_team.currentIndex()
-            n = replace(q, team=t, inverted=t > 0)
-        elif q.kind == "C":
+            return
+        if q.kind == "C":
             m = self.s_main.currentIndex()
             if m != (q.num("team") if q.main else 0):
                 n = n.put("unableToChangeTeam", 1 if m else None).put("team", m or None)
@@ -419,12 +484,13 @@ class GameTools(Ext):
             for w in v:
                 self.sf.setRowVisible(w, bool(kind) and w in self.rows[kind])
         self.sf.setRowVisible(self.s_del, bool(kind))
+        self.sf.setRowVisible(self.s_more, bool(kind) and kind != "A")
         self.box_sel.setVisible(bool(kind) or self.tool == "gp")
         if kind == "A":
-            self.s_info.setText(_t("<b>{0}</b><br>{1} rogów").format(q.name, len(q.pts)) + (_t(", wspólna dla wszystkich trybów") if q.layer == 1 else ""))
-            self.s_team.setCurrentIndex(q.team if q.team < 3 else 0)
+            self.s_info.setText("<b>Combat area</b><br>Ctrl + click on an edge adds a corner, on a corner removes it.")
+            self.s_area.show_area(q)
         elif kind:
-            self.s_info.setText(f"<b>{q.name}</b>" + (_t("<br>numer {0}, supplyGroupId {1}").format(q.id, q.sgid) if kind == "C" else ""))
+            self.s_info.setText(f"<b>{q.name}</b>" + ("<br>number {0}, supplyGroupId {1}".format(q.id, q.sgid) if kind == "C" else ""))
             self.s_cp.clear()
             for c in self.g.of(self.lid, "C"):
                 self.s_cp.addItem(f"{self.short(c)} ({c.id})", c.id)
@@ -446,7 +512,7 @@ class GameTools(Ext):
             else:
                 self.s_group.setValue(q.num("setGroup"))
         else:
-            self.s_info.setText(_t("Kliknij flagę, pojazd, punkt odrodzenia albo róg strefy."))
+            self.s_info.setText("Click a flag, vehicle, spawn point or area corner.")
         self.filling = False
 
     def delete(self):
@@ -458,7 +524,8 @@ class GameTools(Ext):
             g = replace(g, areas=tuple(a for a in g.areas if a is not q))
         else:
             tied = [i for i in g.of(self.lid) if i.kind != "C" and i.id == q.id] if q.kind == "C" else []
-            if tied and QMessageBox.question(self.win, _t("Usunąć flagę?"), _t("Do tej flagi należy {0} pojazdów i punktów odrodzenia. Usunąć je razem z nią?").format(len(tied))) != QMessageBox.Yes:
+            if tied and QMessageBox.question(self.win, "Delete flag?", ("This flag has {0} vehicles and spawn points. "
+                                                                             "Delete them together with it?").format(len(tied))) != QMessageBox.Yes:
                 return
             g = replace(g, items=tuple(i for i in g.items if i is not q and i not in tied))
         self.sel = None
@@ -490,8 +557,8 @@ class GameTools(Ext):
             lines.append(self.circle(f.pos[0], f.pos[2], f.num("radius", 10), c))
             lines.append((np.array([f.pos, up(f, 12)], float), c, False))
             s = gp.split(f.sgid)
-            t = _t("BAZA") if f.main else _t("krok {0}").format(s[0]) + (_t(", trasa {0}").format(s[2]) if s[2] else "") + (_t(", losuj {0}").format(s[1]) if s[1] else "") if s \
-                else _t("bez kolejności")
+            t = "BASE" if f.main else "step {0}".format(s[0]) + (", route {0}".format(s[2]) if s[2] else "") + (", pick {0}".format(s[1]) if s[1] else "") if s \
+                else "no order"
             labels.append((up(f, 12), f"{self.short(f)}\n{t}", c[:3]))
             marks.append((np.array([up(f, .5)], float), c, 14.0))
         M, only = gp.mains(flags), self.route.currentData()
@@ -515,16 +582,16 @@ class GameTools(Ext):
                 if v:
                     cars.append(Obj(v, *i.pos, *(i.rot or (0, 0, 0))))
                 if np.linalg.norm(np.array(i.pos) - V.eye) < 260:
-                    labels.append((up(i, 3.5), v or _t("brak pojazdu"), c[:3]))
+                    labels.append((up(i, 3.5), v or "no vehicle", c[:3]))
         for a in self.g.areas:
             if a.layer in (self.lid, 1) and len(a.pts) > 1:
                 P = np.array(a.pts)
                 c = (1, 1, 1, 1) if a.team == 0 else TEAM.get(a.team, TEAM[0])
                 lines.append((self._edge(P, True), c, False))
                 marks.append((self.ground(P[:, 0], P[:, 1], 1), c, 9.0))
-                if a.team:
+                if a.team or a.inverted:
                     m = P.mean(0)
-                    labels.append((self.ground(*m, 15), _t("zakaz dla drużyny {0}").format(a.team), c[:3]))
+                    labels.append((self.ground(*m, 15), ("no entry for " if a.inverted else "only here: ") + (self.team(a.team) if a.team else "everyone"), c[:3]))
         q = self._get()
         if q is not None:
             at = self.ground(*np.array(q.pts).T, 1) if self.sel[0] == "A" else np.array([up(q, .6)])
@@ -553,20 +620,22 @@ class GameTools(Ext):
 
     def problems(self):
         lib = self.win.ext[0].lib
-        return gp.check(self.g, (lambda v: v.lower() in lib.templates or v.lower() in lib.vehicles) if lib else None)
+        hand = [Problem("Factions", f"Team {i + 1} has the army “{n}” set by hand in Init.con. Choose a PR faction in Factions and tickets.", 0.0, 0.0)
+                for i, n in enumerate(self.setup.manual) if n]
+        return hand + gp.check(self.g, (lambda v: v.lower() in lib.templates or v.lower() in lib.vehicles) if lib else None)
 
     def _check(self):
         l = self.cur()
         self.errors.clear()
         if l is None:
             return
-        P = [p for p in self.problems() if p.kind == _t("Rozgrywka {0}").format(l.name)]
+        P = [p for p in self.problems() if p.kind == "Gameplay {0}".format(l.name)]
         for p in P:
             i = QListWidgetItem(p.text)
             i.setData(Qt.UserRole, (p.x, p.z) if p.x or p.z else None)
             self.errors.addItem(i)
         if not P:
-            self.errors.addItem(_t("Bez uwag") if any(i.layer == l.id for i in self.g.items) else _t("Ten tryb jest jeszcze pusty"))
+            self.errors.addItem("No issues" if any(i.layer == l.id for i in self.g.items) else "This mode is still empty")
         self.errors.setFixedHeight(min(26 + 34 * len(P), 170))
 
     # ---- mysz ----
@@ -591,8 +660,10 @@ class GameTools(Ext):
         return m[k] if d[k] < 16 else None
 
     def owner(self, x, z):
-        """Flaga, do której należy nowy pojazd albo punkt: najbliższa."""
-        F = self.g.of(self.lid, "C")
+        """Flaga, do której należy nowy pojazd albo punkt: wybrana na liście albo najbliższa."""
+        F, want = self.g.of(self.lid, "C"), self.n_cp.currentData()
+        if want is not None and (f := next((f for f in F if f.id == want), None)):
+            return f
         return min(F, key=lambda f: math.dist((f.pos[0], f.pos[2]), (x, z)), default=None)
 
     def press(self, x, z, mods):
@@ -635,7 +706,7 @@ class GameTools(Ext):
             o, r = int(self.n_order.value()), self.n_route.currentData()
             new = gp.new_flag(self.g, self.lv, l, self.n_name.text(), x, z, m, None if m else gp.join(o, int(self.n_draw.value()), r))
         elif F is None:
-            self.say(_t("Najpierw postaw flagę albo bazę główną, do której będzie to należeć"))
+            self.say("First place the flag or main base this will belong to")
             return
         elif t == "gpcar":
             v = self._car()
@@ -650,7 +721,7 @@ class GameTools(Ext):
         self.mv = {"before": before, "turn": True, "at": (x, z), "on": True}
         self._fill_layers(l.id)
         if t != "gpflag":
-            self.say(_t("Należy do: {0}").format(self.short(F)))
+            self.say("Belongs to: {0}".format(self.short(F)))
 
     def drag(self, x, z, dt):
         m, q = self.mv, self._get()
@@ -688,6 +759,9 @@ class GameTools(Ext):
     def double(self, x, z):
         if self.tool == "gparea":
             self.finish()
+        elif self.tool == "gp" and self.sel and self.sel[0] != "A":
+            self.mv = None
+            self.settings()
 
     def finish(self):
         P, self.pts = self.pts, []
@@ -724,26 +798,37 @@ class GameTools(Ext):
 
 
 class SetupDialog(QDialog):
-    """Frakcje, tickety i zasięg widzenia z Init.con."""
+    """Factions, tickets and view distance of the whole map, and factions of the chosen mode only."""
 
     def __init__(self, t: GameTools):
         from .app import buttons, spin
         super().__init__(t.win)
-        self.old = s = t.setup
-        self.setWindowTitle(_t("Frakcje i tickety"))
-        f = QFormLayout(self)
-        self.f = []
-        for i in (0, 1):
-            c = QComboBox()
-            c.addItem(_t("bez zmian (ustawienia ręczne w Init.con)") if not s.faction[i] else _t("bez zmian"), s.faction[i])
-            for n in gp.factions(t.win.mod):
-                c.addItem(n, n)
-            c.setCurrentIndex(max(c.findData(s.faction[i]), 0))
+        self.old, self.modes, l = t.setup, t.modes, t.cur()
+        s = self.old
+        self.setWindowTitle("Factions and tickets")
+        lay = QVBoxLayout(self)
+        b = QGroupBox("Whole map")
+        lay.addWidget(b)
+        f = QFormLayout(b)
+        table = factions.table(t.win.mod)
+
+        def box(first: str, code: str):
+            c = QComboBox(editable=True, insertPolicy=QComboBox.NoInsert, minimumWidth=380)
+            c.addItem(first, "")
+            for k, n in table.items():
+                c.addItem(f"{n} ({k})", k)
+            if code and c.findData(code) < 0:
+                c.addItem(f"{code} (unknown to this mod)", code)
+            c.setCurrentIndex(max(c.findData(code), 0))
+            c.completer().setFilterMode(Qt.MatchContains)
+            c.completer().setCompletionMode(QCompleter.PopupCompletion)
             c.setMaxVisibleItems(25)
-            self.f.append(c)
-            f.addRow(_t("Drużyna {0}").format(i + 1), c)
+            return c
+        self.f = [box(f"{s.manual[i]}: set by hand in Init.con" if s.manual[i] else "not set", s.faction[i]) for i in (0, 1)]
+        for i, c in enumerate(self.f):
+            f.addRow(f"Team {i + 1}", c)
         g = QGridLayout()
-        for c, h in enumerate((_t("Rozmiar"), _t("Tickety drużyny 1"), _t("Tickety drużyny 2"))):
+        for c, h in enumerate(("Size", "Team 1 tickets", "Team 2 tickets")):
             g.addWidget(QLabel(h), 0, c)
         self.t = {}
         for r, (a, n) in enumerate(gp.SIZES.items(), 1):
@@ -752,14 +837,46 @@ class SetupDialog(QDialog):
                 q = self.t[a, k] = spin(s.tickets.get((a, k), 500), 1, 9999, 50, 0)
                 g.addWidget(q, r, k)
         f.addRow(g)
-        self.b = [spin(v, 0, 1000, 5, 0, _t(" na minutę")) for v in s.bleed]
-        f.addRow(_t("Utrata ticketów drużyny 1"), self.b[0])
-        f.addRow(_t("Utrata ticketów drużyny 2"), self.b[1])
+        self.b = [spin(v, 0, 1000, 5, 0, " per minute") for v in s.bleed]
+        f.addRow("Team 1 ticket loss", self.b[0])
+        f.addRow("Team 2 ticket loss", self.b[1])
         self.v = spin(s.view or 700, 100, 3000, 50, 0, " m")
-        f.addRow(_t("Zasięg widzenia"), self.v)
-        f.addRow(QLabel(_t("Końcówki: _sp siły specjalne, _night noc, ww2… II wojna."), wordWrap=True))
-        f.addRow(buttons(self, _t("Zastosuj")))
+        f.addRow("View distance", self.v)
+        self.one = None
+        if l and len(l.modes) == 1 and len(l.sizes) == 1:
+            m = self.one = ml.get(t.modes, l.modes[0], l.sizes[0])
+            b = QGroupBox(f"Only in {m.label}")
+            lay.addWidget(b)
+            f = QFormLayout(b)
+            self.mf = [box("as in the whole map", m.faction[i]) for i in (0, 1)]
+            self.mt = [spin(m.tickets[i], 0, 9999, 50, 0) for i in (0, 1)]
+            for i in (0, 1):
+                self.mt[i].setSpecialValueText("as above")
+                f.addRow(f"Team {i + 1}", self.mf[i])
+            f.addRow("Team 1 tickets", self.mt[0])
+            f.addRow("Team 2 tickets", self.mt[1])
+            f.addRow(QLabel("Bases of another faction usually need other objects too: Objects → Object layer → Add for a mode.", objectName="hint", wordWrap=True))
+        lay.addWidget(QLabel("These are the names and codes of Project Reality, not of BF2: “us” is the Marine Corps, “usa” the Army. "
+                             "CO-OP versions are only for the CO-OP mode.", objectName="hint", wordWrap=True))
+        lay.addWidget(buttons(self, "Apply"))
 
-    def result_setup(self) -> gp.Setup:
-        return gp.Setup(tuple(c.currentData() or "" for c in self.f), {k: int(q.value()) for k, q in self.t.items()},
-                        tuple(int(q.value()) for q in self.b), int(self.v.value()))
+    @staticmethod
+    def _code(c: QComboBox) -> str:
+        i = c.findText(c.currentText())                 # the text may be typed
+        return c.itemData(i) if i >= 0 else c.currentData() or ""
+
+    def result_setup(self) -> tuple[gp.Setup, tuple]:
+        s = gp.Setup(tuple(map(self._code, self.f)), {k: int(q.value()) for k, q in self.t.items()},
+                     tuple(int(q.value()) for q in self.b), int(self.v.value()))
+        s = replace(s, manual=tuple("" if a else m for a, m in zip(s.faction, self.old.manual)))
+        M = self.modes
+        if self.one:
+            F = [self._code(c) for c in self.mf]
+            if any(F):                                  # the game needs both teams here
+                F = [a or b for a, b in zip(F, s.faction)]
+            elif any(self.one.faction):                 # there is no way back but naming the factions of the whole map
+                F = list(s.faction)
+            n = replace(self.one, faction=tuple(F), tickets=tuple(int(q.value()) for q in self.mt))
+            if n != self.one:
+                M = ml.put(M, n)
+        return s, M

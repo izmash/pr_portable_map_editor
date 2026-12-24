@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bf2map import app as A, walk
 
 src, out = Path(sys.argv[1]), Path(sys.argv[2])
@@ -44,7 +44,7 @@ t = time.time()
 while (w.lv is None or w.ext[0].lib is None) and time.time() - t < 45:
     spin(0.05)
 lv = w.lv
-assert not w.bar.widgetForAction(w.a_whole["Minimapa…"]).isHidden()
+assert not w.bar.widgetForAction(w.a_whole["Minimap…"]).isHidden()
 
 # wejście klawiszem C z lotu ptaka: żołnierz staje tam, gdzie patrzy środek
 V.setFocus()
@@ -142,5 +142,7 @@ assert not V.grass_on
 w.a_grass.setChecked(True)
 shot("4_trawa_pedzel")
 w.grab().save(str(out / "5_okno.png"))
+assert w.changed() <= {"undergrowth"}, w.changed()
+w.lv.dirty.clear()
 print("OK")
 w.close()

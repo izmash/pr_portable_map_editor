@@ -3,7 +3,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent, QWheelEvent
@@ -14,7 +14,7 @@ from bf2map import app as A, objects as ob, ui_objects
 
 lvl, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(exist_ok=True)
-A.BACKUPS, A.SETTINGS, ui_objects.GROUPS = out / "kopie", out / "ustawienia.json", out / "grupy"
+A.BACKUPS, A.SETTINGS, ui_objects.GROUPS = out / "kopie", out / "settings.json", out / "grupy"
 clip = [""]                                             # bez ruszania prawdziwego schowka
 ui_objects.clip_get, ui_objects.clip_set = lambda: clip[0], lambda t: clip.__setitem__(0, t)
 q = QApplication([])

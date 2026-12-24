@@ -8,14 +8,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from .i18n import _t
 
 
 def read(src: str | Path | bytes) -> np.ndarray:
     """Zwraca obraz RGBA uint8 (wiersze w kolejności pliku)."""
     data = src if isinstance(src, bytes) else Path(src).read_bytes()
     if data[:4] != b"DDS ":
-        raise ValueError(_t("To nie jest plik DDS"))
+        raise ValueError("This is not a DDS file")
     h, w = struct.unpack_from("<2I", data, 12)
     flags, _, bits, rm, gm, bm, _ = struct.unpack_from("<7I", data, 80)
     if flags & 0x40 and bits == 32 and (rm, gm, bm) == (0xFF0000, 0xFF00, 0xFF):
@@ -32,7 +31,7 @@ def read_small(path: str | Path, limit: int = 256) -> np.ndarray:
     """RGBA z pierwszej mipmapy nie większej niż limit. Dużo szybsze od rozpakowania całej tekstury."""
     data = Path(path).read_bytes()
     if data[:4] != b"DDS ":
-        raise ValueError(_t("To nie jest plik DDS"))
+        raise ValueError("This is not a DDS file")
     h, w = struct.unpack_from("<2I", data, 12)
     mips = struct.unpack_from("<I", data, 28)[0]
     flags, code = struct.unpack_from("<I4s", data, 80)
@@ -128,3 +127,78 @@ def write32(path: str | Path, rgb: np.ndarray, alpha: int = 255) -> None:
     out[..., 3] = alpha
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     Path(path).write_bytes(head + out.tobytes())
+
+
+def head(w: int, h: int, code: bytes, mips: int, size: int) -> bytes:
+    """Header of a compressed texture, field by field like BF2Editor's."""
+    return (struct.pack("<4s7I44x", b"DDS ", 124, 0xA1007 if mips > 1 else 0x81007, h, w, size, 0, mips if mips > 1 else 0)
+            + struct.pack("<2I4s5I", 32, 4, code, 0, 0, 0, 0, 0) + struct.pack("<5I", 0x401008 if mips > 1 else 0x1000, 0, 0, 0, 0))
+
+
+def halves(img: np.ndarray) -> list[np.ndarray]:
+    """The image and all its halves down to one pixel."""
+    out = [img.astype(np.float32)]
+    while max(out[-1].shape[:2]) > 1:
+        a = out[-1]
+        a = a[: a.shape[0] // 2 * 2 or 1, : a.shape[1] // 2 * 2 or 1]
+        a = (a[::2] + a[1::2]) / 2 if a.shape[0] > 1 else a
+        out.append((a[:, ::2] + a[:, 1::2]) / 2 if a.shape[1] > 1 else a)
+    return out
+
+
+def _full(a: np.ndarray) -> np.ndarray:
+    """Pads to whole 4 × 4 blocks by repeating the last pixels."""
+    h, w = a.shape[:2]
+    return np.pad(a, ((0, -h % 4), (0, -w % 4), (0, 0)), "edge") if h % 4 or w % 4 else a
+
+
+def dxt1_mips(rgb: np.ndarray, levels: int) -> bytes:
+    h, w = rgb.shape[:2]
+    return head(w, h, b"DXT1", levels, w * h // 2) + b"".join(_dxt1(_full(a)) for a in halves(rgb[..., :3])[:levels])
+
+
+def _alpha(a: np.ndarray) -> np.ndarray:
+    """The 8-byte alpha half of DXT5 blocks."""
+    h, w = a.shape
+    b = a.reshape(h // 4, 4, w // 4, 4).transpose(0, 2, 1, 3).reshape(-1, 16)
+    hi, lo = np.rint(b.max(1)), np.rint(b.min(1))
+    span = np.maximum(hi - lo, 1)
+    k = np.rint((hi[:, None] - b) / span[:, None] * 7).clip(0, 7).astype(np.uint64)
+    code = np.array([0, 2, 3, 4, 5, 6, 7, 1], np.uint64)[k.astype(int)]
+    code[hi == lo] = 0
+    bits = (code << (3 * np.arange(16, dtype=np.uint64))).sum(1, dtype=np.uint64)
+    return (hi.astype(np.uint64) | (lo.astype(np.uint64) << np.uint64(8)) | (bits << np.uint64(16))).astype("<u8")
+
+
+def dxt5_block(rgba: np.ndarray) -> bytes:
+    a = _full(np.asarray(rgba, np.float32))
+    c = np.frombuffer(b"".join(_dxt1(a[i:i + 256, :, :3]) for i in range(0, len(a), 256)), "<u8")
+    return np.stack([_alpha(a[..., 3]), c], 1).tobytes()
+
+
+def dxt5_chain(path: str | Path) -> list[tuple[bytes, int, int]]:
+    """[(DXT5 blocks, width, height)] of every mipmap. DXT5 files are copied without loss."""
+    data = Path(path).read_bytes()
+    h, w = struct.unpack_from("<2I", data, 12)
+    mips, (flags, code) = max(struct.unpack_from("<I", data, 28)[0], 1), struct.unpack_from("<I4s", data, 80)
+    out, p = [], 128
+    if flags & 4 and code == b"DXT5":
+        a, b = w, h
+        for _ in range(mips):
+            n = max((a + 3) // 4, 1) * max((b + 3) // 4, 1) * 16
+            if p + n > len(data):
+                break
+            out.append((data[p:p + n], a, b))
+            p, a, b = p + n, max(a // 2, 1), max(b // 2, 1)
+        if len(out) > 1 or max(w, h) <= 4:
+            return out
+    return [(dxt5_block(a), a.shape[1], a.shape[0]) for a in halves(read(data))]
+
+
+def r5g6b5(rgb: np.ndarray) -> bytes:
+    """16-bit texture without mipmaps, as in the compiled Detailmaps folder."""
+    h, w = rgb.shape[:2]
+    top = struct.pack("<4s7I44x", b"DDS ", 124, 0x81007, h, w, w * h * 2, 0, 0)
+    top += struct.pack("<8I", 32, 0x40, 0, 16, 0xF800, 0x7E0, 0x1F, 0) + struct.pack("<5I", 0x1000, 0, 0, 0, 0)
+    q = np.rint(np.asarray(rgb, np.float32) * (31 / 255, 63 / 255, 31 / 255)).astype("<u2")
+    return top + ((q[..., 0] << 11) | (q[..., 1] << 5) | q[..., 2]).astype("<u2").tobytes()

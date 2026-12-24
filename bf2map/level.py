@@ -14,7 +14,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 from . import dds
 
 # Nazwy z plików BF2: "U" to południe, a "D" północ.
@@ -23,7 +22,7 @@ SECONDARY = {"L1U1": (-1, -1), "U1": (0, -1), "R1U1": (1, -1), "L1": (-1, 0),
 # Tekstury otoczenia tx_s0..tx_s7: od północnego zachodu zgodnie z ruchem wskazówek zegara
 SEC_COLOR_ORDER = [(-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0)]
 SEC_N = 257
-GEO_FILE = "Editor/polozenie_map_edytor.json"
+GEO_FILE = "Editor/bf2pme_location.json"
 MATERIALS = {"sand": 2, "gravel": 3, "tarmac": 4, "grass": 5, "grass_tall": 6, "dirt": 8, "rock": 12}
 MATERIAL_NAMES = ("Grass", "Grass_tall", "Dirt", "Sand", "Gravel", "Tarmac", "rock")
 # Warstwy 1-6 to kolejno kanały B, G, R pliku _1.dds oraz B, G, R pliku _2.dds
@@ -54,13 +53,13 @@ class Layer:
 
 _T = "common\\terrain\\textures\\"
 DEFAULT_LAYERS = [
-    Layer(_t("Skała"), _T + "color\\mountains.dds", _T + "detail\\detail_rock09.dds", "rock", (112, 112, 112), 1, 32, 1, 2,
+    Layer("Rock", _T + "color\\mountains.dds", _T + "detail\\detail_rock09.dds", "rock", (112, 112, 112), 1, 32, 1, 2,
           (32.0, 16.0)),
-    Layer(_t("Trawa"), _T + "color\\grass.dds", _T + "detail\\detail_grass05.dds", "Grass", (62, 78, 36), 1, 64),
-    Layer(_t("Ziemia / pole"), _T + "color\\ad_beach.dds", _T + "detail\\fields01.dds", "Dirt", (140, 118, 85), 1, 64),
-    Layer(_t("Asfalt"), _T + "color\\tarmac01.dds", _T + "detail\\detail_tarmac01.dds", "Tarmac", (72, 72, 72), 1, 64, 0, 0),
-    Layer(_t("Bruk"), _T + "color\\asphalt.dds", _T + "detail\\detail_cobble3.dds", "rock", (102, 102, 102), 1, 48, 0, 0),
-    Layer(_t("Ciemna ziemia"), _T + "color\\tarmac02.dds", _T + "detail\\detail_darkdirt01.dds", "Dirt", (68, 58, 43), 1, 64),
+    Layer("Grass", _T + "color\\grass.dds", _T + "detail\\detail_grass05.dds", "Grass", (62, 78, 36), 1, 64),
+    Layer("Soil / field", _T + "color\\ad_beach.dds", _T + "detail\\fields01.dds", "Dirt", (140, 118, 85), 1, 64),
+    Layer("Asphalt", _T + "color\\tarmac01.dds", _T + "detail\\detail_tarmac01.dds", "Tarmac", (72, 72, 72), 1, 64, 0, 0),
+    Layer("Cobblestone", _T + "color\\asphalt.dds", _T + "detail\\detail_cobble3.dds", "rock", (102, 102, 102), 1, 48, 0, 0),
+    Layer("Dark soil", _T + "color\\tarmac02.dds", _T + "detail\\detail_darkdirt01.dds", "Dirt", (68, 58, 43), 1, 64),
 ]
 
 
@@ -68,7 +67,7 @@ def _num(text: str, pattern: str, cast=float, default=None):
     m = re.search(pattern, text, re.I)
     if not m:
         if default is None:
-            raise ValueError(_t("Brak wpisu pasującego do: {0}").format(pattern))
+            raise ValueError("No entry matching: {0}".format(pattern))
         return default
     return cast(m.group(1))
 
@@ -182,7 +181,7 @@ class Level:
     def remap_heights(self, new_min: float, new_max: float) -> None:
         """Liniowo przeskalowuje teren (z otoczeniem) do podanego zakresu metrów."""
         if not 0 <= new_min < new_max:
-            raise ValueError(_t("Wymagane: 0 ≤ minimum < maksimum"))
+            raise ValueError("Required: 0 ≤ minimum < maximum")
         lo, hi = float(self.height.min()), float(self.height.max())
         k = (new_max - new_min) / (hi - lo) if hi > lo else 0.0
         self.height[:] = (self.height - lo) * k + new_min
@@ -238,10 +237,10 @@ def load(path: str | Path) -> Level:
         raise ValueError("Heightdata.con nie zawiera heightmap.setScale")
     scale, ys = float(m[1]), float(m[2])
     if _num(prim, r"heightmap\.setBitResolution\s+(\d+)", int, 16) != 16:
-        raise ValueError(_t("Obsługiwane są tylko 16-bitowe główne heightmapy"))
+        raise ValueError("Only 16-bit primary heightmaps are supported")
     raw = np.fromfile(path / "HeightmapPrimary.raw", "<u2")
     if raw.size != n * n:
-        raise ValueError(_t("HeightmapPrimary.raw ma {0} próbek zamiast {1}").format(raw.size, n * n))
+        raise ValueError("HeightmapPrimary.raw has {0} samples instead of {1}".format(raw.size, n * n))
     warnings = []
     tc = _read(path / "Terrain.con")
     tiles = (n - 1) // _num(tc, r"terrain\.patchSize\s+(\d+)", int, 128)
@@ -267,9 +266,9 @@ def load(path: str | Path) -> Level:
                 if f.exists():
                     weights[box][..., half * 3:half * 3 + 3] = _resize(dds.read(f)[..., _CH], tpx)
     if missing:
-        warnings.append(_t("Brak {0} kafli colormapy, wstawiono szary kolor.").format(missing))
+        warnings.append("{0} colormap tiles are missing, grey was used instead.".format(missing))
     if fallback:
-        warnings.append(_t("Brak Editor/Colormaps, wczytano skompilowane (stratne) tekstury."))
+        warnings.append("Editor/Colormaps is missing, compiled (lossy) textures were loaded.")
     secondary = {}
     sm = re.search(r"heightmap\.setScale\s+[\d.eE+-]+/([\d.eE+-]+)/", sec, re.I)
     sys_ = float(sm[1]) if sm else ys * 256
@@ -289,13 +288,13 @@ def load(path: str | Path) -> Level:
                warnings=warnings)
     if mat.size != n * n:
         lv.update_materials()
-    f = path / GEO_FILE
+    f = state_file(path, GEO_FILE)
     if f.exists():
         try:
             d = json.loads(f.read_text("utf-8"))
             lv.geo = float(d["lat"]), float(d["lon"])
         except (ValueError, KeyError, TypeError):
-            warnings.append(_t("Nie udało się odczytać {0}.").format(GEO_FILE))
+            warnings.append("Could not read {0}.".format(GEO_FILE))
     return lv
 
 
@@ -307,6 +306,55 @@ def _resize(img: np.ndarray, size: int) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- zapis
+# files of maps saved by versions up to 1.5, which had Polish names
+OLD_FILES = {GEO_FILE: "Editor/polozenie_map_edytor.json", "Editor/bf2pme_fields.json": "Editor/pola_map_edytor.json",
+             "Editor/bf2pme_junctions.json": "Editor/skrzyzowania_map_edytor.json",
+             "Editor/bf2pme_moving.json": "Editor/mechanizmy_map_edytor.json", "Junctions.con": "Skrzyzowania.con"}
+
+
+OLD_FOLDERS = {"pola": "fields", "mechanizmy": "moving"}
+
+
+def state_file(path: Path, name: str) -> Path:
+    """The file to read: under its present name or, on a map saved by an older version, under the old one."""
+    f, old = path / name, OLD_FILES.get(name)
+    return path / old if old and not f.exists() and (path / old).exists() else f
+
+
+def rename_old_files(path: Path, bk: "Backup") -> int:
+    """Gives the files written by versions up to 1.5 their present names."""
+    done = 0
+    for new, old in OLD_FILES.items():
+        a, b = path / old, path / new
+        if not a.exists():
+            continue
+        bk.keep(a)
+        if not b.exists():
+            data = a.read_bytes()
+            b.write_bytes(re.sub(rb"(?i)skrzyzowanie_(\d)", rb"junction_\1", data) if new.endswith(".con") else data)
+            done += 1
+        a.unlink()
+    for a in list((path / "Roads").glob("skrzyzowanie_*_compiled.mesh")):
+        bk.keep(a)
+        a.replace(a.with_name(a.name.lower().replace("skrzyzowanie_", "junction_")))
+    folder = path / "objects" / "staticobjects"
+    for old, new in OLD_FOLDERS.items():
+        if (folder / old).is_dir() and not (folder / new).exists():
+            for a in (folder / old).rglob("*"):
+                if a.is_file():
+                    bk.keep(a)
+            (folder / old).rename(folder / new)
+    for f in path.glob("*.con"):
+        data = f.read_bytes()
+        out = re.sub(rb"(?i)(objects[/\\]+staticobjects[/\\]+)(pola|mechanizmy)(?=[/\\])", lambda m: m[1] + OLD_FOLDERS[m[2].decode().lower()].encode(), data)
+        if out != data:
+            bk.keep(f).write_bytes(out)
+    f = path / "Init.con"
+    if f.exists() and re.search(rb"(?i)Skrzyzowania\.con", f.read_bytes()):
+        bk.keep(f).write_bytes(re.sub(rb"(?i)Skrzyzowania\.con", b"Junctions.con", f.read_bytes()))
+    return done
+
+
 class Backup:
     """Kopiuje każdy plik przed pierwszym nadpisaniem."""
 
@@ -329,10 +377,24 @@ def _sub(text: str, pattern: str, value: str, count: int = 1) -> str:
     return re.sub(pattern, lambda m: m.group(1) + value, text, count=count, flags=re.I)
 
 
-def save(lv: Level, backup_root: Path) -> Backup:
-    bk = Backup(Path(backup_root), lv.path)
+def save(lv: Level, backup_root: Path, parts=("terrain", "textures"), bk: Backup | None = None) -> Backup:
+    """parts: terrain (heights, water level, place in the world) and textures (painted ground and its settings)."""
+    bk = bk or Backup(Path(backup_root), lv.path)
     p = lv.path
     p.mkdir(parents=True, exist_ok=True)
+    if "terrain" in parts:
+        _save_heights(lv, bk)
+        lv.dirty -= {"height", "secondary", "sea", "geo"}
+    if "textures" in parts:
+        _save_ground(lv, bk)
+        lv.dirty -= {"ground", "mat"}
+        for s in lv.dirty_tiles.values():
+            s.clear()
+    return bk
+
+
+def _save_heights(lv: Level, bk: Backup) -> None:
+    p = lv.path
     lv.fit_height_range()
     if {"height", "secondary", "sea"} & lv.dirty:
         ys, ss = lv.height_max / 65536, lv.sec_height_max / 256
@@ -359,6 +421,10 @@ def save(lv: Level, backup_root: Path) -> Backup:
         f = p / GEO_FILE
         f.parent.mkdir(parents=True, exist_ok=True)
         bk.keep(f).write_text(json.dumps({"lat": lv.geo[0], "lon": lv.geo[1]}), "utf-8")
+
+
+def _save_ground(lv: Level, bk: Backup) -> None:
+    p = lv.path
     if "ground" in lv.dirty:
         f = p / "Editor" / "GroundProperties.con"
         t = _read(f)
@@ -392,10 +458,6 @@ def save(lv: Level, backup_root: Path) -> Backup:
             if not f.exists():
                 dds.write32(f, low, 0)
         lv.sec_color = None
-    lv.dirty &= {"over", "under", "over_def", "under_def"}      # te zapisuje growth.save()
-    for s in lv.dirty_tiles.values():
-        s.clear()
-    return bk
 
 
 # ---------------------------------------------------------------- nowa mapa
@@ -403,9 +465,9 @@ def blank(path: str | Path, n: int, scale: float, base: float = 20.0, height_max
     """Płaska mapa w pamięci. Pliki powstają dopiero w write_skeleton() i save()."""
     path = Path(path)
     if not re.fullmatch(r"[a-z0-9_]+", path.name):
-        raise ValueError(_t("Nazwa mapy: tylko małe litery a-z, cyfry i podkreślenia"))
+        raise ValueError("Map name: only lowercase letters a-z, digits and underscores")
     if n not in (257, 513, 1025):
-        raise ValueError(_t("Rozmiar siatki musi wynosić 257, 513 albo 1025"))
+        raise ValueError("The grid size must be 257, 513 or 1025")
     tiles = (n - 1) // 128
     c = tiles * 512
     color = np.empty((c, c, 3), np.uint8)

@@ -1,7 +1,7 @@
 """Dym, linie słupów i rurociągi w oknie edytora. Użycie: gui_lines.py <kopia mapy> <folder zrzutów>"""
 import sys, time, math
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from bf2map import app as A, objects as ob, ui_objects, wires as W, pipes as P
 
 lvl, out = Path(sys.argv[1]), Path(sys.argv[2]); out.mkdir(exist_ok=True)
-A.BACKUPS, A.SETTINGS, ui_objects.GROUPS = out / "kopie", out / "ustawienia.json", out / "grupy"
+A.BACKUPS, A.SETTINGS, ui_objects.GROUPS = out / "kopie", out / "settings.json", out / "grupy"
 QMessageBox.information = staticmethod(lambda *a, **k: None)
 q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE)
 w = A.MainWindow(); w.resize(1500, 900); w.show()

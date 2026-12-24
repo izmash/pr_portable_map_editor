@@ -113,10 +113,10 @@ def test_files_survive_bf2editor(tmp_path, templates):
     assert J.export(lv, js, sh, looks, bk) == 1 and J.load_state(lv) == js
     init = lv.path / "Init.con"
     t = init.read_bytes().decode()
-    assert t.index("else") < t.index("run Skrzyzowania.con") < t.index("endIf") and "\r\nrun Skrzyzowania.con\r\n" in t
+    assert t.index("else") < t.index("run Junctions.con") < t.index("endIf") and "\r\nrun Junctions.con\r\n" in t
     con = (lv.path / J.CON).read_text()
-    assert "object.create paved1lane" in con and "Roads\\skrzyzowanie_1_compiled.mesh" in con
-    init.write_bytes(t.replace("run Skrzyzowania.con\r\n", "").encode())             # tak robi BF2Editor
+    assert "object.create paved1lane" in con and "Roads\\junction_1_compiled.mesh" in con
+    init.write_bytes(t.replace("run Junctions.con\r\n", "").encode())             # tak robi BF2Editor
     assert J.hook_missing(lv) and J.hook(lv, bk) and not J.hook_missing(lv)
     J.export(lv, [], {}, looks, bk)
     assert not list((lv.path / "Roads").glob("skrz*")) and J.load_state(lv) == []

@@ -6,7 +6,6 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QLabel, QVBoxLayout
 
-from .i18n import _t
 from .objects import rotation
 
 MOVE, TURN = "move", "turn"
@@ -206,32 +205,32 @@ class ValuesDialog(QDialog):
         self.t, self.filling = tools, True
         s = sorted(tools.sel)
         self.one = tools.objs[s[0]] if len(s) == 1 else None
-        self.setWindowTitle(self.one.name if self.one else _t("Zaznaczono obiektów: {0}").format(len(s)))
+        self.setWindowTitle(self.one.name if self.one else "Objects selected: {0}".format(len(s)))
         self.start = tools.state()
         lay = QVBoxLayout(self)
         if not self.one:
-            lay.addWidget(QLabel(_t("Wartości dodają się do obecnych położeń i obrotów."), objectName="hint"))
+            lay.addWidget(QLabel("Values are added to the current positions and rotations.", objectName="hint"))
         g = QGridLayout()
         lay.addLayout(g)
         self.num = {}
-        for i, (k, t, d, u) in enumerate((("x", "X", 3, " m"), ("yaw", _t("Obrót (yaw)"), 2, "°"), ("y", _t("Y (wysokość)"), 3, " m"),
-                                          ("pitch", _t("Pochylenie (pitch)"), 2, "°"), ("z", "Z", 3, " m"), ("roll", _t("Przechył (roll)"), 2, "°"))):
+        for i, (k, t, d, u) in enumerate((("x", "X", 3, " m"), ("yaw", "Rotation (yaw)", 2, "°"), ("y", "Y (height)", 3, " m"),
+                                          ("pitch", "Tilt (pitch)", 2, "°"), ("z", "Z", 3, " m"), ("roll", "Roll", 2, "°"))):
             if not self.one and k in ("pitch", "roll"):
                 continue
             q = self.num[k] = spin(getattr(self.one, k) if self.one else 0, -9999 if u == " m" else -360, 9999 if u == " m" else 360,
                                    0.1 if u == " m" else 1, d, u)
             q.valueChanged.connect(lambda _, k=k: self.apply(k))
-            g.addWidget(QLabel(t if self.one else {"x": _t("Przesuń w X"), "y": _t("Podnieś"), "z": _t("Przesuń w Z"), "yaw": _t("Obróć")}[k]), i // 2, i % 2 * 2)
+            g.addWidget(QLabel(t if self.one else {"x": "Move in X", "y": "Raise", "z": "Move in Z", "yaw": "Rotate"}[k]), i // 2, i % 2 * 2)
             g.addWidget(q, i // 2, i % 2 * 2 + 1)
         if self.one:
             f = QFormLayout()
             self.above = spin(0, -999, 999, 0.1, 3, " m")
             self.above.valueChanged.connect(lambda _: self.apply("above"))
-            f.addRow(_t("Nad ziemią"), self.above)
+            f.addRow("Above ground", self.above)
             lay.addLayout(f)
             self._above()
         b = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        b.button(QDialogButtonBox.Cancel).setText(_t("Anuluj"))
+        b.button(QDialogButtonBox.Cancel).setText("Cancel")
         b.accepted.connect(self.accept)
         b.rejected.connect(self.reject)
         lay.addWidget(b)

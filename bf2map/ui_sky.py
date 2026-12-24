@@ -7,17 +7,17 @@ from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout,
     QWidget)
 
-from .i18n import _t
 from . import sky as sk
 from .ext import Ext
 
-LIGHT = [("terrain.sunColor", _t("Słońce na terenie")), ("terrain.GIColor", _t("Cień na terenie")),
-         ("Lightmanager.staticSunColor", _t("Słońce na budynkach")), ("Lightmanager.staticSkyColor", _t("Cień na budynkach")),
-         ("Lightmanager.sunColor", _t("Słońce na żołnierzach i pojazdach")), ("Lightmanager.ambientcolor", _t("Cień na żołnierzach i pojazdach")),
-         ("Lightmanager.treeSunColor", _t("Słońce na drzewach")), ("Lightmanager.treeAmbientColor", _t("Cień na drzewach"))]
+LIGHT = [("terrain.sunColor", "Sun on terrain"), ("terrain.GIColor", "Shade on terrain"),
+         ("Lightmanager.staticSunColor", "Sun on buildings"), ("Lightmanager.staticSkyColor", "Shade on buildings"),
+         ("Lightmanager.sunColor", "Sun on soldiers and vehicles"), ("Lightmanager.ambientcolor", "Shade on soldiers and vehicles"),
+         ("Lightmanager.treeSunColor", "Sun on trees"), ("Lightmanager.treeAmbientColor", "Shade on trees")]
 
 
 class SkyTools(Ext):
+    PART = "sky"
     KEY = "sky"
 
     def __init__(self, win):
@@ -54,13 +54,13 @@ class SkyTools(Ext):
         for n, a, b in zip(("Sky.con", "Water.con"), self.t, self.saved):
             if a != b:
                 bk.keep(self.lv.path / n).write_bytes(a.replace("\r\n", "\n").replace("\n", "\r\n").encode("latin-1", "replace"))
-                out = _t(" Zapisano niebo i wodę.")
+                out = " Saved sky and water."
         self.saved = self.t
         return out
 
     def open(self):
         if not self.lv:
-            self.say(_t("Najpierw otwórz albo utwórz mapę"))
+            self.say("First open or create a map")
             return
         before, was = self.t, self.on
         self.a_on.setChecked(True)
@@ -86,7 +86,7 @@ class SkyTools(Ext):
             return []
         end, view = sk.nums(self.t[0], "Renderer.fogStartEndAndBase", (0, 0)), self.win.ext[1].setup.view
         if view and len(end) > 1 and end[1] > view * 1.05:
-            return [Problem(_t("Niebo i mgła"), _t("mgła kończy się na {0:.0f} m, a widok na {1} m, więc teren będzie się urywał").format(end[1], view), 0, 0)]
+            return [Problem("Sky and fog", "the fog ends at {0:.0f} m but the view at {1} m, so the terrain will be cut off".format(end[1], view), 0, 0)]
         return []
 
 
@@ -95,7 +95,7 @@ class SkyDialog(QDialog):
         from .app import buttons, spin
         super().__init__(tools.win)
         self.k, self.busy = tools, False
-        self.setWindowTitle(_t("Niebo, słońce, mgła i woda"))
+        self.setWindowTitle("Sky, sun, fog and water")
         outer = QVBoxLayout(self)
         row = QHBoxLayout()
         outer.addLayout(row)
@@ -103,19 +103,19 @@ class SkyDialog(QDialog):
         self.maps.setMaxVisibleItems(25)
         for d in sorted((tools.win.mod / "levels").glob("*/Sky.con")):
             self.maps.addItem(d.parent.name.replace("_", " "), d.parent)
-        row.addWidget(QLabel(_t("Weź całość z mapy")))
+        row.addWidget(QLabel("Take everything from map"))
         row.addWidget(self.maps, 1)
-        row.addWidget(QPushButton(_t("Wczytaj"), clicked=self.copy, autoDefault=False))
+        row.addWidget(QPushButton("Load", clicked=self.copy, autoDefault=False))
         cols = QHBoxLayout()
         outer.addLayout(cols)
         a, b = QVBoxLayout(), QVBoxLayout()
         cols.addLayout(a), cols.addLayout(b)
 
-        g = QGroupBox(_t("Słońce i światło"))
+        g = QGroupBox("Sun and light")
         f = QFormLayout(g)
         self.az, self.hi = QSlider(Qt.Horizontal, minimum=0, maximum=359), QSlider(Qt.Horizontal, minimum=3, maximum=90)
         self.az_t, self.hi_t = QLabel(), QLabel()
-        for s, l, n in ((self.az, self.az_t, _t("Strona świata")), (self.hi, self.hi_t, _t("Wysokość"))):
+        for s, l, n in ((self.az, self.az_t, "Direction"), (self.hi, self.hi_t, "Height")):
             s.setMinimumWidth(170)
             l.setMinimumWidth(90)
             q = QWidget()
@@ -125,13 +125,14 @@ class SkyDialog(QDialog):
             f.addRow(n, q)
             s.valueChanged.connect(self._sun)
         self.look = QLabel()
-        f.addRow(_t("Patrzysz na"), self.look)
+        f.addRow("Looking at", self.look)
         q = QWidget()
         h = QHBoxLayout(q)
         h.setContentsMargins(0, 0, 0, 0)
-        h.addWidget(QPushButton(_t("Słońce tam, gdzie patrzę"), clicked=self.sun_here, autoDefault=False,
-                                toolTip=_t("Ustawia słońce w miejscu krzyżyka na środku widoku 3D. Widok obraca prawy przycisk myszy.")))
-        h.addWidget(QPushButton(_t("Pokaż słońce"), clicked=self.show_sun, autoDefault=False, toolTip=_t("Obraca widok w stronę słońca")))
+        h.addWidget(QPushButton("Sun where I look", clicked=self.sun_here, autoDefault=False,
+                                toolTip=("Puts the sun at the cross in the middle of the 3D view. The right mouse button turns "
+                                         "the view.")))
+        h.addWidget(QPushButton("Show the sun", clicked=self.show_sun, autoDefault=False, toolTip="Turns the view towards the sun"))
         f.addRow(q)
         self.watch = QTimer(self, interval=100, timeout=self._looking)
         self.watch.start()
@@ -140,40 +141,40 @@ class SkyDialog(QDialog):
             f.addRow(name, self._color(0, key, 1))
         a.addWidget(g)
 
-        g = QGroupBox(_t("Mgła i niebo"))
+        g = QGroupBox("Fog and sky")
         f = QFormLayout(g)
-        f.addRow(_t("Kolor mgły"), self._color(0, "Renderer.fogColor", 255))
+        f.addRow("Fog colour", self._color(0, "Renderer.fogColor", 255))
         self.f0, self.f1 = spin(0, 0, 5000, 10, 0, " m"), spin(0, 1, 9000, 25, 0, " m")
-        f.addRow(_t("Mgła zaczyna się od"), self.f0)
-        f.addRow(_t("Nic nie widać od"), self.f1)
+        f.addRow("Fog starts at", self.f0)
+        f.addRow("Nothing visible from", self.f1)
         self.view_t = QLabel()
         f.addRow(self.view_t)
         self.dome = QComboBox()
         self.dome.addItems([f"common\\textures\\sky\\{n}" for n in sk.textures(tools.win.mod, "sky")])
         self.turn = spin(0, 0, 360, 5, 0, "°")
-        self.cloud_on = QCheckBox(_t("Ruchome chmury"))
+        self.cloud_on = QCheckBox("Moving clouds")
         self.cloud = QComboBox()
         self.cloud.addItems([f"common\\textures\\cloud\\{n}" for n in sk.textures(tools.win.mod, "cloud")])
-        f.addRow(_t("Tekstura nieba"), self.dome)
-        f.addRow(_t("Obrót nieba"), self.turn)
+        f.addRow("Sky texture", self.dome)
+        f.addRow("Sky rotation", self.turn)
         f.addRow(self.cloud_on)
-        f.addRow(_t("Tekstura chmur"), self.cloud)
+        f.addRow("Cloud texture", self.cloud)
         b.addWidget(g)
 
-        g = QGroupBox(_t("Woda"))
+        g = QGroupBox("Water")
         f = QFormLayout(g)
-        f.addRow(_t("Kolor wody"), self._color(1, "renderer.waterColor", 1))
-        f.addRow(_t("Kolor pod wodą"), self._color(1, "renderer.waterFogColor", 255))
-        f.addRow(_t("Kolor odblasku"), self._color(1, "renderer.waterSpecularColor", 1))
+        f.addRow("Water colour", self._color(1, "renderer.waterColor", 1))
+        f.addRow("Underwater colour", self._color(1, "renderer.waterFogColor", 255))
+        f.addRow("Reflection colour", self._color(1, "renderer.waterSpecularColor", 1))
         self.shine, self.speed = spin(2, 0, 200, 1, 0), spin(100, 0, 2000, 10, 0)
         self.sx, self.sy = spin(0, -50, 50, 0.1, 2), spin(0, -50, 50, 0.1, 2)
-        f.addRow(_t("Ostrość odblasku"), self.shine)
-        f.addRow(_t("Szybkość fal"), self.speed)
+        f.addRow("Reflection sharpness", self.shine)
+        f.addRow("Wave speed", self.speed)
         q = QWidget()
         h = QHBoxLayout(q)
         h.setContentsMargins(0, 0, 0, 0)
         h.addWidget(QLabel("x")), h.addWidget(self.sx), h.addWidget(QLabel("z")), h.addWidget(self.sy)
-        f.addRow(_t("Prąd wody"), q)
+        f.addRow("Water current", q)
         b.addWidget(g)
         b.addStretch(1)
         a.addStretch(1)
@@ -183,11 +184,12 @@ class SkyDialog(QDialog):
             w.setMinimumWidth(210)
             w.currentIndexChanged.connect(self._values)
         self.cloud_on.toggled.connect(self._values)
-        note = QLabel(_t("Żółte kółko w widoku 3D to słońce. Powinno leżeć na słońcu namalowanym na niebie. Chmury w podglądzie stoją w miejscu, a ruch "
-                         "wody zobaczysz w grze. Po zmianie słońca policz lightmapy od nowa w BF2Editorze."), wordWrap=True)
+        note = QLabel(("The yellow circle in the 3D view is the sun. It should cover the sun painted on the sky. Clouds do not "
+                       "move in the preview and moving water shows only in the game. After changing the sun, compute the "
+                       "lightmaps again in BF2Editor."), wordWrap=True)
         note.setStyleSheet("color:gray")
         outer.addWidget(note)
-        outer.addWidget(buttons(self, _t("Zastosuj")))
+        outer.addWidget(buttons(self, "Apply"))
         self.fill()
 
     def _color(self, which, key, scale):
@@ -231,7 +233,7 @@ class SkyDialog(QDialog):
         f = sk.nums(s, "Renderer.fogStartEndAndBase", (100, 750, 0, 1))
         self.f0.setValue(f[0]), self.f1.setValue(f[1])
         v = self.k.win.ext[1].setup.view
-        self.view_t.setText(_t("Zasięg widzenia mapy: {0} m. Mgła powinna kończyć się najdalej tam.").format(v) if v else "")
+        self.view_t.setText("Map view distance: {0} m. The fog should end there at the latest.".format(v) if v else "")
         for c, key in ((self.dome, "Skydome.skyTexture"), (self.cloud, "Skydome.cloudTexture")):
             n = (sk.get(s, key) or "").lower().replace("/", "\\").removesuffix(".dds")
             if c.findText(n) < 0:
@@ -247,17 +249,17 @@ class SkyDialog(QDialog):
 
     @staticmethod
     def _side(a) -> str:
-        return f"{a:.0f}° " + (_t("północ"), _t("płn.-wsch."), _t("wschód"), _t("płd.-wsch."), _t("południe"), _t("płd.-zach."), _t("zachód"), _t("płn.-zach."))[
+        return f"{a:.0f}° " + ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[
             int((a + 22.5) // 45) % 8]
 
     def _looking(self):
         a, h = self.k.view.facing()
-        self.look.setText(_t("{0}, {1:.0f}° nad horyzontem").format(self._side(a), h) if h >= 0 else _t("{0}, poniżej horyzontu").format(self._side(a)))
+        self.look.setText("{0}, {1:.0f}° above the horizon".format(self._side(a), h) if h >= 0 else "{0}, below the horizon".format(self._side(a)))
 
     def sun_here(self):
         a, h = self.k.view.facing()
         if h < 3:
-            self.k.say(_t("Spójrz wyżej: słońce musi stać co najmniej 3° nad horyzontem"))
+            self.k.say("Look higher: the sun must be at least 3° above the horizon")
             return
         self._store(0, sk.set_sun(self.k.t[0], a, h))
         self.fill()
@@ -267,7 +269,7 @@ class SkyDialog(QDialog):
 
     def _sun_text(self):
         self.az_t.setText(self._side(self.az.value()))
-        self.hi_t.setText(_t("{0}° nad ziemią").format(self.hi.value()))
+        self.hi_t.setText("{0}° above ground".format(self.hi.value()))
 
     def _sun(self, *_):
         self._sun_text()

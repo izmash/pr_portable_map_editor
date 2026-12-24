@@ -1,7 +1,7 @@
 """Próba okna: rozgrywka na KOPII mapy. Użycie: python tests/gui_game.py <kopia mapy> <folder na zrzuty>"""
 import sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
@@ -56,7 +56,7 @@ for x, z in ((-470, -390), (-130, -390), (-130, -210), (-470, -210)): click(g(x,
 key(Qt.Key_Return); assert len(T.g.areas) == len(g0.areas) + 1
 shot("g3_nowy_tryb"); print("nowy tryb:", [T.errors.item(i).text() for i in range(T.errors.count())])
 w._select_tool("gp"); n = len(T._get().pts); click(g(-300, -210, 1), Qt.ControlModifier); assert len(T._get().pts) == n + 1
-d = U.SetupDialog(T); d.f[0].setCurrentIndex(d.f[0].findData("pl")); d.t["64", 1].setValue(444); d.grab().save(str(out / "g4_frakcje.png")); b = T.state(); T.setup = d.result_setup(); T.push(b)
+d = U.SetupDialog(T); d.f[0].setCurrentIndex(d.f[0].findData("pl")); d.t["64", 1].setValue(444); d.grab().save(str(out / "g4_frakcje.png")); b = T.state(); T.setup, T.modes = d.result_setup(); T.push(b)
 want = T.g; assert w.dirty and w.save() and not w.dirty; print(w.statusBar().currentMessage())
 r = G.load(w.lv); print([(a, b) for a, b in zip(sorted(r.items, key=lambda i: i.name), sorted(want.items, key=lambda i: i.name)) if a != b][:2], [(a, b) for a, b in zip(r.areas, want.areas) if a != b][:1]); assert set(r.items) == set(want.items) and r.areas == want.areas
 t = (L / "GameModes/gpm_skirmish/16/GamePlayObjects.con").read_text("latin-1"); assert "skirmish16_mlyn" in t and "ru_jep_tigr" in t

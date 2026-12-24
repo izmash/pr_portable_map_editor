@@ -11,7 +11,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 from . import dds, edit, objects, roads
 from . import staticmesh as sm
 from .level import Backup, Level
@@ -22,10 +21,10 @@ KEYS = {"over": {"geometry": "", "density": "1", "normalScale": "0", "rotationSc
                  "minRadiusToOthers": "0.2"},
         "under": {"Mesh": "hexagon", "Texture": "grass_mix3", "RandomSizeScale": "1 1", "Density": "0.5", "Variation": "1",
                   "TerrainColorScale": "1", "TypeSwayScale": "0.1", "Skew": "0"}}
-LABELS = {"geometry": "Model", "density": _t("Gęstość"), "normalScale": _t("Pochylenie z terenem"), "rotationScale": _t("Losowe pochylenie"),
-          "minRadiusToSame": _t("Odstęp od takich samych"), "minRadiusToOthers": _t("Odstęp od innych"), "Mesh": _t("Siatka"),
-          "Texture": _t("Tekstura"), "RandomSizeScale": _t("Rozmiar od–do"), "Density": _t("Gęstość"), "Variation": _t("Zmienność"),
-          "TerrainColorScale": _t("Kolor z terenu"), "TypeSwayScale": _t("Kołysanie"), "Skew": _t("Przekrzywienie")}
+LABELS = {"geometry": "Model", "density": "Density", "normalScale": "Tilt with terrain", "rotationScale": "Random tilt",
+          "minRadiusToSame": "Distance from the same kind", "minRadiusToOthers": "Distance from others", "Mesh": "Grid",
+          "Texture": "Texture", "RandomSizeScale": "Size from–to", "Density": "Density", "Variation": "Variation",
+          "TerrainColorScale": "Colour from terrain", "TypeSwayScale": "Sway", "Skew": "Skew"}
 _HEAD = {"over": "Overgrowth.viewDistance 850\nOvergrowth.viewDistanceScale 1\nOvergrowth.closeDistPercentage 0.15\n",
          "under": "ViewDistance 150\nViewDistanceFadeScale 0.5\nViewDistanceHeightScale 0.4\nViewDistanceHeight2Scale 0.4\n"
                   "ViewDistanceStreamingScale 1\nPatchSubdivide 15\nSwayScale 0.1\nLightingScale 1.4\nAlphaRef 0.2\n"}
@@ -130,10 +129,12 @@ def load(lv: Level) -> dict[str, Growth]:
     return out
 
 
-def save(lv: Level, growth: dict[str, Growth], bk: Backup) -> list[str]:
+def save(lv: Level, growth: dict[str, Growth], bk: Backup, kinds=("over", "under")) -> list[str]:
     """Zapisuje zmienione mapy i definicje. Zwraca nazwy tego, co się zmieniło."""
     out = []
     for kind, (con, raw) in FILES.items():
+        if kind not in kinds:
+            continue
         if kind + "_def" in lv.dirty:
             f = bk.keep(_ci(lv.path, con))
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -143,7 +144,7 @@ def save(lv: Level, growth: dict[str, Growth], bk: Backup) -> list[str]:
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(getattr(lv, kind).tobytes())
             out.append(NAMES[kind])
-    lv.dirty -= {"over", "under", "over_def", "under_def"}
+    lv.dirty -= {d for k in kinds for d in (k, k + "_def")}
     return out
 
 
@@ -293,41 +294,6 @@ def road_block(lv: Level, a: np.ndarray, rs, templates, margin: float = 1.5, out
                 m = np.hypot(*(q * step - lv.half - C).T) <= 3.5
                 out[q[m, 1], q[m, 0]] = True
     return out
-
-
-# ---------------------------------------------------------------- podgląd drzew
-class Scatter:
-    """Przybliżone rozstawienie drzew do podglądu. Gra i BF2Editor losują po swojemu, ale tak samo gęsto."""
-
-    def __init__(self):
-        self.cache = {}
-
-    def place(self, lv: Level, g: Growth, radius=lambda geo: 0.0) -> dict[str, np.ndarray]:
-        """radius: promień modelu w metrach. Odstępy roślin w grze liczą się w promieniach modelu."""
-        a = lv.over
-        n, step = grid(a, lv)
-        out: dict[str, list] = {}
-        flat = a.ravel()
-        num = lambda d, k: float(v) if re.fullmatch(r"-?[\d.]+", v := d.get(k, "0")) else 0.0
-        for m in g.mats:
-            total = sum(num(d, "density") for _, d in m.types) / 1000
-            for i, (_, d) in enumerate(m.types):
-                geo, dens = d.get("geometry", "").lower(), num(d, "density")
-                own, R = dens / 1000, 1.5 * radius(geo)
-                x = np.pi * R * R * (own * max(num(d, "minRadiusToSame"), 0) ** 2
-                                     + (total - own) * max(num(d, "minRadiusToOthers"), 0) ** 2)
-                dens = round(dens * 1.15 * (-np.expm1(-x) / x if x > 1e-6 else 1.0), 4)       # za bliskie odpadają
-                key = n, step, m.id, i, dens
-                if key not in self.cache:
-                    rng = np.random.default_rng([m.id, i])
-                    want = rng.poisson(min(dens * 10 * step * step / 1e4, 4) * n * n)
-                    idx = np.sort(rng.integers(0, n * n, want))
-                    xz = np.stack([idx % n, idx // n], 1) * step - lv.half + rng.uniform(-step / 2, step / 2, (want, 2))
-                    self.cache[key] = idx, np.column_stack([xz, rng.uniform(0, 360, want), np.zeros(want)]).astype(np.float32)
-                idx, P = self.cache[key]
-                if geo:
-                    out.setdefault(geo, []).append(P[flat[idx] == m.id])
-        return {k: np.concatenate(v) for k, v in out.items()}
 
 
 class Meshes:

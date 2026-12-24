@@ -1,7 +1,7 @@
 """Próba okna: ruchome obiekty na KOPII mapy. Użycie: python tests/gui_mech.py <kopia mapy> <folder na zrzuty> [folder Vadso do odczytu]"""
 import sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest

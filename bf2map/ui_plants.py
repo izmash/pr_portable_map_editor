@@ -9,7 +9,6 @@ from PySide6.QtCore import QObject, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 
 from . import grass, growth
-from .i18n import _t
 
 SMALL, BIG = (44, 44), (260, 260)
 BACK = QColor(158, 172, 178)                                # jasne tło, bo rośliny są ciemne
@@ -149,6 +148,6 @@ class PlantThumbs(QObject):
             r = QRect((cols - 1) * (s + 6), (rows - 1) * (s + 36), s, s)
             p.fillRect(r, QColor(20, 24, 28, 170))
             p.setPen(QColor("white"))
-            p.drawText(r, Qt.AlignCenter, _t("i jeszcze {0}").format(len(keys) - most + 1))
+            p.drawText(r, Qt.AlignCenter, "and {0} more".format(len(keys) - most + 1))
         p.end()
         return px

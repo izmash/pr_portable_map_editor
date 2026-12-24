@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMessageBox
@@ -15,7 +15,7 @@ from bf2map import app as A, geo, level, osm, roads
 
 lvl, out, data = map(Path, sys.argv[1:4])
 out.mkdir(exist_ok=True)
-A.BACKUPS, A.SETTINGS = out / "kopie", out / "ustawienia.json"
+A.BACKUPS, A.SETTINGS = out / "kopie", out / "settings.json"
 q = QApplication([])
 q.setStyle("Fusion")
 q.setStyleSheet(A.STYLE)
@@ -49,7 +49,7 @@ def accept_osm(name, edit_dialog=lambda d: None):
     """Obsługuje okno importu, gdy się pojawi: czeka na dane, robi zrzut i klika Wczytaj."""
     def step():
         d = next((x for x in q.topLevelWidgets() if isinstance(x, A.OsmDialog) and x.isVisible()), None)
-        if d is None or (d.net is None and "Nie udało" not in d.info.text()):
+        if d is None or (d.net is None and "Could not" not in d.info.text()):
             QTimer.singleShot(50, step)
             return
         edit_dialog(d)
@@ -104,7 +104,7 @@ else:
     args = (path, 513, 2, 49.5237, 20.2755, 20, None)
     accept_osm("okno_nowa")
     t = time.time()
-    w._run("Tworzę mapę…", lambda pr: A.build_real(*args, progress=pr), lambda r: (w._created(r), w.import_osm(True)))
+    w._run("Creating map…", lambda pr: A.build_real(*args, progress=pr), lambda r: (w._created(r), w.import_osm(True)))
     spin(lambda: bool(w.roads), 95)
     print("nowa mapa z drogami:", round(time.time() - t, 1), "s, dróg:", len(w.roads))
     lv = w.lv

@@ -1,7 +1,7 @@
 """Nowa mapa od zera w oknie: teren, obiekty, rozgrywka, niebo, dźwięk, minimapa. Użycie: gui_new.py <pusty folder>"""
 import sys, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtWidgets import QApplication, QMessageBox
 from bf2map import app as A, gameplay as G, level, minimap as mm, objects as ob, sky as sk, sounds as sd
@@ -33,7 +33,7 @@ D.change(D.s + (sd.Sound("S_Ambient_1", D.file() or "common/sound/cuckoo.ogg", (
 assert w.dirty, "czysta"
 assert w.save(), "zapis"
 assert not w.dirty, [(type(e).__name__, e.dirty) for e in w.ext] + [w.roads_dirty, w.fields_dirty, lv.dirty, w.new_level]; print(w.statusBar().currentMessage())
-M.open(); d = M.dlg; wait(lambda: d.info.text().startswith("Poziomnice")); d.save(); print(d.info.text()); d.grab().save(str(out / "n1.png")); d.close()
+M.open(); d = M.dlg; wait(lambda: d.info.text().startswith("Contours")); d.save(); print(d.info.text()); d.grab().save(str(out / "n1.png")); d.close()
 # wczytanie od nowa
 n, o, s0, t0, u0 = len(O.objs), T.g, S.t, D.s, T.setup
 w.open_level(L); wait(lambda: w.lv is not lv and w.lv is not None)

@@ -13,7 +13,7 @@ def lib(tmp_path_factory):
     if not LEVELS.exists():
         pytest.skip("brak plików Project Reality")
     from pathlib import Path
-    return O.Library(MOD).load(Path(__file__).resolve().parents[1] / "pamiec" / "obiekty.json")
+    return O.Library(MOD).load(Path(__file__).resolve().parents[1] / "cache" / "objects.json")
 
 
 @pytest.fixture
@@ -144,7 +144,7 @@ def test_check_finds_planted_problems(lib, lv):
     good = O.place(lv, n, 0, 0, lean=True, size=10)
     objs = [good, good.moved(x=20, y=60), good.moved(x=-20, y=5), good.moved(), O.Obj("nie_ma", 0, 0, 0), good.moved(x=2000)]
     kinds = [(p.index, p.kind) for p in O.check(lv, lib, objs)]
-    assert kinds == [(1, "Wisi w powietrzu"), (2, "Zakopany"), (3, "Dwa w jednym miejscu"), (4, "Brak szablonu"), (5, "Poza mapą")]
+    assert kinds == [(1, "Hangs in the air"), (2, "Buried"), (3, "Two in one place"), (4, "No template"), (5, "Outside the map")]
 
 
 def test_dxt1(tmp_path):

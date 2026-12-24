@@ -3,7 +3,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1])); __import__("os").environ.setdefault("BF2MAP_LANG", "pl")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
@@ -13,7 +13,7 @@ from bf2map import app as A, roads
 
 lvl, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(exist_ok=True)
-A.BACKUPS, A.SETTINGS = out / "kopie", out / "ustawienia.json"
+A.BACKUPS, A.SETTINGS = out / "kopie", out / "settings.json"
 q = QApplication([])
 q.setStyle("Fusion")
 asked = []

@@ -10,7 +10,6 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from .i18n import _t
 from . import objects as ob
 
 Y = np.array([0.0, 1.0, 0.0])
@@ -37,15 +36,15 @@ class Kind:
 
 _R = math.sqrt(0.5)
 KINDS = {
-    "wpipe": Kind(_t("Cienka rura z kołnierzami (0,5 m)"),
+    "wpipe": Kind("Thin flanged pipe (0.5 m)",
                   tuple((f"wpipe_{n:02d}m", n + 0.04, -n / 2 - 0.02) for n in (50, 30, 10, 6, 2)),
                   {90: ("wpipe_bend", Port((0.45, 0.19, 0.0), (1, 0, 0)), Port((-0.23, -0.41, 0.0), (0, -1, 0)))}, 0.27, 0.95, 5.0, 0.7,
                   ("wpipe_support", 0.55, -0.42, 9.0, 0.0), ("wpipe_valve", 1.24, (0.0, 0.27, -0.06))),
-    "pipeline": Kind(_t("Gruby rurociąg (1,9 m)"), (("pipeline_60m", 60.0, -30.0), ("pipeline_30m", 30.0, -14.96)),
+    "pipeline": Kind("Large pipeline (1.9 m)", (("pipeline_60m", 60.0, -30.0), ("pipeline_30m", 30.0, -14.96)),
                      {90: ("pipeline_curve90deg", Port((-8.8, 0.0, 8.94), (0, 0, 1)), Port((10.4, 0.0, -8.05), (1, 0, 0))),
                       45: ("pipeline_curve45deg", Port((-5.62, 0.0, 13.4), (0, 0, 1)), Port((6.59, 0.0, -12.81), (_R, 0, -_R)))}, 1.07, 4.5, 4.0, 1.5,
                      ("pipeline_rig", 3.5, -5.79, 30.0, 90.0)),
-    "vent": Kind(_t("Rura wentylacyjna (1,3 m)"), (("vent_pipe_10m", 10.0, -10.0), ("vent_pipe_5m", 5.0, -5.0)),
+    "vent": Kind("Ventilation pipe (1.3 m)", (("vent_pipe_10m", 10.0, -10.0), ("vent_pipe_5m", 5.0, -5.0)),
                  {90: ("vent_pipe_curve90deg", Port((0.0, 0.0, 0.0), (-1, 0, 0)), Port((1.0, 0.0, 1.0), (0, 0, 1)))}, 0.63, 0.68, 5.0, 0.4)}
 
 
@@ -319,9 +318,9 @@ def plan(lib, lv, clicks, key: str = "wpipe", height: float | None = None, suppo
     if supports and k.support:
         _supports(out, items, k, lib, lv)
     if air > max(k.slack, 1.0) and follow:
-        out.notes.append(_t("Miejscami rura wisi {0:.1f} m wyżej, niż ustawiono, bo teren jest nierówny").format(air))
+        out.notes.append("In places the pipe hangs {0:.1f} m higher than set, because the ground is uneven".format(air))
     if under:
-        out.notes.append(_t("Miejscami rura wchodzi pod ziemię"))
+        out.notes.append("The pipe goes underground in places")
     return out
 
 
@@ -347,4 +346,4 @@ def _supports(out: Plan, items, k: Kind, lib, lv) -> None:
             t += gap
         since = L - (t - gap)
     if high:
-        out.notes.append(_t("Podpory niesięgające ziemi, więc pominięte: {0}. Obniż rurę, jeśli mają stać.").format(high))
+        out.notes.append("Supports that would not reach the ground, so skipped: {0}. Lower the pipe if you want them.".format(high))

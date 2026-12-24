@@ -11,14 +11,14 @@ from bf2map import updates as U
 
 
 def info(*versions):
-    return json.dumps({"historia": [{"wersja": v, "pl": [f"zmiana {v}"], "en": [f"change {v}"]} for v in versions]})
+    return json.dumps({"history": [{"version": v, "changes": [f"change {v}"]} for v in versions]})
 
 
 def package(version="2.0", root="r-main/", app="X = 2\n", **more):
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w") as z:
-        for n, t in {"main.py": "nowy", "wersja.json": info(version, "1.0"), "requirements.txt": "numpy\n", "bf2map/__init__.py": "", "bf2map/app.py": app,
-                     "bf2map/nowy.py": "", "NOWE.md": "n", "ustawienia.json": "obce", **more}.items():
+        for n, t in {"main.py": "nowy", "version.json": info(version, "1.0"), "requirements.txt": "numpy\n", "bf2map/__init__.py": "", "bf2map/app.py": app,
+                     "bf2map/nowy.py": "", "NOWE.md": "n", "settings.json": "obce", **more}.items():
             z.writestr(root + n, t)
     return b.getvalue()
 
@@ -26,8 +26,8 @@ def package(version="2.0", root="r-main/", app="X = 2\n", **more):
 @pytest.fixture
 def prog(tmp_path, monkeypatch):
     r = tmp_path / "mój edytor"
-    for n, t in {"main.py": "stary", "wersja.json": info("1.0"), "requirements.txt": "numpy\r\n", "bf2map/app.py": "X = 1\n", "bf2map/usuniety.py": "",
-                 "ustawienia.json": "moje", "grupy/dom.json": "g", "kopie_zapasowe/a/b.con": "k"}.items():
+    for n, t in {"main.py": "stary", "version.json": info("1.0"), "requirements.txt": "numpy\r\n", "bf2map/app.py": "X = 1\n", "bf2map/usuniety.py": "",
+                 "settings.json": "moje", "groups/dom.json": "g", "backups/a/b.con": "k"}.items():
         (r / n).parent.mkdir(parents=True, exist_ok=True)
         (r / n).write_text(t, "utf-8", newline="")
     monkeypatch.setattr(U, "ROOT", r)
@@ -43,7 +43,7 @@ def state(r):
 def test_check(prog):
     r, net = prog
     net[U.INFO] = info("1.0", "1.10", "1.9.5", "0.9").encode()
-    assert [h["wersja"] for h in U.check()] == ["1.10", "1.9.5"]
+    assert [h["version"] for h in U.check()] == ["1.10", "1.9.5"]
     net[U.INFO] = info("1.0.0").encode()
     assert U.check() == []
     for bad in (b"<html>", b"{}", info("abc").encode()):
@@ -58,8 +58,8 @@ def test_update(prog):
     s = state(r)
     assert s["main.py"] == "nowy" and s[str(Path("bf2map/app.py"))] == "X = 2\n" and "NOWE.md" in s and U.current() == "2.0"
     assert str(Path("bf2map/usuniety.py")) not in s                       # skasowany w nowej wersji
-    assert s["ustawienia.json"] == "moje" and s[str(Path("grupy/dom.json"))] == "g" and s[str(Path("kopie_zapasowe/a/b.con"))] == "k"
-    assert (r / U.WORK / "stara" / "main.py").read_text() == "stary" and not (r / U.WORK / "nowa").exists()
+    assert s["settings.json"] == "moje" and s[str(Path("groups/dom.json"))] == "g" and s[str(Path("backups/a/b.con"))] == "k"
+    assert (r / U.WORK / "old" / "main.py").read_text() == "stary" and not (r / U.WORK / "new").exists()
 
 
 @pytest.mark.parametrize("data, err", [
@@ -98,5 +98,25 @@ def test_git_folder_is_left_alone(prog):
 
 
 def test_own_version_file():
-    H = U.history((Path(__file__).resolve().parents[1] / "wersja.json").read_text("utf-8"))
-    assert all(h["pl"] and len(h["pl"]) == len(h["en"]) for h in H) and re.match(r"\d", H[0]["wersja"])
+    H = U.history((Path(__file__).resolve().parents[1] / "version.json").read_text("utf-8"))
+    assert all(h["changes"] for h in H) and re.match(r"\d", H[0]["version"])
+
+
+def test_old_versions_can_still_update():
+    """Versions up to 1.5 read wersja.json and need these files in the package."""
+    root = Path(U.__file__).resolve().parents[1]
+    new, old = json.loads((root / "version.json").read_text("utf-8"))["history"], json.loads((root / "wersja.json").read_text("utf-8"))["historia"]
+    assert [h["version"] for h in new] == [h["wersja"] for h in old]
+    assert all(h["pl"] and h["en"] for h in old) and new[0]["changes"] == old[0]["en"]
+    assert all((root / f).is_file() for f in ("main.py", "wersja.json", "requirements.txt", "bf2map/app.py"))
+
+
+def test_old_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(U, "ROOT", tmp_path)
+    (tmp_path / "kopie_zapasowe").mkdir()
+    (tmp_path / "grupy").mkdir()
+    (tmp_path / "groups").mkdir()
+    (tmp_path / "ustawienia.json").write_text(json.dumps({"jezyk": "pl", "ostatnie": ["x"], "gizmo": {"kat": 15}}), "utf-8")
+    assert U.rename_old_files() and not U.rename_old_files()
+    assert (tmp_path / "backups").is_dir() and (tmp_path / "grupy").is_dir()
+    assert json.loads((tmp_path / "settings.json").read_text("utf-8")) == {"recent": ["x"], "gizmo": {"angle": 15}}

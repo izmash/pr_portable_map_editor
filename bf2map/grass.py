@@ -31,7 +31,7 @@ def head(g: Growth, key: str, default: float) -> float:
     return _num(m[1], default) if m else default
 
 
-def read_obj(text: str) -> np.ndarray:
+def read_obj(text: str, fans: bool = True) -> np.ndarray:
     """(n, 5) po trójkątach: pozycja i uv z v liczonym od góry obrazka."""
     v, t, out = [], [], []
     for l in text.splitlines():
@@ -48,7 +48,7 @@ def read_obj(text: str) -> np.ndarray:
                 a = c.split("/")
                 i, k = int(a[0]), int(a[1]) if len(a) > 1 and a[1] else 0
                 q.append((i - 1 if i > 0 else i, k - 1 if k > 0 else k if k else None))
-            for j in range(1, len(q) - 1):
+            for j in range(1, len(q) - 1 if fans else 2):          # BF2Editor bierze z każdej ścianki tylko trzy pierwsze rogi
                 out += [q[0], q[j], q[j + 1]]
     rows = [[*v[i], *((t[k][0], 1 - t[k][1]) if k is not None and t else (0.0, 0.0))] for i, k in out]
     return np.array(rows, np.float32).reshape(-1, 5)

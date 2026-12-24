@@ -17,14 +17,13 @@ import numpy as np
 import requests
 from PIL import Image
 
-from .i18n import _t
 
 NMT = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WCS/DigitalTerrainModelFormatTIFF"
 ORTO = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/"
 TERRARIUM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 S2 = "https://tiles.maps.eox.at/wms"
 HEADERS = {"User-Agent": "bf2-map-editor/1.0"}
-ATTRIBUTION = (_t("Dane: Geoportal/GUGiK; Terrain Tiles (AWS); Sentinel-2 cloudless by EOX (Copernicus Sentinel data)"))
+ATTRIBUTION = ("Data: Geoportal/GUGiK; Terrain Tiles (AWS); Sentinel-2 cloudless by EOX (Copernicus Sentinel data)")
 Progress = Callable[[str], None]
 
 
@@ -42,22 +41,22 @@ def parse_coords(text: str) -> tuple[float, float]:
         part = r"(\d+(?:[.,]\d+)?)\s*°?\s*(?:(\d+(?:[.,]\d+)?)\s*['′’]\s*)?(?:(\d+(?:[.,]\d+)?)\s*(?:\"|″|”|'')\s*)?"
         ms = re.findall(part + r"([NSEW])", text, re.I)
         if len(ms) != 2:
-            raise ValueError(_t("Nie rozumiem współrzędnych"))
+            raise ValueError("Cannot understand the coordinates")
         v = {}
         for d, mi, s, h in ms:
             f = lambda q: float(q.replace(",", ".")) if q else 0.0
             a = f(d) + f(mi) / 60 + f(s) / 3600
             v["lat" if h.upper() in "NS" else "lon"] = -a if h.upper() in "SW" else a
         if len(v) != 2:
-            raise ValueError(_t("Podaj szerokość i długość geograficzną"))
+            raise ValueError("Enter latitude and longitude")
         lat, lon = v["lat"], v["lon"]
     else:
         m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*", text)
         if not m:
-            raise ValueError(_t("Podaj współrzędne w postaci: 52.2297, 21.0122"))
+            raise ValueError("Enter coordinates like this: 52.2297, 21.0122")
         lat, lon = float(m[1]), float(m[2])
     if not (-80 <= lat <= 80 and -180 <= lon <= 180):
-        raise ValueError(_t("Współrzędne poza zakresem"))
+        raise ValueError("Coordinates out of range")
     return lat, lon
 
 
@@ -128,15 +127,15 @@ def _get(url: str, params: dict | list | None = None, tries: int = 3) -> bytes:
         try:
             r = requests.get(url, params=params, headers=HEADERS, timeout=(10, 45))
             if r.status_code == 404:
-                raise GeoError(_t("Brak danych (404): {0}").format(url))
+                raise GeoError("No data (404): {0}".format(url))
             r.raise_for_status()
             if "image" not in r.headers.get("content-type", ""):
-                raise requests.RequestException(_t("serwer zwrócił komunikat zamiast obrazu"))
+                raise requests.RequestException("the server returned a message instead of an image")
             return r.content
         except requests.RequestException as e:
             err = e
             time.sleep(1 + i)
-    raise GeoError(_t("Nie udało się pobrać danych z {0}: {1}").format(url.split('/')[2], err))
+    raise GeoError("Could not download data from {0}: {1}".format(url.split('/')[2], err))
 
 
 def _bilinear(img: np.ndarray, col: np.ndarray, row: np.ndarray) -> np.ndarray:
@@ -208,7 +207,7 @@ def _orto_tile(e0, n0, e1, n1, w, h):
         if white < 0.05:
             break
     if best is None:
-        raise GeoError(_t("Ortofotomapa nie odpowiada"))
+        raise GeoError("Orthophoto service is not responding")
     return best
 
 
@@ -226,7 +225,7 @@ def _terrarium_tile(z, x, y):
     bad = h < -12000
     if bad.any():
         if z <= 5:
-            raise GeoError(_t("Brak danych wysokościowych dla tego miejsca"))
+            raise GeoError("No height data for this place")
         up = _terrarium_tile(z - 1, x // 2, y // 2)[(y % 2) * 128:(y % 2) * 128 + 128, (x % 2) * 128:(x % 2) * 128 + 128]
         h[bad] = np.asarray(Image.fromarray(up).resize((256, 256), Image.BILINEAR))[bad]
     return h
@@ -243,7 +242,7 @@ def _world_height(lon, lat, step, progress):
         return _terrarium_tile(z, k[0] % 2**z, k[1])
 
     img = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256), np.float32)
-    for (x, y), a in zip(keys, _mosaic(keys, one, 8, progress, _t("Wysokości (świat)"))):
+    for (x, y), a in zip(keys, _mosaic(keys, one, 8, progress, "Heights (world)")):
         img[(y - ty0) * 256:(y - ty0 + 1) * 256, (x - tx0) * 256:(x - tx0 + 1) * 256] = a
     return _bilinear(img, px - tx0 * 256 - 0.5, py - ty0 * 256 - 0.5).astype(np.float32)
 
@@ -253,7 +252,7 @@ def _world_photo(lon, lat, progress):
     pad = (la1 - la0) * 0.01
     lo0, lo1, la0, la1 = lo0 - pad, lo1 + pad, la0 - pad, la1 + pad
     n = int(np.clip((la1 - la0) * 111320 / 5, 256, 2048))     # źródło ma ok. 10 m na piksel
-    progress(_t("Zdjęcie satelitarne Sentinel-2"))
+    progress("Sentinel-2 satellite imagery")
     q = {"service": "WMS", "version": "1.1.1", "request": "GetMap", "layers": "s2cloudless-2020", "styles": "",
          "srs": "EPSG:4326", "bbox": f"{lo0},{la0},{lo1},{la1}", "width": n, "height": n, "format": "image/jpeg"}
     img = np.asarray(Image.open(io.BytesIO(_get(S2, q))).convert("RGB"))
@@ -279,7 +278,7 @@ def elevation(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, d
     if detailed and in_poland(fr.lat, fr.lon):
         try:
             e, nn = PL1992.fwd(lat, lon)
-            img, c, r = _raster2180(e, nn, max(1.0, step / 2), 1024, _nmt_tile, 4, progress, _t("Teren z Geoportalu"), 1)
+            img, c, r = _raster2180(e, nn, max(1.0, step / 2), 1024, _nmt_tile, 4, progress, "Terrain from Geoportal", 1)
             h = _bilinear(img, c, r).astype(np.float32)
             j = np.clip(np.rint(c), 0, img.shape[1] - 1).astype(int)
             i = np.clip(np.rint(r), 0, img.shape[0] - 1).astype(int)
@@ -291,11 +290,11 @@ def elevation(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, d
                     h[bad] = w[bad] + (np.median((h - w)[~bad]))
                 return h, "Geoportal 1 m"
         except GeoError as ex:
-            progress(_t("Geoportal nie odpowiada ({0}), używam danych globalnych").format(ex))
+            progress("Geoportal is not responding ({0}), using global data".format(ex))
     h = _world_height(lon, lat, step, progress)
     if step < 10:
         h = _smooth(h, 8 / step)     # wygładza schodki po powiększeniu danych ~10-30 m
-    return h, _t("Terrain Tiles (ok. 10-30 m)")
+    return h, "Terrain Tiles (approx. 10-30 m)"
 
 
 def photo(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None):
@@ -305,18 +304,18 @@ def photo(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None):
     if in_poland(fr.lat, fr.lon):
         try:
             e, nn = PL1992.fwd(lat, lon)
-            img, c, r = _raster2180(e, nn, size / n, 2048, _orto_tile, 4, progress, _t("Ortofotomapa"), 3)
+            img, c, r = _raster2180(e, nn, size / n, 2048, _orto_tile, 4, progress, "Orthophoto", 3)
             out = np.clip(_bilinear(img, c, r), 0, 255).astype(np.uint8)
             blank = out.min(-1) > 252
             if blank.mean() < 0.02:
-                return out, _t("Ortofotomapa Geoportal")
+                return out, "Geoportal orthophoto"
             if blank.mean() < 0.7:       # np. teren za granicą: dziury uzupełnia zdjęcie satelitarne
                 far = np.clip(_world_photo(lon, lat, progress), 0, 255).astype(np.uint8)
                 out[blank] = far[blank]
-                return out, _t("Ortofotomapa Geoportal + Sentinel-2")
+                return out, "Geoportal orthophoto + Sentinel-2"
         except GeoError as ex:
-            progress(_t("Ortofotomapa niedostępna ({0}), używam Sentinel-2").format(ex))
-    return np.clip(_world_photo(lon, lat, progress), 0, 255).astype(np.uint8), _t("Sentinel-2 (ok. 10 m)")
+            progress("Orthophoto unavailable ({0}), using Sentinel-2".format(ex))
+    return np.clip(_world_photo(lon, lat, progress), 0, 255).astype(np.uint8), "Sentinel-2 (approx. 10 m)"
 
 
 def grade(img: np.ndarray, brightness=1.0, contrast=1.0, saturation=1.0) -> np.ndarray:

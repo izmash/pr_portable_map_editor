@@ -9,7 +9,6 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QVBoxLayout, QWidget
 
-from .i18n import _t
 from . import pipes, wires
 from .ext import Ext
 
@@ -17,11 +16,13 @@ WHITE, GREEN, YELLOW = (1, 1, 1, 1), (.3, 1, .5, 1), (1, .8, .2, 1)
 
 
 class LineTools(Ext):
-    SECTION, KEY = _t("Obiekty"), "lines"
-    TOOLS = [("objpoles", _t("Linia słupów"), _t("Klikaj zakręty linii: słupy staną w odstępach pasujących do kabli, a kable zaczepią się o izolatory. Klik przy "
-                                             "istniejącym słupie podłącza się do niego. Dwuklik lub Enter stawia, Backspace cofa punkt, Esc anuluje.")),
-             ("objpipes", _t("Rurociąg"), _t("Klikaj zakręty rurociągu: rury, kolana i podpory połączą się same. Zacznij przy wolnym końcu istniejącej rury, żeby "
-                                         "ją przedłużyć. Dwuklik lub Enter stawia, Backspace cofa punkt, Esc anuluje."))]
+    SECTION, KEY = "Objects", "lines"
+    TOOLS = [("objpoles", "Power line", ("Click the corners of the line: poles are spaced to fit the cables and the "
+                                               "cables attach to the insulators. A click near an existing pole connects to it. "
+                                               "Double click or Enter places, Backspace removes a point, Esc cancels.")),
+             ("objpipes", "Pipeline", ("Click the corners of the pipeline: pipes, bends and supports join on their own. "
+                                           "Start near the open end of an existing pipe to extend it. Double click or Enter "
+                                           "places, Backspace removes a point, Esc cancels."))]
 
     def __init__(self, win):
         self.pts, self.plan, self.start, self.kit, self.ends, self.want = [], None, None, None, [], ""
@@ -40,29 +41,30 @@ class LineTools(Ext):
         self.pic = QLabel(alignment=Qt.AlignCenter)
         self.pic.setFixedHeight(150)
         self.up = spin(0, -5, 10, 0.25, 2, " m")
-        self.flip = QCheckBox(_t("Odwróć słupy na drugą stronę"))
-        self.nudge = QCheckBox(_t("Dosuń ostatni słup, gdy brakuje kabla"), checked=True)
-        self.nudge.setToolTip(_t("Modelu kabla nie da się rozciągnąć. Istniejący słup bez innych kabli przesunie się wzdłuż linii o najwyżej 6 m."))
-        f.addRow(_t("Słup"), self.pole)
+        self.flip = QCheckBox("Turn poles to the other side")
+        self.nudge = QCheckBox("Move the last pole if no cable fits", checked=True)
+        self.nudge.setToolTip(("A cable model cannot be stretched. An existing pole without other cables moves along the line "
+                               "by 6 m at most."))
+        f.addRow("Pole", self.pole)
         f.addRow(self.pic)
-        f.addRow(_t("Kable"), self.family)
-        f.addRow(_t("Odstęp słupów"), self.dist)
-        f.addRow(_t("Wyżej o"), self.up)
+        f.addRow("Cables", self.family)
+        f.addRow("Pole spacing", self.dist)
+        f.addRow("Raise by", self.up)
         f.addRow(self.flip)
         f.addRow(self.nudge)
         f = QFormLayout(self.box_pipes)
         self.kind = QComboBox()
         self.height = spin(0.95, -10, 60, 0.25, 2, " m")
-        self.follow = QCheckBox(_t("Prowadź rurę po terenie"), checked=True)
-        self.follow.setToolTip(_t("Rura załamuje się lekko na złączach. Wyłączone: cała leży poziomo."))
-        self.props = QCheckBox(_t("Stawiaj podpory"), checked=True)
+        self.follow = QCheckBox("Follow the terrain", checked=True)
+        self.follow.setToolTip("The pipe bends slightly at the joints. Off: all of it is level.")
+        self.props = QCheckBox("Place supports", checked=True)
         self.valve = spin(0, 0, 500, 10, 0, " m")
-        self.valve.setSpecialValueText(_t("bez zaworów"))
-        f.addRow(_t("Rodzaj"), self.kind)
-        f.addRow(_t("Oś nad ziemią"), self.height)
+        self.valve.setSpecialValueText("no valves")
+        f.addRow("Type", self.kind)
+        f.addRow("Axis above ground", self.height)
         f.addRow(self.follow)
         f.addRow(self.props)
-        f.addRow(_t("Zawór co"), self.valve)
+        f.addRow("Valve every", self.valve)
         lay.addWidget(self.box_poles)
         lay.addWidget(self.box_pipes)
         self.info = QLabel(wordWrap=True, objectName="hint")
@@ -104,7 +106,7 @@ class LineTools(Ext):
     def _ready(self) -> bool:
         lib = self.objects.lib
         if lib is None:
-            self.info.setText(_t("Biblioteka obiektów jeszcze się wczytuje"))
+            self.info.setText("The object library is still loading")
             return False
         if self.kit is None or self.kit.lib is not lib:
             self.kit = wires.Kit(lib)
@@ -113,10 +115,10 @@ class LineTools(Ext):
                 q.clear()
             for n in self.kit.names():
                 self.pole.addItem(lib.templates[n].name, n)
-            titles = {"cables_v2": _t("cables_v2 (wiele długości)"), "cable": _t("stare cable (12–60 m)")}
+            titles = {"cables_v2": "cables_v2 (many lengths)", "cable": "old cable (12–60 m)"}
             for k in self.kit.families():
                 self.family.addItem(titles[k], k)
-            self.family.addItem(_t("bez kabli"), "")
+            self.family.addItem("no cables", "")
             for k in pipes.available(lib):
                 self.kind.addItem(pipes.KINDS[k].title, k)
             for q in (self.pole, self.family, self.kind):
@@ -126,11 +128,11 @@ class LineTools(Ext):
         if self.poles and self.pole.count():
             self._pole()
         if not (self.pole if self.poles else self.kind).count():
-            self.info.setText(_t("W modzie nie ma słupów z izolatorami") if self.poles else _t("W modzie nie ma klocków rur"))
+            self.info.setText("The mod has no poles with insulators" if self.poles else "The mod has no pipe pieces")
             return False
         if not self.pts:
-            self.info.setText(_t("Kliknij początek linii. Zielone punkty to miejsca zaczepienia kabli.") if self.poles else
-                              _t("Kliknij początek rurociągu. Zielone punkty to wolne końce rur, które można przedłużyć."))
+            self.info.setText("Click where the line starts. Green points are the cable mounts." if self.poles else
+                              "Click where the pipeline starts. Green points are open pipe ends you can extend.")
         return True
 
     def _pole(self, *_):
@@ -158,7 +160,7 @@ class LineTools(Ext):
         self.dist.blockSignals(True)
         self.dist.clear()
         for q in near:
-            self.dist.addItem(_t("około {0} m").format(q), float(q))
+            self.dist.addItem("about {0} m".format(q), float(q))
         if near:
             self.dist.setCurrentIndex(min(range(len(near)), key=lambda i: abs(near[i] - now)))
         self.dist.blockSignals(False)
@@ -238,8 +240,8 @@ class LineTools(Ext):
 
     def _count(self, p) -> str:
         if self.poles:
-            return _t("Nowe słupy: {0}, kable: {1}, długość {2:.0f} m").format(len(p.poles), len(p.cables), p.length)
-        return _t("Rury i kolana: {0}, podpory: {1}, długość {2:.0f} m").format(len(p.pipes), len(p.supports), p.length)
+            return "New poles: {0}, cables: {1}, length {2:.0f} m".format(len(p.poles), len(p.cables), p.length)
+        return "Pipes and bends: {0}, supports: {1}, length {2:.0f} m".format(len(p.pipes), len(p.supports), p.length)
 
     def hover(self, p):
         self._later()
@@ -279,7 +281,7 @@ class LineTools(Ext):
         self._reset()
         if p is None or not p.objects():
             if pts:
-                self.say(_t("Zaznacz co najmniej 2 punkty"))
+                self.say("Mark at least 2 points")
             return
         T = self.objects
         before = T.state()
@@ -289,7 +291,7 @@ class LineTools(Ext):
         T.sel = set()
         T.push(before)
         T.refresh()
-        text = self._count(p) + _t(". Ctrl+Z cofa.")
+        text = self._count(p) + ". Ctrl+Z undoes it."
         self.info.setText("\n".join([text] + p.notes))
         self.say(text)
         self.view.update()

@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 
 NODE = np.dtype([("v", "<f4"), ("flags", "u1"), ("rest", "V11")])      # dwa najniższe bity flag: oś podziału
 
@@ -57,12 +56,12 @@ def parse(b: bytes) -> ColMesh:
         nonlocal p
         t = np.dtype(t)
         if p + t.itemsize * n > len(b):
-            raise ValueError(_t("Nieoczekiwany koniec pliku .collisionmesh"))
+            raise ValueError("Unexpected end of the .collisionmesh file")
         p += t.itemsize * n
         return np.frombuffer(b, t, n, p - t.itemsize * n).copy()
     head = u32(), u32()
     if head[0] != 0 or head[1] not in (8, 9, 10):
-        raise ValueError(_t("Nieobsługiwana wersja .collisionmesh: {0}").format(head))
+        raise ValueError("Unsupported .collisionmesh version: {0}".format(head))
     geoms = []
     for _ in range(u32()):
         subs = []
@@ -82,7 +81,7 @@ def parse(b: bytes) -> ColMesh:
             subs.append(cols)
         geoms.append(subs)
     if p != len(b):
-        raise ValueError(_t("Zostało {0} nieodczytanych bajtów .collisionmesh").format(len(b) - p))
+        raise ValueError("{0} unread bytes left in .collisionmesh".format(len(b) - p))
     return ColMesh(head, geoms)
 
 

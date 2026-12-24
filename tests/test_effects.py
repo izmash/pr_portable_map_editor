@@ -12,7 +12,7 @@ from bf2map import effects as E, objects as ob
 def src():
     if not (MOD / "objects").is_dir():
         pytest.skip("brak plików Project Reality")
-    return E.Source(ob.Library(MOD).load(Path(__file__).resolve().parents[1] / "pamiec" / "obiekty.json"))
+    return E.Source(ob.Library(MOD).load(Path(__file__).resolve().parents[1] / "cache" / "objects.json"))
 
 
 def field(src, *names, pose=None):

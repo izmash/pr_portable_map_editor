@@ -14,7 +14,6 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 from . import objects as ob, staticmesh as sm
 
 FIT = 0.16                                      # o tyle kabel może nie sięgać izolatora albo wystawać
@@ -311,7 +310,7 @@ def plan(kit: Kit, lv, objs, clicks, pole: str, nominal: float = 40.0, family: s
             x, z = b.x - d[0] * err, b.z - d[1] * err
             b = made[k + 1] = b.moved(x=x, z=z, y=b.y + float(lv.height_at(x, z)) - float(lv.height_at(b.x, b.z)))
             out.moved[i] = b
-            out.notes.append(_t("Ostatni słup dosunąłem o {0:.1f} m, żeby pasował kabel").format(abs(err)))
+            out.notes.append("The last pole was moved by {0:.1f} m to fit the cable".format(abs(err)))
             pairs = _pairs(kit, a, b, d)
             want = np.array([np.linalg.norm(q - p) for p, q in pairs])
         out.joints += [p for q in pairs for p in q]
@@ -329,9 +328,9 @@ def plan(kit: Kit, lv, objs, clicks, pole: str, nominal: float = 40.0, family: s
         low += m[1] - 0.8 - float(lv.height_at(m[0], m[2])) < 3.0
     if miss:
         w, L = max(miss, key=lambda t: abs(t[0] - t[1]))
-        out.notes.append(_t("Kable niedopasowane: {0}. Najgorszy ma {1:.1f} m, a między słupami jest {2:.1f} m.").format(len(miss), L, w))
+        out.notes.append("Cables that do not fit: {0}. The worst is {1:.1f} m long and the poles are {2:.1f} m apart.".format(len(miss), L, w))
     if low:
-        out.notes.append(_t("Przęsła niżej niż 3 m nad ziemią: {0}").format(low))
+        out.notes.append("Spans lower than 3 m above ground: {0}".format(low))
     return out
 
 

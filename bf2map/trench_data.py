@@ -12,7 +12,7 @@ import numpy as np
 
 from . import staticmesh as sm
 
-OUT = Path(__file__).parent / "okopy"
+OUT = Path(__file__).parent / "trench_kit"
 
 
 def top(f: Path, step: float = 0.25):
@@ -78,8 +78,8 @@ def build(meshes: Path, src: Path) -> None:
         d = near(t, edge)
         pts[n + "/edge"] = t[(d > 0.1) & (d < 0.7) & (np.abs(t[:, 2]) < 0.35)].astype(np.float32)
     OUT.mkdir(exist_ok=True)
-    (OUT / "zestaw.json").write_text(json.dumps(kit, separators=(",", ":")), "utf-8")
-    np.savez_compressed(OUT / "zestaw.npz", **pts)
+    (OUT / "kit.json").write_text(json.dumps(kit, separators=(",", ":")), "utf-8")
+    np.savez_compressed(OUT / "kit.npz", **pts)
     print(len(kit), {k: len(v) for k, v in pts.items() if k.startswith(("okop_prosty_8m/", "okop_koniec_rampa/", "okop_outpost"))})
 
 

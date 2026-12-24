@@ -95,7 +95,7 @@ def test_ramp(lv):
 
 def test_field_mesh_drapes_on_terrain(lv, crops):
     c = crops["wheat_clump_01"]
-    f = fields.Field("pole_test_01", c.name)
+    f = fields.Field("field_test_01", c.name)
     assert fields.fill_polygon(f, c, [(-150, -120), (140, -100), (120, 130), (-130, 110)], 4) > 1000
     m, (px, py, pz) = fields.build_mesh(lv, f, c)
     assert ((np.array([px, pz]) + lv.half) % lv.scale == 0).all()             # środek na wierzchołku siatki
@@ -114,7 +114,7 @@ def test_field_mesh_drapes_on_terrain(lv, crops):
 
 def test_all_crops_build(lv, crops):
     for c in crops.values():
-        f = fields.Field("pole_x", c.name)
+        f = fields.Field("field_x", c.name)
         fields.paint(f, c, 0, 0, 20)
         assert f.clumps, c.name
         fields.build_mesh(lv, f, c)
@@ -168,7 +168,7 @@ def test_fading_fields_become_objects(fading, crops, tmp_path):
     again = fields.load_state(lv, crops)                  # ponowne wczytanie bez dublowania
     assert sum(len(f.clumps) for f in again) == 13335
     fields.export(lv, again[1:], crops, bk)
-    assert not (fading / "objects/staticobjects/pola" / fs[0].name / f"{fs[0].name}.con").exists()
+    assert not (fading / "objects/staticobjects/fields" / fs[0].name / f"{fs[0].name}.con").exists()
     assert (fading / "Init.con").read_text("latin-1").count("run Fields.con") == 1
 
 
@@ -191,7 +191,7 @@ def test_empty_elevation_tiles_use_coarser_level(monkeypatch):
 
 def test_field_hook_lost_in_bf2editor(fading, crops, tmp_path):
     lv = level.load(fading)
-    f = fields.Field("pole_1", next(iter(crops)))
+    f = fields.Field("field_1", next(iter(crops)))
     fields.paint(f, crops[f.crop], 0, 0, 20, False, lv.half)
     bk = level.save(lv, tmp_path / "bk")
     fields.export(lv, [f], crops, bk)

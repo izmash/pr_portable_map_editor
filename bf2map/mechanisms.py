@@ -17,21 +17,20 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 from . import colmesh, fields, objects as ob, staticmesh as sm
-from .level import Backup, Level
+from .level import Backup, Level, state_file
 
-TEMPLATES, PLACES, STATE = "TriggerableTemplates.con", "Triggerables.con", "Editor/mechanizmy_map_edytor.json"
-FOLDER = "objects/staticobjects/mechanizmy"
+TEMPLATES, PLACES, STATE = "TriggerableTemplates.con", "Triggerables.con", "Editor/bf2pme_moving.json"
+FOLDER = "objects/staticobjects/moving"
 MOVE, TURN = 0, 1
 AXES = np.array([[0, 1, 0], [0, -1, 0], [-1, 0, 0], [1, 0, 0], [0, 0, 1], [0, 0, -1]], float)
-DIRS = (_t("w górę"), _t("w dół"), _t("w lewo"), _t("w prawo"), _t("do przodu"), _t("do tyłu"))
+DIRS = ("up", "down", "left", "right", "forward", "back")
 
 # dźwięki: napis -> plik; te z Vadso City kopiuję do mapy
-SOUNDS = {_t("brama"): "common/sound/gateOpening.ogg", _t("winda"): "common/sound/elevator.ogg",
-          _t("drzwi windy"): "common/sound/elevatordoorOpening.ogg", _t("drzwi windy, cicho"): "common/sound/elevatordoor.ogg",
-          _t("metalowe drzwi"): "common/sound/door_metal_manual.wav", _t("przełącznik"): "common/sound/gateswitchsound.ogg",
-          _t("przycisk"): "common/sound/elevatorTrigger.ogg"}
+SOUNDS = {"gate": "common/sound/gateOpening.ogg", "elevator": "common/sound/elevator.ogg",
+          "elevator doors": "common/sound/elevatordoorOpening.ogg", "elevator doors, quiet": "common/sound/elevatordoor.ogg",
+          "metal door": "common/sound/door_metal_manual.wav", "switch": "common/sound/gateswitchsound.ogg",
+          "button": "common/sound/elevatorTrigger.ogg"}
 
 
 @dataclass(frozen=True)
@@ -143,8 +142,8 @@ def width_axis(b) -> int:
     return 0 if b[1][0] - b[0][0] >= b[1][2] - b[0][2] else 2
 
 
-HINGES = (_t("lewa krawędź"), _t("prawa krawędź"), _t("dolna krawędź"), _t("górna krawędź"), _t("środek"), _t("punkt zaczepienia modelu"))
-TURNS = (_t("jak drzwi"), _t("jak szlaban"), _t("jak klapa"))
+HINGES = ("left edge", "right edge", "bottom edge", "top edge", "centre", "model anchor point")
+TURNS = ("like a door", "like a barrier", "like a hatch")
 
 
 def hinge(b, which: str) -> tuple[float, float, float]:
@@ -254,12 +253,12 @@ def spun(m: Mover, deg: float) -> Mover:
 
 
 PRESETS = {
-    _t("Drzwi albo furtka"): dict(turn=TURNS[0], hinge=HINGES[0], deg=90, time=2.0, sound=_t("metalowe drzwi")),
-    _t("Szlaban"): dict(turn=TURNS[1], hinge=HINGES[0], deg=80, time=5.0, sound=""),
-    _t("Klapa albo most zwodzony"): dict(turn=TURNS[2], hinge=HINGES[2], deg=80, time=8.0, sound=_t("brama")),
-    _t("Brama przesuwna"): dict(slide=3, time=6.0, sound=_t("brama")),
-    _t("Brama podnoszona"): dict(slide=0, time=6.0, sound=_t("brama")),
-    _t("Winda"): dict(slide=0, dist=5.0, time=6.0, sound=_t("winda"), ride=True),
+    "Door or wicket gate": dict(turn=TURNS[0], hinge=HINGES[0], deg=90, time=2.0, sound="metal door"),
+    "Barrier": dict(turn=TURNS[1], hinge=HINGES[0], deg=80, time=5.0, sound=""),
+    "Hatch or drawbridge": dict(turn=TURNS[2], hinge=HINGES[2], deg=80, time=8.0, sound="gate"),
+    "Sliding gate": dict(slide=3, time=6.0, sound="gate"),
+    "Lifting gate": dict(slide=0, time=6.0, sound="gate"),
+    "Elevator": dict(slide=0, dist=5.0, time=6.0, sound="elevator", ride=True),
 }
 
 
@@ -268,10 +267,10 @@ def guess(b) -> str:
     d = np.array(b[1]) - b[0]
     w, t = max(d[0], d[2]), min(d[0], d[2])
     if t > w * 0.4 and w > 1.2:                         # podłoga albo cała kabina
-        return _t("Winda")
+        return "Elevator"
     if d[1] < w * 0.35:
-        return _t("Szlaban")
-    return _t("Drzwi albo furtka") if w < 1.8 else _t("Brama przesuwna")
+        return "Barrier"
+    return "Door or wicket gate" if w < 1.8 else "Sliding gate"
 
 
 def apply(m: Mover, b, preset: str) -> Mover:
@@ -291,16 +290,16 @@ def why_not(lib: ob.Library, name: str) -> str:
     """Dlaczego z tego obiektu nie da się zrobić ruchomego. Pusty tekst = można."""
     t = lib.templates.get(name.lower())
     if t is None:
-        return _t("nie ma go w bibliotece")
+        return "it is not in the library"
     if t.type not in ("simpleobject", "bundle", "destroyableobject"):
-        return _t("to nie jest zwykły obiekt statyczny")
+        return "it is not an ordinary static object"
     if t.children:
-        return _t("składa się z kilku części. Użyj samego skrzydła albo platformy")
+        return "it consists of several parts. Use just the gate leaf or the platform"
     f = _files(lib, name)
     if f is None:
-        return _t("nie ma siatki .staticmesh")
+        return "it has no .staticmesh mesh"
     if f[1] is None:
-        return _t("nie ma siatki kolizji, więc gracze przez niego przejdą")
+        return "it has no collision mesh, so players would walk through it"
     return ""
 
 
@@ -424,9 +423,9 @@ def parse(templates: str, places: str, own: dict | None = None) -> Mech:
 _BAR = "rem " + "-" * 77 + "\n"
 _HEAD_BTN = _BAR + "rem T R I G G E R A B L E S\n" + _BAR
 _HEAD_TGT = _BAR + "rem T R I G G E R A B L E      T A R G E T S\n" + _BAR
-_EMPTY_T = ("rem *** Generated by map_edytor ***\n" + _BAR + "rem T R I G G E R A B L E      P R E C A C H E S     F O R      E D I T O R\n" + _BAR
+_EMPTY_T = ("rem *** Generated by BF2 Portable Map Editor ***\n" + _BAR + "rem T R I G G E R A B L E      P R E C A C H E S     F O R      E D I T O R\n" + _BAR
             + "\nif v_arg1 == BF2Editor\n\nendIf\n\n" + _HEAD_BTN + "\n\n" + _HEAD_TGT + "\n")
-_EMPTY_P = "rem *** Generated by map_edytor ***\n" + _HEAD_BTN + "\n\n" + _HEAD_TGT + "\n"
+_EMPTY_P = "rem *** Generated by BF2 Portable Map Editor ***\n" + _HEAD_BTN + "\n\n" + _HEAD_TGT + "\n"
 _TARGETS = re.compile(r"(?im)^[ \t]*rem -{5,}[ \t]*\n[ \t]*rem T R I G G E R A B L E[ \t]+T A R G E T S")
 
 
@@ -435,7 +434,7 @@ def _v(p) -> str:
 
 
 def _sound(name: str, file: str, loud: bool) -> str:
-    return "\n".join([f"ObjectTemplate.create Sound {name}", f"ObjectTemplate.activeSafe Sound {name}", "ObjectTemplate.modifiedByUser map_edytor",
+    return "\n".join([f"ObjectTemplate.create Sound {name}", f"ObjectTemplate.activeSafe Sound {name}", "ObjectTemplate.modifiedByUser bf2pme",
                       f'ObjectTemplate.soundFilename "{file}"', "ObjectTemplate.loopCount 1", "ObjectTemplate.is3dSound 1",
                       "ObjectTemplate.stopType 1", f"ObjectTemplate.volume {9 if loud else 2}", "ObjectTemplate.pitch 1", "ObjectTemplate.pan 0.5",
                       "ObjectTemplate.reverbLevel 0.3", "ObjectTemplate.minDistance 2", f"ObjectTemplate.halfVolumeDistance {15 if loud else 4}"]) + "\n\n"
@@ -590,7 +589,7 @@ def _file(lv: Level, name: str) -> str:
 
 
 def _own(lv: Level) -> dict:
-    f = lv.path / STATE
+    f = state_file(lv.path, STATE)
     try:
         return json.loads(f.read_text("utf-8")) if f.exists() else {}
     except ValueError:
@@ -687,7 +686,7 @@ def save(lv: Level, lib: ob.Library, text: tuple[str, str], old: Mech, new: Mech
         _hook_common(lv, bk)
     for s in sorted(sounds):
         if not sound_file(lv.path, lib.mod, s):
-            notes.append(_t("nie ma pliku dźwięku {0}").format(s))
+            notes.append("sound file {0} is missing".format(s))
     if not re.search(r"(?im)^\s*run\s+TriggerableTemplates\.con", _file(lv, "Init.con")):
         notes.append("Init.con nie wczytuje TriggerableTemplates.con" if not _hook_templates(lv, bk) else "")
     return out, new, [n for n in notes if n]
@@ -739,28 +738,28 @@ def _hook_templates(lv: Level, bk: Backup) -> bool:
 
 def check(lv: Level, lib: ob.Library | None, g: Mech) -> list[ob.Problem]:
     out = []
-    P = lambda text, x: out.append(ob.Problem(_t("Mechanizmy"), f"{short(x.name)}: {text}", x.pos[0], x.pos[2]))
+    P = lambda text, x: out.append(ob.Problem("Moving things", f"{short(x.name)}: {text}", x.pos[0], x.pos[2]))
     used = {t.lower() for b in g.buttons for t in b.targets}
     for m in g.movers:
         if m.name.lower() not in used:
-            P(_t("żaden przycisk tego nie uruchamia"), m)
+            P("no button triggers it", m)
         if m.travel < 0.01:
-            P(_t("nie ma ustawionego ruchu"), m)
+            P("no movement is set", m)
         if m.kind == TURN and m.travel > 175:
-            P(_t("obrót bliski 180° może pójść w dowolną stronę"), m)
+            P("a turn close to 180° may go either way", m)
         if m.model and lib and (w := why_not(lib, m.model)):
             P(f"{m.model} {w}", m)
         if m.ride and m.kind == MOVE and m.speed > 4:
-            P(_t("jedzie {0:.1f} m/s, gracze mogą spadać").format(m.speed), m)
+            P("moves at {0:.1f} m/s, players may fall off".format(m.speed), m)
     for b in g.buttons:
         miss = [t for t in b.targets if not g.mover(t)]
         if miss:
-            P(_t("uruchamia nieistniejące {0}").format(', '.join(map(short, miss))), b)
+            P("triggers {0}, which does not exist".format(', '.join(map(short, miss))), b)
         elif not b.targets and not b.sound:
-            P(_t("przycisk do niczego nie jest podłączony"), b)
+            P("the button is not connected to anything", b)
     for x in g.movers + g.buttons:
         if x.sound and lib and not sound_file(lv.path, lib.mod, x.sound) and not list((Path(lib.mod) / "levels").glob("*/" + x.sound)):
-            P(_t("nie ma pliku dźwięku {0}").format(x.sound), x)
+            P("sound file {0} is missing".format(x.sound), x)
     return out
 
 

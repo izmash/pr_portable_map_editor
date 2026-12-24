@@ -13,16 +13,15 @@ from pathlib import Path
 
 import numpy as np
 
-from .i18n import _t
 from . import digging, edit, growth, objects as ob
 from .level import Level
 
-DATA = Path(__file__).parent / "okopy"
+DATA = Path(__file__).parent / "trench_kit"
 WINTER = "_zima"
-STYLES = {"mixed": _t("Urozmaicony"), "straight": _t("Prosty"), "zigzag": _t("Zygzak"), "traverse": _t("Trawersy (załamania co 90°)")}
-ENDS = {"okop_koniec_rampa": _t("Zejście rampą"), "okop_koniec": _t("Ślepy koniec"), "okop_bunkier_mg": _t("Bunkier MG"),
-        "okop_gniazdo_mg": _t("Gniazdo MG"), "okop_mozdzierz": _t("Stanowisko moździerza"), "okop_ziemianka_mala": _t("Ziemianka"),
-        "": _t("Otwarty (do dalszego ciągu)")}
+STYLES = {"mixed": "Varied", "straight": "Straight", "zigzag": "Zigzag", "traverse": "Traverses (90° bends)"}
+ENDS = {"okop_koniec_rampa": "Ramp down", "okop_koniec": "Dead end", "okop_bunkier_mg": "MG bunker",
+        "okop_gniazdo_mg": "MG nest", "okop_mozdzierz": "Mortar pit", "okop_ziemianka_mala": "Dugout",
+        "": "Open (to continue later)"}
 JOINER = "okop_lacznik"
 REACH = 6.0                     # z tej odległości linia łączy się z istniejącym okopem
 ROOF, DEEP = .25, 5.0          # jak wysoko nad nasyp i jak głęboko pod teren może trafić wierzchołek
@@ -59,7 +58,7 @@ class Part:
 
 @lru_cache(1)
 def kit() -> dict[str, Part]:
-    d, z = json.loads((DATA / "zestaw.json").read_text("utf-8")), np.load(DATA / "zestaw.npz")
+    d, z = json.loads((DATA / "kit.json").read_text("utf-8")), np.load(DATA / "kit.npz")
     return {n: Part(np.array(e["sockets"], float), np.array(e["outline"], float), z[n + "/under"].astype(float),
                     z[n + "/edge"].astype(float)) for n, e in d.items()}
 
@@ -360,7 +359,7 @@ def plan(lv: Level, objs, pts, o: Options) -> Plan | None:
     if a is None and b is not None:                          # od istniejącego okopu zawsze zaczynamy
         pts, a, b, start, end, right = pts[::-1], b, None, end, start, not right
     if b is not None:
-        out.notes.append(_t("Połączyłem tylko początek linii. Drugi koniec dorysuj osobno z drugiej strony"))
+        out.notes.append("Only the start of the line was connected. Draw the other end separately from the other side")
         s = np.r_[0, np.cumsum(np.hypot(*np.diff(pts, axis=0).T))]
         t = np.linspace(0, s[-1], max(int(s[-1]), 2))
         P = np.column_stack([np.interp(t, s, pts[:, k]) for k in (0, 1)])
@@ -410,11 +409,11 @@ def _finish(p: Plan, old, fixed: int) -> None:
             p.joiners.append(Piece(JOINER, _basis(h, (a.slope + b.slope) / 2), at))
     if (steep := [q for q in Q if np.hypot(*q.slope) > STEEP]):
         q = max(steep, key=lambda q: np.hypot(*q.slope))
-        p.notes.append(_t("Stromo ({0:.0f}°): lepiej poprowadzić okop w poprzek stoku").format(math.degrees(math.atan(np.hypot(*q.slope)))))
+        p.notes.append("Steep ({0:.0f}°): better run the trench across the slope".format(math.degrees(math.atan(np.hypot(*q.slope)))))
     stay = [q for i, q in old.items() if i not in p.drop]
     if any(edit.polygon_distance(*np.meshgrid(q.pos[0], q.pos[2]), k.outline).max() > 0.5
            or edit.polygon_distance(*np.meshgrid(k.pos[0], k.pos[2]), q.outline).max() > 0.5 for q in Q[fixed:] for k in stay):
-        p.notes.append(_t("Linia przecina istniejący okop. Skrzyżowanie powstaje tylko tam, gdzie linia się zaczyna albo kończy"))
+        p.notes.append("The line crosses an existing trench. A junction is made only where a line starts or ends")
 
 
 # ---------------------------------------------------------------- teren
@@ -517,12 +516,12 @@ def fit(st: edit.Stroke, pieces: list[Piece], others: list[Piece], o: Options):
             np.clip(h + .6 * moves(J, V, bottom, rise, -1), deep, roof, out=h)
         np.clip(h - (.6 if n < 120 else 1) * moves(I, W, top, dig, 1), deep, roof, out=h)
     if h.min() < 0:
-        notes.append(_t("Dno wypada poniżej najniższej wysokości mapy. Podnieś teren albo zmień zakres wysokości"))
+        notes.append("The floor is below the lowest height of the map. Raise the terrain or change the height range")
     st.touch("height", r0, r1, c0, c1)
     lv.height[r0:r1, c0:c1] = np.maximum(h.reshape(shape), 0)
     lv.dirty.add("height")
     if lv.scale > 2:
-        notes.append(_t("Siatka terenu {0:g} m jest rzadka, więc wykop może wystawać poza nasyp").format(lv.scale))
+        notes.append("The {0:g} m terrain grid is coarse, so the dug area may show beyond the bank".format(lv.scale))
     return (int(r0), int(r1), int(c0), int(c1)), notes
 
 

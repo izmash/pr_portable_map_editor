@@ -11,20 +11,21 @@ from PySide6.QtCore import QPointF, QProcess, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton, QVBoxLayout, QWidget)
 
-from .i18n import _t
 from . import minimap, sounds as sd
 from .ext import Ext
 
 HOT, COLD = (1, .85, .1, 1), (.45, .8, 1, 1)
-DEFAULT = {"woda": ("common/sound/levelambients/dragon_valley/small_river_1.ogg", 45, .5),
-           "las": ("common/sound/levelambients/dragon_valley/forest_2.ogg", 120, .4),
-           _t("teren"): ("common/sound/levelambients/korengal_field.ogg", 150, .3)}
+DEFAULT = {"water": ("common/sound/levelambients/dragon_valley/small_river_1.ogg", 45, .5),
+           "forest": ("common/sound/levelambients/dragon_valley/forest_2.ogg", 120, .4),
+           "open ground": ("common/sound/levelambients/korengal_field.ogg", 150, .3)}
 
 
 class SoundTools(Ext):
-    SECTION, KEY = _t("Dźwięki"), "sound"
-    TOOLS = [("snd", _t("Zaznacz / przesuń"), _t("Klik wybiera dźwięk, przeciąganie przesuwa. Kółko z Ctrl zmienia zasięg, Delete usuwa.")),
-             ("sndadd", _t("Dodaj dźwięk"), _t("Wybierz dźwięk z listy i kliknij miejsce. Przeciągając, ustawisz zasięg."))]
+    PART = "sounds"
+    SECTION, KEY = "Sounds", "sound"
+    TOOLS = [("snd", "Select / move", ("Click selects a sound, dragging moves it. Ctrl + wheel changes the range, "
+                                               "Delete removes.")),
+             ("sndadd", "Add sound", "Choose a sound from the list and click the place. Drag to set the range.")]
 
     def __init__(self, win):
         self.text, self.s, self.saved, self.sel, self.mv, self.filling = "", (), (), None, None, False
@@ -36,23 +37,23 @@ class SoundTools(Ext):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
-        b = self.box_lib = QGroupBox(_t("Dźwięki w PR"))
+        b = self.box_lib = QGroupBox("Sounds in PR")
         f = QVBoxLayout(b)
-        self.find = QLineEdit(placeholderText=_t("Szukaj, np. las, rzeka, city"), clearButtonEnabled=True)
+        self.find = QLineEdit(placeholderText="Search, e.g. forest, river, city", clearButtonEnabled=True)
         self.find.textChanged.connect(self.fill)
         self.list = QListWidget()
         self.list.setFixedHeight(220)
         self.list.itemDoubleClicked.connect(lambda *_: self.play())
         self.list.currentRowChanged.connect(lambda *_: self.stop())
         h = QHBoxLayout()
-        h.addWidget(QPushButton(_t("▶ Posłuchaj"), clicked=lambda: self.play()))
+        h.addWidget(QPushButton("▶ Listen", clicked=lambda: self.play()))
         h.addWidget(QPushButton("■ Stop", clicked=lambda: self.stop()))
         f.addWidget(self.find), f.addWidget(self.list), f.addLayout(h)
-        self.b_use = QPushButton(_t("Podmień wybrany na ten"), clicked=self.swap)
-        self.b_bg = QPushButton(_t("Dodaj jako tło całej mapy"), clicked=self.background)
+        self.b_use = QPushButton("Swap the selected one for this", clicked=self.swap)
+        self.b_bg = QPushButton("Add as background for the whole map", clicked=self.background)
         f.addWidget(self.b_use), f.addWidget(self.b_bg)
         lib = b
-        b = QGroupBox(_t("Zasięg i głośność"))
+        b = QGroupBox("Range and volume")
         f = QFormLayout(b)
         self.info = QLabel(wordWrap=True)
         self.radius, self.volume = spin(50, 1, 5000, 5, 0, " m"), spin(50, 1, 100, 5, 0, "%")
@@ -60,15 +61,15 @@ class SoundTools(Ext):
             q.setKeyboardTracking(False)
             q.valueChanged.connect(self._edited)
         f.addRow(self.info)
-        f.addRow(_t("Zasięg"), self.radius)
-        f.addRow(_t("Głośność"), self.volume)
-        self.b_del = QPushButton(_t("Usuń"), clicked=lambda: self.delete())
+        f.addRow("Range", self.radius)
+        f.addRow("Volume", self.volume)
+        self.b_del = QPushButton("Delete", clicked=lambda: self.delete())
         f.addRow(self.b_del)
         lay.addWidget(b)
         lay.addWidget(lib)
         self.back = QLabel(wordWrap=True)
         lay.addWidget(self.back)
-        n = QLabel(_t("Dym, ogień i inne efekty stawiasz w dziale Obiekty, w kategorii „Efekty (dym, ogień…)”."), wordWrap=True)
+        n = QLabel("Smoke, fire and other effects are placed in the Objects section, in the category “Effects (smoke, fire…)”.", wordWrap=True)
         n.setObjectName("hint")
         lay.addWidget(n)
         lay.addStretch(1)
@@ -100,7 +101,7 @@ class SoundTools(Ext):
 
     def _played(self, code, status):
         if status == QProcess.NormalExit and code:
-            self.say(_t("Nie da się odtworzyć tego pliku"))
+            self.say("This file cannot be played")
 
     def stop(self):
         p, self.player = self.player, None
@@ -140,7 +141,7 @@ class SoundTools(Ext):
             self.s = tuple(s for n, s in disk.items() if n in mine or n not in was)
         self.text = sd.save(self.lv, now, list(self.s), bk)
         self.saved = self.s
-        return _t(" Dźwięki: {0}.").format(len(self.s))
+        return " Sounds: {0}.".format(len(self.s))
 
     def change(self, s):
         if s != self.s:
@@ -159,7 +160,7 @@ class SoundTools(Ext):
         out = []
         for s in self.s if self.lv else ():
             for f in sd.missing(self.win.mod, self.lv.path, s):
-                out.append(Problem(_t("Dźwięki"), _t("{0}: nie ma pliku {1}").format(s.name, f), *((s.pos[0], s.pos[2]) if s.pos else (0, 0))))
+                out.append(Problem("Sounds", "{0}: file {1} is missing".format(s.name, f), *((s.pos[0], s.pos[2]) if s.pos else (0, 0))))
         return out
 
     # ---- okno
@@ -195,12 +196,12 @@ class SoundTools(Ext):
         for q in (self.radius, self.volume):
             q.setEnabled(s is not None or self.tool == "sndadd")
         self.box_lib.setVisible(s is not None or self.tool == "sndadd")
-        self.info.setText(f"<b>{s.label}</b><br>{s.name}" if s else _t("Ustawienia nowego dźwięku") if self.tool == "sndadd" else
-                          _t("Kliknij dźwięk na mapie."))
+        self.info.setText(f"<b>{s.label}</b><br>{s.name}" if s else "New sound settings" if self.tool == "sndadd" else
+                          "Click a sound on the map.")
         if s:
             self.radius.setValue(s.radius), self.volume.setValue(round(s.volume * 100))
         g = [s for s in self.s if s.pos is None]
-        self.back.setText(_t("Dźwięków na mapie: {0}. ").format(len(self.s) - len(g)) + (_t("W tle: ") + ", ".join(s.label for s in g) if g else _t("Bez dźwięku w tle.")))
+        self.back.setText("Sounds on the map: {0}. ".format(len(self.s) - len(g)) + ("Background: " + ", ".join(s.label for s in g) if g else "No background sound."))
         self.filling = False
 
     def _edited(self, *_):
@@ -301,7 +302,7 @@ class SoundTools(Ext):
     # ---- automat
     def cover(self):
         w = self.win
-        t = w.scatter.place(w.lv, w.growth["over"], w.meshes.radius) if w.growth else {}
+        t = w.forest.place(w.lv, w.growth["over"], w.meshes) if w.growth else {}
         P = [np.column_stack([a[:, :2], np.full(len(a), min(w.meshes.radius(n) * .45, 5))]) for n, a in t.items() if len(a) and w.meshes.radius(n) > 1.8]
         if not P:
             return np.zeros((8, 8), np.float32)
@@ -318,20 +319,20 @@ class SoundTools(Ext):
         new = sd.auto(self.lv, self.cover(), list(self.s), kinds)
         self.change(self.s + tuple(new))
         c = Counter(s.file for s in new)
-        self.say(_t("Dodane dźwięki: ") + (", ".join(f"{k} {c[kinds[k][0]]}" for k in kinds if c[kinds[k][0]]) or _t("brak wolnych miejsc"))
-                 + _t(". Ctrl+Z cofa."))
+        self.say("Added sounds: " + (", ".join(f"{k} {c[kinds[k][0]]}" for k in kinds if c[kinds[k][0]]) or "no free places")
+                 + ". Ctrl+Z undoes it.")
 
 
 class AutoDialog(QDialog):
     def __init__(self, t: SoundTools):
         from .app import buttons, spin
         super().__init__(t.win)
-        self.setWindowTitle(_t("Automatyczne rozstawienie dźwięków"))
+        self.setWindowTitle("Automatic sound placement")
         f = QFormLayout(self)
         F = sd.files(t.win.mod)
         self.rows = {}
-        for k, n in (("woda", _t("Przy wodzie")), ("las", _t("W lesie")), (_t("teren"), _t("Na otwartym terenie"))):
-            on, c = QCheckBox(n, checked=k != "woda" or t.lv.sea_level > float(t.lv.height.min())), QComboBox()
+        for k, n in (("water", "Near water"), ("forest", "In the forest"), ("open ground", "On open ground")):
+            on, c = QCheckBox(n, checked=k != "water" or t.lv.sea_level > float(t.lv.height.min())), QComboBox()
             for q in F:
                 c.addItem(q.removeprefix("common/sound/").removeprefix("levelambients/"), q)
             file, r, v = DEFAULT[k]
@@ -344,8 +345,8 @@ class AutoDialog(QDialog):
             h.addWidget(c, 1), h.addWidget(r), h.addWidget(v)
             f.addRow(on, q)
             self.rows[k] = on, c, r, v
-        f.addRow(QLabel(_t("Omija miejsca, w których już coś słychać. Lasy bierze z namalowanych drzew."), wordWrap=True))
-        f.addRow(buttons(self, _t("Rozstaw")))
+        f.addRow(QLabel("Skips places where something can already be heard. Forests come from the painted trees.", wordWrap=True))
+        f.addRow(buttons(self, "Place"))
 
     def kinds(self):
         return {k: (c.currentData(), r.value(), round(v.value() / 100, 2)) for k, (on, c, r, v) in self.rows.items() if on.isChecked()}

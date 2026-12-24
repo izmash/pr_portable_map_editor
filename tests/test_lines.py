@@ -12,7 +12,7 @@ from bf2map import level, objects as ob, pipes as P, wires as W
 def lib():
     if not (MOD / "objects").is_dir():
         pytest.skip("brak plików Project Reality")
-    return ob.Library(MOD).load(level.ROOT / "pamiec" / "obiekty.json" if hasattr(level, "ROOT") else MOD.__class__(__file__).resolve().parents[1] / "pamiec" / "obiekty.json")
+    return ob.Library(MOD).load(level.ROOT / "cache" / "objects.json" if hasattr(level, "ROOT") else MOD.__class__(__file__).resolve().parents[1] / "cache" / "objects.json")
 
 
 @pytest.fixture(scope="module")
@@ -59,7 +59,7 @@ def test_cable_ends_and_lengths(kit):
 def test_new_line_hits_mounts(kit, tmp_path, kind, pole):
     lv = ground(tmp_path, kind)
     p = W.plan(kit, lv, [], [(-200, -40), (-60, -30), (60, 50), (200, 20)], pole)
-    assert len(p.poles) >= 10 and not any("niedopasowane" in n for n in p.notes), p.notes
+    assert len(p.poles) >= 10 and not any("do not fit" in n for n in p.notes), p.notes
     assert gaps(kit, p.poles, p.cables).max() < 0.12
     for o in p.poles:                           # słupy stoją na ziemi
         assert abs(o.y - lv.height_at(o.x, o.z) - kit.pole(pole).lift) < 0.01
@@ -84,7 +84,7 @@ def test_two_poles_without_matching_cable(kit, tmp_path):
     assert not p.poles and list(p.moved) == [1] and p.notes and gaps(kit, [objs[0], p.moved[1]], p.cables).max() < 0.05
     busy = objs + [W.lay(kit.cables("cables_v2")[0], W.world(objs[1], kit.pole("cablepole").mounts)[0], np.array([0.44, 44.45, 50.0]))]
     p = W.plan(kit, lv, busy, [(0, 0), (0, 38)], "cablepole")
-    assert not p.moved and "niedopasowane" in p.notes[0]      # na słupie wisi inny kabel, więc zostaje na miejscu
+    assert not p.moved and "do not fit" in p.notes[0]      # na słupie wisi inny kabel, więc zostaje na miejscu
 
 
 def test_insulators_found_in_unknown_pole(kit):

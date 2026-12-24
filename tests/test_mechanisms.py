@@ -58,7 +58,7 @@ def test_changes_touch_only_what_changed(n):
     r = me.parse(*me.dump(*t, g, g2))
     assert r.movers == g2.movers and {b.name: b for b in r.buttons} == {b.name: b for b in g.drop(m).drop(g.buttons[0]).buttons}
     # nowe na końcu
-    x = me.Mover("TriggerableTarget_nowa_1", "gate_boom", (5.0, 6.0, 7.0), pos2=(5.0, 9.0, 7.0), sound=me.SOUNDS["brama"])
+    x = me.Mover("TriggerableTarget_nowa_1", "gate_boom", (5.0, 6.0, 7.0), pos2=(5.0, 9.0, 7.0), sound=me.SOUNDS["gate"])
     k = me.Button("Triggerable_nowy_1", (4.0, 6.0, 7.0), targets=(x.name, m.name), pause=5.0)
     u = me.dump(*t, g, g.put(x).put(k), run=lambda q: "run objects/gate_boom.con")
     r = me.parse(*u)
@@ -94,14 +94,14 @@ def test_hinge_stays_put(lib, name, hinge, how, deg, yaw):
     assert h == me.TURNS[how] and abs(d - deg) < .01 and me.hinge_name(b, m.pivot) == me.HINGES[hinge]
 
 
-@pytest.mark.parametrize("name,want", (("gate_boom", "Szlaban"), ("bunker_door1", "Brama przesuwna"), ("xp1_airtower_elevator", "Winda"), ("w_gate_01", "Drzwi albo furtka")))
+@pytest.mark.parametrize("name,want", (("gate_boom", "Barrier"), ("bunker_door1", "Sliding gate"), ("xp1_airtower_elevator", "Elevator"), ("w_gate_01", "Door or wicket gate")))
 def test_presets(lib, name, want):
     b = lib.bounds(name)
     assert me.guess(b) == want
     for p in me.PRESETS:
         m = me.new_mover(me.Mech(), ob.Obj(name, 1, 2, 3, 25), b, p)
         assert m.travel > .5 and abs(m.time - me.PRESETS[p]["time"]) < .02 and np.allclose(m.pose(0).pos, (1, 2, 3), atol=.002)
-        if p == "Szlaban":                               # wolny koniec idzie w górę
+        if p == "Barrier":                               # wolny koniec idzie w górę
             far = np.array(b[0]) + b[1] - np.array(m.pivot)
             y = lambda o: (np.array(o.pos) + ob.rotation(o.yaw, o.pitch, o.roll) @ far)[1]
             assert y(m.pose(1)) > y(m.pose(0)) + 1
@@ -135,8 +135,8 @@ def test_save_to_new_level(lib, tmp_path):
     boom = me.new_mover(g, ob.Obj("gate_boom", 0, 21, 0, 30), lib.bounds("gate_boom"))
     g = g.put(boom)
     door = me.new_mover(g, ob.Obj("bunker_door1", 5, 22, 0), lib.bounds("bunker_door1"))
-    g = g.put(replace(door, sound=me.SOUNDS["brama"]))
-    g = g.put(me.new_button(g, (1, 21, 1), (boom.name, door.name), me.SOUNDS["przycisk"]))
+    g = g.put(replace(door, sound=me.SOUNDS["gate"]))
+    g = g.put(me.new_button(g, (1, 21, 1), (boom.name, door.name), me.SOUNDS["button"]))
     text, new, notes = me.save(lv, lib, ("", ""), me.Mech(), g, level.Backup(tmp_path / "bk", lv.path))
     assert not notes, notes
     t, r = me.load(lv)
@@ -166,4 +166,4 @@ def test_check(lib):
     lv = level.blank(MOD / "x", 257, 2.0)
     g = me.Mech().put(me.new_mover(me.Mech(), ob.Obj("gate_boom", 0, 21, 0), lib.bounds("gate_boom"))).put(me.Button("Triggerable_a", (0, 0, 0)))
     T = " ".join(p.text for p in me.check(lv, lib, g))
-    assert "żaden przycisk" in T and "nie jest podłączony" in T
+    assert "no button triggers it" in T and "is not connected" in T

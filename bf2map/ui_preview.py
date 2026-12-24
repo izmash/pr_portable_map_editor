@@ -6,7 +6,6 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
-from .i18n import _t
 
 YELLOW, WHITE, GREY = QColor("#ffcc33"), QColor("#e8eef2"), QColor("#9aa7b0")
 
@@ -71,7 +70,7 @@ class AreaPreview(QWidget):
         out = [f"{name}: {w:.0f} × {w:.0f} m"]
         if far in self.range:
             lo, hi = self.range[far]
-            out += [_t("{0:.0f}–{1:.0f} m n.p.m.").format(lo, hi), _t("różnica {0:.0f} m").format(hi - lo)]
+            out += ["{0:.0f}–{1:.0f} m a.s.l.".format(lo, hi), "difference {0:.0f} m".format(hi - lo)]
         return out
 
     def paintEvent(self, _):
@@ -97,11 +96,11 @@ class AreaPreview(QWidget):
             p.setPen(QPen(WHITE, 1.5))
             p.setBrush(Qt.NoBrush)
             p.drawRect(box)
-            self._label(p, box.topLeft(), self._info(_t("Secondary (otoczenie)"), W, True), WHITE)
+            self._label(p, box.topLeft(), self._info("Secondary (surroundings)", W, True), WHITE)
         p.setPen(QPen(YELLOW, 2))
         p.setBrush(Qt.NoBrush)
         p.drawRect(inner)
-        self._label(p, inner.topLeft(), self._info("Primary" if self.far else _t("Primary (obszar gry)"), w, False), YELLOW)
+        self._label(p, inner.topLeft(), self._info("Primary" if self.far else "Primary (playable area)", w, False), YELLOW)
         self._rulers(p, w, W)
         p.end()
 
@@ -126,4 +125,4 @@ class AreaPreview(QWidget):
             p.drawText(QPointF(min(max(x - tw / 2, 2), self.width() - tw - 1), y0 + 13 + m.ascent()), s)
             p.drawText(QPointF(x0 - 13 - tw, min(max(y + m.ascent() / 2 - 1, m.ascent()), y0)), s)
         p.setPen(GREY)
-        p.drawText(QRectF(x0, y0 + 27, self.side, 16), Qt.AlignCenter, _t("metry od środka mapy, północ u góry"))
+        p.drawText(QRectF(x0, y0 + 27, self.side, 16), Qt.AlignCenter, "metres from the map centre, north at the top")

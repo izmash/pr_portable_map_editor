@@ -10,6 +10,7 @@ class Ext:
     TOOLS: list[tuple[str, str, str]] = []      # (klucz, napis, podpowiedź)
     SECTION = ""
     BRUSH: set[str] = set()                     # narzędzia z okręgiem pędzla
+    PART = ""                                   # which part of the map its save() writes, see ui_save.PARTS
     KEY = ""                                    # nazwa stanu w historii zmian
 
     def __init__(self, win):

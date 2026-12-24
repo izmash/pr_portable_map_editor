@@ -1,0 +1,71 @@
+{
+ "history": [
+  {
+   "version": "1.5.0",
+   "changes": [
+    "Rotating while placing objects: drag with the middle mouse button, and click it to change the axis. Shift + middle button then pans the view.",
+    "With Ctrl the rotation jumps by 45°, also on the gizmo rings and the mouse wheel.",
+    "Copying and pasting objects: Ctrl+C, Ctrl+X and Ctrl+V, also between maps.",
+    "Copying the position and rotation of one object to others: Ctrl+Shift+C and Ctrl+Shift+V."
+   ]
+  },
+  {
+   "version": "1.4.1",
+   "changes": [
+    "Fixed: trees in the 3D view were sunk to the middle of the trunk. The map files were fine.",
+    "Fixed: objects placed one by one, in a row, with the brush and from OpenStreetMap could end up too low. Fix the ones already placed with the To the ground button.",
+    "Check map (Ctrl+K) finds objects that stand too low and no longer reports cables on poles as hanging."
+   ]
+  },
+  {
+   "version": "1.4.0",
+   "changes": [
+    "Smoke, fire, mist and dust (ambStat effects) are animated in the 3D view and have pictures in the library. Shift+F7 turns them off.",
+    "Power line: click the corners, and the poles are spaced to fit the cables while the cables attach to the insulators.",
+    "Pipeline: pipes, bends and supports join on their own along the drawn line. An existing pipe can be extended."
+   ]
+  },
+  {
+   "version": "1.3.0",
+   "changes": [
+    "Fixed: junctions at bends left wedges next to the rounded corners. Open a map with junctions and save it again.",
+    "Object gizmo: arrows move (Ctrl+1), rings rotate (Ctrl+2).",
+    "Double-clicking an object opens a window with exact values, also for several selected objects.",
+    "Objects snap to a grid (Ctrl+3) and to neighbouring objects (Ctrl+4)."
+   ]
+  },
+  {
+   "version": "1.2.0",
+   "changes": [
+    "New blank map: a level plain from scratch, with the size, ground, height and water level you choose.",
+    "Plant pictures in tree and grass sets: on the list, in sets from other maps, in the plant table and in the model list.",
+    "Fixed: trunks of palms, olives and some other trees were almost white in the 3D view."
+   ]
+  },
+  {
+   "version": "1.1.0",
+   "changes": [
+    "Fixed: roads with a mirrored texture (e.g. highway, Muttrah) had one half smeared in the game. Open a map with such roads and save it again.",
+    "Texture preview next to every road type on the list.",
+    "The new map preview shows the playable area (primary) and surroundings (secondary) with a scale in metres and heights."
+   ]
+  },
+  {
+   "version": "1.0.1",
+   "changes": [
+    "Fixed: closing the program right after starting it ended in a crash.",
+    "Trench from objects: ready-made modules laid along a line you draw (needs the izmash_pack set).",
+    "Sky in the 3D view, and the sun placed where you look.",
+    "Detail painting with colour from the texture or from your own palette."
+   ]
+  },
+  {
+   "version": "1.0.0",
+   "changes": [
+    "The program checks for a newer version and updates itself with one click.",
+    "English version.",
+    "Excavator icon and desktop shortcut."
+   ]
+  }
+ ]
+}

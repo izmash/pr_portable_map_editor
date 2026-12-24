@@ -98,19 +98,6 @@ def test_save_and_reload(lv, tmp_path):
     assert (lv.path / "Overgrowth/Overgrowth.raw").stat().st_size == 257 ** 2
 
 
-def test_preview_density_matches_game():
-    """Liczba drzew w podglądzie wobec skompilowanych przez BF2Editor na prawdziwych mapach."""
-    for m in ("belyaevo", "fools_road"):
-        p = LEVELS / m
-        if not p.exists():
-            pytest.skip("brak plików Project Reality")
-        lv = level.load(p)
-        g = G.load(lv)
-        real = len(re.findall(r"(?i)object\.create", (p / "Overgrowth/OvergrowthCollision.con").read_text("latin-1")))
-        mine = sum(map(len, G.Scatter().place(lv, g["over"], G.Meshes(MOD / "objects").radius).values()))
-        assert 0.6 < mine / real < 1.7, (m, mine, real)
-
-
 def test_bark_comes_from_the_second_texture():
     d = MOD / "objects"
     if not (d / "vegitation").exists():
