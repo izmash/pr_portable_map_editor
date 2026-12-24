@@ -1,6 +1,17 @@
 {
  "history": [
   {
+   "version": "2.1.0",
+   "changes": [
+    "The program is now called PR Portable Map Editor. The old desktop shortcut is replaced by itself.",
+    "Sounds in the 3D view: ambient sounds and ambStat effects are heard around the camera. The M key turns them on and off.",
+    "Grass, bushes and trees sway in the wind. You set the strength in Plants, and Shift+F9 turns it off. In the game overgrowth stands still.",
+    "Trench from objects works with PR's, Ason's and Ukrainian trench walls: both walls, the floor and the terrain are laid along your line, with ramps and bunkers.",
+    "Fixed: the move and rotate gizmo did not show on maps without effects, such as every new map.",
+    "New roads and buttons get English names."
+   ]
+  },
+  {
    "version": "2.0.0",
    "changes": [
     "The program is now called BF2 Portable Map Editor and is in English only. Start it with start.bat instead of uruchom.bat. Settings, backups and map files get English names by themselves.",

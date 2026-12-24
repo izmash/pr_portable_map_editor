@@ -1,6 +1,25 @@
 {
  "historia": [
   {
+   "wersja": "2.1.0",
+   "pl": [
+    "Program nazywa się teraz PR Portable Map Editor. Stary skrót na pulpicie zamieni się sam.",
+    "Dźwięki w widoku 3D: wokół kamery słychać ambienty i efekty ambStat. Włącza je i wyłącza klawisz M.",
+    "Trawa, krzewy i drzewa kołyszą się na wietrze. Siłę ustawiasz w dziale Plants, a Shift+F9 to wyłącza. W grze overgrowth stoi nieruchomo.",
+    "Trench from objects działa ze ścianami okopów PR, Asona i ukraińskimi: obie ściany, dno i teren układają się wzdłuż Twojej linii, z rampami i bunkrami.",
+    "Naprawione: gizmo do przesuwania i obracania nie pokazywało się na mapach bez efektów, czyli także na każdej nowej.",
+    "Nowe drogi i przyciski dostają angielskie nazwy."
+   ],
+   "en": [
+    "The program is now called PR Portable Map Editor. The old desktop shortcut is replaced by itself.",
+    "Sounds in the 3D view: ambient sounds and ambStat effects are heard around the camera. The M key turns them on and off.",
+    "Grass, bushes and trees sway in the wind. You set the strength in Plants, and Shift+F9 turns it off. In the game overgrowth stands still.",
+    "Trench from objects works with PR's, Ason's and Ukrainian trench walls: both walls, the floor and the terrain are laid along your line, with ramps and bunkers.",
+    "Fixed: the move and rotate gizmo did not show on maps without effects, such as every new map.",
+    "New roads and buttons get English names."
+   ]
+  },
+  {
    "wersja": "2.0.0",
    "pl": [
     "Program nazywa się teraz BF2 Portable Map Editor i jest tylko po angielsku. Uruchamiaj go przez start.bat zamiast uruchom.bat. Ustawienia, kopie zapasowe i pliki map same dostaną angielskie nazwy.",
