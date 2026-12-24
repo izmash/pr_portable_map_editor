@@ -1,6 +1,23 @@
 {
  "historia": [
   {
+   "wersja": "2.3.0",
+   "pl": [
+    "Naprawione: scalone pola wyglądały w grze jak pełne, błyszczące ściany. Teraz są przezroczyste i równo oświetlone. Otwórz mapę i zapisz ją jeszcze raz (Ctrl+S) przy wyłączonej grze.",
+    "Równa gęstość bez pustych miejsc: gra zostawia małe i wąskie lasy w połowie puste i gubi rzadką trawę. Nowy przełącznik w dziale Plants wyrównuje to na całej mapie. Nowe mapy mają go włączony, na starszych zaznacz go i zapisz.",
+    "Trawa w widoku 3D stoi tam, gdzie stawia ją gra.",
+    "Nowa droga nie zmienia już terenu. W Edit road ciągniesz jej punkty strzałkami, także w górę i w dół, albo wpisujesz wysokość i naciskasz Enter: teren się dopasowuje, maluje i traci rośliny. Dawne działanie włączysz w Junctions and ground under the road.",
+    "Even slope ustawia równy spadek na całej drodze."
+   ],
+   "en": [
+    "Fixed: merged fields were solid, shiny walls in the game. They are now see-through and evenly lit. Open your map and save it again (Ctrl+S) with the game closed.",
+    "Even density, no empty spots: the game leaves small or narrow woods half empty and drops rare grass. The new switch in Plants makes up for it on the whole map. New maps start with it, on older ones tick it and save.",
+    "Grass in the 3D view stands where the game puts it.",
+    "A new road no longer changes the ground. In Edit road pull its points with arrows, also up and down, or type a height, then press Enter: the terrain is fitted, painted and cleared of plants. The old way can be turned on in Junctions and ground under the road.",
+    "Even slope makes the whole road climb evenly."
+   ]
+  },
+  {
    "wersja": "2.2.0",
    "pl": [
     "Naprawione: pola i ruchome obiekty zrobione w edytorze nie pokazywały się w grze. Ich modele trafiają teraz do archiwów, które gra czyta. Otwórz mapę i zapisz ją jeszcze raz (Ctrl+S) przy wyłączonej grze.",

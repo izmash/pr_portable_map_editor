@@ -1,6 +1,16 @@
 {
  "history": [
   {
+   "version": "2.3.0",
+   "changes": [
+    "Fixed: merged fields were solid, shiny walls in the game. They are now see-through and evenly lit. Open your map and save it again (Ctrl+S) with the game closed.",
+    "Even density, no empty spots: the game leaves small or narrow woods half empty and drops rare grass. The new switch in Plants makes up for it on the whole map. New maps start with it, on older ones tick it and save.",
+    "Grass in the 3D view stands where the game puts it.",
+    "A new road no longer changes the ground. In Edit road pull its points with arrows, also up and down, or type a height, then press Enter: the terrain is fitted, painted and cleared of plants. The old way can be turned on in Junctions and ground under the road.",
+    "Even slope makes the whole road climb evenly."
+   ]
+  },
+  {
    "version": "2.2.0",
    "changes": [
     "Fixed: fields and moving objects made here did not show up in the game. Their models are now packed into the archives the game reads. Open your map and save it again (Ctrl+S) with the game closed.",
