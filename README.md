@@ -147,7 +147,17 @@ this way: the model is in `objects/vegitation` and the material uses the `Base` 
 
 Within `ViewDistance` from `Undergrowth.cfg` you see real clumps: BF2Editor meshes, textures from the map atlas, and colour taken from
 the terrain as in `Undergrowth.fx`. Their places are approximate, because the game picks them at random. I treat `Density` as clumps per
-square metre; the BF2 files do not document it, so the in-game density may differ. The clumps do not sway. Code: `bf2map/grass.py`.
+square metre; the BF2 files do not document it, so the in-game density may differ. Code: `bf2map/grass.py`.
+
+### Sway in the wind (Shift+F9)
+
+- **Grass** moves as in `Undergrowth.fx`. **Plants > Sway in the wind** sets `SwayScale` of the whole map, and the **Sway** column in
+  **Edit plants** sets `TypeSwayScale` of one plant. 0 keeps it still. The strength follows the shader, the speed is a guess, because the engine
+  computes it.
+- **Bushes and trees placed as objects** move as in `RaShaderLeaf.fx`. Maps have no setting for them.
+- **Overgrowth** stands still in the game: that part of the shader is switched off for it. **Move overgrowth trees too** shows it moving in the
+  preview only.
+- The preview then redraws about 30 times a second. **View > Sway in the wind** turns that off, and it also stops when another program is in front.
 
 ## Walking as a soldier (C)
 
@@ -201,7 +211,7 @@ Lightmaps of such objects also have to be calculated in BF2Editor.
 
 `ambStat_…` effects are animated in the 3D view: smoke, fire, mist, dust, snow and water. The program reads the particle emitters from the
 mod files and computes them like `Particles.fx`. View > Smoke and fire (Shift+F7) turns them off. Colours and sizes are approximate, and
-water sheets in waterfalls (mesh particles), lights and effect sounds are not shown. Code: `bf2map/effects.py`.
+water sheets in waterfalls (mesh particles) and lights are not shown. Their sounds are in the Sounds section. Code: `bf2map/effects.py`.
 
 ### Power line
 
@@ -291,6 +301,10 @@ The **Moving** section, modelled on the elevator and gates of Vadso City. You ca
 - Map check (Ctrl+K) finds things without a button and buttons without a thing.
 
 ## Sounds
+
+**Play what is heard here** (M) plays the map around the camera: ambient sounds and the sounds of `ambStat_…` effects such as fire, waterfalls
+and rivers. It works while flying, walking and editing. The 16 loudest sounds are mixed in a separate process that exists only while this is on.
+The game's fading at the edge of the range is not documented, so it is approximate, and when a sound has several files, the first one is played.
 
 A click adds a sound, dragging sets its range. **Place sounds automatically** lays out forest, water and open ground ambience.
 Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edited here.

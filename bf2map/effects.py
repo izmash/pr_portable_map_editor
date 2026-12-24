@@ -124,6 +124,7 @@ class Source:
         self.lib = lib
         self.t: dict[str, dict] = {}
         self.known: dict[str, list[Emitter]] = {}
+        self.heard: dict[str, list[tuple]] = {}
         self.files: set[str] = set()
 
     def _get(self, name: str) -> dict | None:
@@ -133,12 +134,18 @@ class Source:
         return self.t.get(name)
 
     def _walk(self, name, R, p, depth):
+        """Emitters, and sounds as (position, file, volume, minDistance, halfVolumeDistance, loop)."""
         t = self._get(name)
         if t is None or depth > 5 or t.get("startatcreation") == "0":
             return
         if t["type"] in _SPRITES:
             if t.get("texturename"):
                 yield Emitter(name, R, p, _param(t))
+        elif t["type"] == "sound":
+            if t.get("soundfilename", "").strip():
+                n = lambda k, d: float(_nums(t.get(k, d), 1, d)[0])
+                near = max(n("mindistance", 1), 0.1)
+                yield p, t["soundfilename"], n("volume", 1), near, max(n("halfvolumedistance", 2 * near), near + 0.1), n("loopcount", 0) == 0
         elif t["type"] in ("bundle", "effectbundle", "simpleobject", "animatedbundle", ""):      # efekty zniszczeń innych obiektów na mapie nie działają
             for k, q, r in t["kids"]:
                 yield from self._walk(k, R @ ob.rotation(*r), p + R @ q, depth + 1)
@@ -147,8 +154,14 @@ class Source:
         if name not in self.known:
             q = self.lib.templates.get(name)
             ok = q is not None and q.type in ("bundle", "effectbundle", "simpleobject", "animatedbundle")
-            self.known[name] = list(self._walk(name, np.eye(3), np.zeros(3), 0)) if ok else []
+            L = list(self._walk(name, np.eye(3), np.zeros(3), 0)) if ok else []
+            self.known[name] = [e for e in L if isinstance(e, Emitter)]
+            self.heard[name] = [e for e in L if not isinstance(e, Emitter)]
         return self.known[name]
+
+    def sounds(self, name: str) -> list[tuple]:
+        self.emitters(name)
+        return self.heard[name]
 
 
 _DTYPE = np.dtype([("pos", "3f4"), ("size", "f4"), ("col", "3f4"), ("alpha", "f4"), ("uv", "4f4"), ("cell", "2f4"), ("mix", "f4"), ("turn", "f4"),

@@ -184,13 +184,40 @@ def files(mod: Path) -> list[str]:
     return sorted({p.relative_to(mod).as_posix().lower() for p in F})
 
 
+def locate(mod: Path, level: Path, f: str) -> Path | None:
+    f = f.strip().strip('"').replace("\\", "/").lstrip("/")
+    m = re.match(r"(?i)levels/[^/]+/(.*)", f)
+    return next((p for p in ([mod / f] if f else []) + ([level / m[1]] if m else []) if p.is_file()), None)
+
+
+def heard(eye, right, ambients, pos: np.ndarray, effects: list, most: int = 16) -> list[tuple[str, str, float, float, bool]]:
+    """What can be heard at eye: [(key, file, left, right, loop)], the loudest first.
+
+    An ambient sound (is3dSound 0) has no direction. It has its full volume inside the range and fades near its edge; how exactly
+    the game does that is not documented. An effect is quieter with distance: half as loud at halfVolumeDistance."""
+    out, eye = [], np.asarray(eye, float)
+    for s in ambients:
+        k = 1.0
+        if s.pos is not None:
+            k = np.clip((1 - np.linalg.norm(eye - s.pos) / max(s.radius, 0.1)) / 0.25, 0, 1)
+        if k * s.volume > 0.002:
+            out.append((s.name.lower(), s.file, float(k * s.volume), 0.0, s.loop == 0))
+    if len(effects):
+        V = np.asarray(pos, float) - eye
+        d = np.linalg.norm(V, axis=1)
+        vol, near, half = np.array([e[1:4] for e in effects], float).T
+        g = vol / (1 + np.maximum(d - near, 0) / np.maximum(half - near, 0.1))
+        side = np.where(d > near, V @ np.asarray(right, float) / np.maximum(d, 1e-6), 0)
+        out += [(f"fx{i}", effects[i][0], float(g[i]), float(side[i]), effects[i][4]) for i in np.flatnonzero(g > 0.01)]
+    out.sort(key=lambda v: -v[2])
+    return [(k, f, g * min((1 - side) ** 0.5, 1), g * min((1 + side) ** 0.5, 1), loop) for k, f, g, side, loop in out[:most]]
+
+
 def missing(mod: Path, level: Path, s: Sound) -> list[str]:
     out = []
     for f in s.file.split(","):
-        f = f.strip().lstrip("/")
-        m = re.match(r"(?i)levels/[^/]+/(.*)", f)
-        if f and not (mod / f).exists() and not (m and (level / m[1]).exists()):
-            out.append(f)
+        if f.strip() and locate(mod, level, f) is None:
+            out.append(f.strip().lstrip("/"))
     return out
 
 

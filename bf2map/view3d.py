@@ -88,11 +88,17 @@ void main(){
   }
   frag = vec4(mix(c, fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, dist) : 0.55 * smoothstep(1500.0, 9000.0, dist)), 1);
 }"""
+# Wind as in the game. Leaves (RaShaderLeaf.fx): the whole crown moves, big plants slowly and far. In overgrowth that part of the shader
+# is switched off, so its trees stand still. Grass (Undergrowth.fx) bends more towards the top; the 16 movements the game
+# chooses from are computed by the engine, so their speed here is a guess.
+_WIND = """uniform float time, girth;
+vec3 wind(vec3 p){ if (girth <= 0.0) return p; float r = max(girth + p.y, 0.1); return p + sin(time / r * 5.0) * r * r / 1024.0; }
+"""
 _CVS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, sink;
 in vec3 pos, nrm; in vec2 uv; in vec4 inst; out vec2 t; out float sel; out vec3 wp, N;
-void main(){
-  float a = radians(inst.z), c = cos(a), s = sin(a);
+""" + _WIND + """void main(){
+  vec3 pos = wind(pos); float a = radians(inst.z), c = cos(a), s = sin(a);
   vec2 w = inst.xy + vec2(pos.x * c + pos.z * s, -pos.x * s + pos.z * c);
   float n = float(textureSize(hmap, 0).x);
   float h = texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r;
@@ -125,16 +131,21 @@ void main(){
 # Trawa jak w Undergrowth.fx: kolor z terenu pod kępą, podstawa na ziemi, a na końcu zasięgu kępy maleją do zera.
 _GVS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, range; uniform vec3 eye, sun_dir, sun_col, sky_col;
-in vec3 pos; in vec2 uv; in vec4 inst; in vec2 more; out vec2 t, p; out vec3 wp, light; flat out float own;
+uniform float time, sway;
+in vec3 pos; in vec2 uv; in float bend; in vec4 inst; in vec3 more; out vec2 t, p; out vec3 wp, light; flat out float own;
 float H(vec2 w){ float n = float(textureSize(hmap, 0).x); return texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r; }
 void main(){
   float a = radians(inst.z), c = cos(a), s = sin(a); vec3 q = pos * inst.w;
-  vec2 w = inst.xy + vec2(q.x * c + q.z * s, -q.x * s + q.z * c); float h = H(w);
-  float grow = clamp((range - distance(vec3(inst.x, h, inst.y), eye)) / (range * 0.25), 0.0, 1.0);
+  vec2 w = inst.xy + vec2(q.x * c + q.z * s, -q.x * s + q.z * c), w0 = w; float h = H(inst.xy);
+  if (sway * more.z > 0.0) {
+    float k = floor(fract(sin(dot(inst.xy, vec2(12.9898, 78.233))) * 43758.5453) * 16.0);
+    w += vec2(sin(time * (1.1 + 0.06 * k) + k * 2.4), cos(time * (0.9 + 0.05 * k) + k * 1.7)) * sway * bend * more.z * 3.0;
+  }
+  float grow = clamp((range - distance(vec3(inst.x, h, inst.y), eye)) / (range * 0.25), 0.0, 1.0); h = H(w0);
   wp = vec3(w.x, h + more.y + q.y * grow, w.y); gl_Position = grow > 0.0 ? mvp * vec4(wp, 1) : vec4(2, 2, 2, 1);
   vec3 N = normalize(vec3(H(w - vec2(1, 0)) - H(w + vec2(1, 0)), 2.0, H(w - vec2(0, 1)) - H(w + vec2(0, 1))));
   light = 0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0);
-  t = uv; p = (w + half_size) / (2.0 * half_size); own = more.x;
+  t = uv; p = (w0 + half_size) / (2.0 * half_size); own = more.x;
 }"""
 _GFS = """#version 330
 uniform sampler2D tex, cmap; uniform vec3 fog_col, fog, eye; in vec2 t, p; in vec3 wp, light; flat in float own; out vec4 frag;
@@ -163,8 +174,8 @@ void main(){
 _OVS = """#version 330
 uniform mat4 mvp; in vec3 pos, nrm; in vec2 uv0, uv1, uv2; in vec4 r0, r1, r2; in float tint;
 out vec2 a, b, d; out vec3 N, wp; flat out float sel;
-void main(){
-  vec4 p = vec4(pos, 1); wp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
+""" + _WIND + """void main(){
+  vec4 p = vec4(wind(pos), 1); wp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
   N = vec3(dot(r0.xyz, nrm), dot(r1.xyz, nrm), dot(r2.xyz, nrm)); a = uv0; b = uv1; d = uv2; sel = tint;
   gl_Position = mvp * vec4(wp, 1);
 }"""
@@ -368,6 +379,7 @@ class View3D(QOpenGLWidget):
         self.objects_on = True
         self._obj = np.zeros((0, 6)), np.zeros(0, int), [], np.zeros(0, np.float32)
         self.effects_on, self._fx_source, self._fx, self._fx_dirty = True, None, None, True      # dym i ogień
+        self.sway_on, self.sway_trees, self._sway_seen = True, False, False                      # sway_trees: overgrowth too, unlike the game
         self._fx_tex, self._fx_names, self._fx_seen, self._fx_t0 = None, [], False, time.perf_counter()
         self._ghost = self._extra = self._always = np.zeros((0, 6)), np.zeros(0, int), []
         self._all_near = False
@@ -614,7 +626,7 @@ class View3D(QOpenGLWidget):
                     near[:] = not parts[1]
                 for i, s in enumerate((ids[near], ids[~near & (self._all_near | (d[ids] < r * 260))])):
                     if len(s) and parts[i]:
-                        self._batches.append((parts[i], ins[i], I[s].tobytes(), len(s), ghost))
+                        self._batches.append((parts[i], ins[i], I[s].tobytes(), len(s), r))
 
     def _draw_objects(self, mvp: bytes) -> None:
         if self._obj_dirty or self._obj_eye is None or np.abs(self._obj_eye - self.eye).max() > 12:
@@ -625,15 +637,24 @@ class View3D(QOpenGLWidget):
             O[f"t{i}"].value = i + 1
         self._light(O, True)
         self._soft(True)
-        for parts, ins, data, n, _ in self._batches:
+        O["time"].value = self._moment()
+        for parts, ins, data, n, r in self._batches:
             ins.orphan(len(data))
             ins.write(data)
             for vao, tex, cut in parts:
                 for i, t in enumerate(tex):
                     t.use(i + 1)
                 O["cut"].value = cut
+                O["girth"].value = r if cut == 3 and self._sways() else 0.0
+                self._sway_seen |= cut == 3 and self._sways()
                 vao.render(moderngl.TRIANGLES, instances=n)
         self._soft(False)
+
+    def _moment(self) -> float:
+        return (time.perf_counter() - self._fx_t0) % 3600.0
+
+    def _sways(self) -> bool:
+        return self.sway_on and not self._all_near
 
     def sun(self) -> np.ndarray:
         """Kierunek do słońca."""
@@ -721,6 +742,7 @@ class View3D(QOpenGLWidget):
         M[:3, 3] = -M[:3, :3] @ mid
         self.eye, self.env = mid, {"fog": (0, 1), "fog_color": (0, 0, 0), "fog_on": False, "sun_dir": (0.75, 0.6, -0.45), "sun": (0.9, 0.87, 0.8), "sky": (1, 1, 1)}
         O["mvp"].write(M.T.astype("f4").tobytes())
+        O["girth"].value = 0.0
         self._light(O)
         self.eye, self.env = eye, env
         for i in range(3):
@@ -927,7 +949,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                     for v, img in self._tree_loader(name, near):
                         t = self._holed(img, LEAF_REF)
                         vb = self.ctx.buffer(np.ascontiguousarray(v, np.float32).tobytes())
-                        parts.append((self.ctx.vertex_array(self.cprog, [(vb, "3f 2f 3f", "pos", "uv", "nrm"), (ins, "4f/i", "inst")]), t))
+                        wide = float(np.linalg.norm(np.ptp(v[:, :3], 0))) / 2 if (img[..., 3] < 250).any() else 0.0      # a trunk does not move
+                        parts.append((self.ctx.vertex_array(self.cprog, [(vb, "3f 2f 3f", "pos", "uv", "nrm"), (ins, "4f/i", "inst")]), t, wide))
                     self._trees[k] = [parts, ins, 0]
                 parts, ins, count = tr = self._trees[k]
                 if move or fresh:
@@ -939,8 +962,10 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                         ins.orphan(len(b))
                         ins.write(b)
                 if count:
-                    for vao, t in parts:
+                    for vao, t, wide in parts:
                         t.use(1)
+                        self.cprog["girth"].value = wide if self.sway_trees and self._sways() else 0.0
+                        self._sway_seen |= self.sway_trees and self._sways()
                         vao.render(moderngl.TRIANGLES, instances=count)
 
     def _above(self) -> float:
@@ -959,7 +984,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._grass_eye = None
         self.update()
 
-    _grass_new = False
+    _grass_new = _grass_moves = False
 
     def _draw_grass(self, mvp: bytes) -> None:
         if self._grass_new:
@@ -976,14 +1001,17 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             for d, rows in items:
                 k = d.get("Mesh", "").lower(), d.get("Texture", "").lower(), d.get("CrossSize", "")
                 by.setdefault(k, (d, []))[1].append(rows)
+            self._grass_moves = any(float(r[:, 6].max()) > 0 for _, r in items)
             for g in self._grass.values():
                 g[3] = 0
             for k, (d, rows) in by.items():
                 if k not in self._grass:
-                    vb = c.buffer(np.ascontiguousarray(self.grass_source.mesh(d), np.float32).tobytes())
-                    ins, t = c.buffer(reserve=24, dynamic=True), self._holed(self.grass_source.image(d.get("Texture", "")), LEAF_REF)
+                    v = np.asarray(self.grass_source.mesh(d), np.float32)
+                    y = v[:, 1] - v[:, 1].min()
+                    vb = c.buffer(np.ascontiguousarray(np.column_stack([v, y / max(float(y.max()), 1e-6)]), np.float32).tobytes())
+                    ins, t = c.buffer(reserve=28, dynamic=True), self._holed(self.grass_source.image(d.get("Texture", "")), LEAF_REF)
                     t.repeat_x = t.repeat_y = False
-                    self._grass[k] = [c.vertex_array(self.gprog, [(vb, "3f 2f", "pos", "uv"), (ins, "4f 2f/i", "inst", "more")]), ins, t, 0]
+                    self._grass[k] = [c.vertex_array(self.gprog, [(vb, "3f 2f 1f", "pos", "uv", "bend"), (ins, "4f 3f/i", "inst", "more")]), ins, t, 0]
                 b = np.ascontiguousarray(np.concatenate(rows), np.float32)
                 self._grass[k][1].orphan(b.nbytes)
                 self._grass[k][1].write(b.tobytes())
@@ -995,6 +1023,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._light(G)
         G["hmap"].value, G["tex"].value, G["cmap"].value = 0, 1, 2
         G["half_size"].value, G["range"].value = self.lv.half, max(self._grass_range - 8, 1.0)
+        sway = max(self.grass_source.sway, 0.0) if self._sways() and self._grass_moves else 0.0
+        G["time"].value, G["sway"].value = self._moment(), sway
+        self._sway_seen |= sway > 0
         self.tex["color"].use(2)
         self._soft(True)
         for vao, _, t, n in self._grass.values():
@@ -1266,11 +1297,12 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.tex["height"].use(0)
         self._draw_roads(mvp)
         self.tex["height"].use(0)
+        self._sway_seen = False
         C = self.cprog
         C["mvp"].write(mvp)
         self._light(C)
         C["hmap"].value, C["tex"].value, C["half_size"].value = 0, 1, lv.half
-        C["lit"].value, C["sink"].value = 0, 0.25
+        C["lit"].value, C["sink"].value, C["girth"].value, C["time"].value = 0, 0.25, 0.0, self._moment()
         self._soft(True)
         for name, d in self._clump_data.items():
             if len(d) and name in self._clumps:
@@ -1620,7 +1652,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.soldier:
             self._walk(dt)
             return
-        if self._fx_seen and self.isActiveWindow() and self._clock_fx.elapsed() > 30:      # dym rusza się w ok. 30 klatkach na sekundę
+        if (self._fx_seen or self._sway_seen) and self.isActiveWindow() and self._clock_fx.elapsed() > 30:      # dym rusza się w ok. 30 klatkach na sekundę
             self._clock_fx.restart()
             self.update()
         if self._keys and self.lv:

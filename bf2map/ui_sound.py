@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from . import minimap, sounds as sd
 from .ext import Ext
+from .ui_ambient import Ambient
 
 HOT, COLD = (1, .85, .1, 1), (.45, .8, 1, 1)
 DEFAULT = {"water": ("common/sound/levelambients/dragon_valley/small_river_1.ogg", 45, .5),
@@ -29,7 +30,7 @@ class SoundTools(Ext):
 
     def __init__(self, win):
         self.text, self.s, self.saved, self.sel, self.mv, self.filling = "", (), (), None, None, False
-        self.player = None
+        self.player, self.ambient = None, Ambient(win, self)
         super().__init__(win)
 
     def build(self):
@@ -37,6 +38,18 @@ class SoundTools(Ext):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
+        b = self.box_hear = QGroupBox("Listen to the map")
+        f = QFormLayout(b)
+        self.b_hear = QPushButton("▶ Play what is heard here", checkable=True, clicked=lambda on: self.win.a_sound.setChecked(on),
+                                  toolTip="Ambient sounds and the sounds of ambStat effects around the camera, also while walking (M)")
+        self.loud = spin(round(self.ambient.volume * 100), 0, 100, 5, 0, "%")
+        self.loud.valueChanged.connect(self._loudness)
+        self.near = QLabel(objectName="hint", wordWrap=True, alignment=Qt.AlignTop)
+        self.near.setMinimumHeight(3 * self.near.fontMetrics().lineSpacing())
+        f.addRow(self.b_hear)
+        f.addRow("Preview volume", self.loud)
+        f.addRow(self.near)
+        lay.addWidget(b)
         b = self.box_lib = QGroupBox("Sounds in PR")
         f = QVBoxLayout(b)
         self.find = QLineEdit(placeholderText="Search, e.g. forest, river, city", clearButtonEnabled=True)
@@ -110,6 +123,18 @@ class SoundTools(Ext):
             p.kill()
             p.waitForFinished(1000)
             p.deleteLater()
+
+    # ---- the map as it sounds
+    def hear(self, on: bool):
+        self.b_hear.setChecked(on)
+        self.b_hear.setText("■ Stop" if on else "▶ Play what is heard here")
+        self.ambient.set_on(on)
+        self.near.setText("")
+
+    def _loudness(self, v):
+        self.ambient.volume = v / 100
+        self.win.cfg["ambient_volume"] = int(v)
+        self.win._save_cfg()
 
     # ---- dane
     def set_level(self, lv, new):

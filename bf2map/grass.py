@@ -31,6 +31,11 @@ def head(g: Growth, key: str, default: float) -> float:
     return _num(m[1], default) if m else default
 
 
+def set_head(g: Growth, key: str, value: str) -> None:
+    rx = re.compile(rf"(?im)^(\s*{key}\s+)\S+")
+    g.head = rx.sub(lambda m: m[1] + value, g.head, count=1) if rx.search(g.head) else g.head.rstrip("\n") + f"\n{key} {value}\n"
+
+
 def read_obj(text: str, fans: bool = True) -> np.ndarray:
     """(n, 5) po trójkątach: pozycja i uv z v liczonym od góry obrazka."""
     v, t, out = [], [], []
@@ -164,7 +169,7 @@ class Grass:
         return self.tiles[key]
 
     def place(self, lv: Level, g: Growth, eye, most: int = MOST) -> tuple[float, list]:
-        """(promień, [(typ, (n, 6): x, z, obrót, skala, kolor z terenu, wysokość)])."""
+        """(promień, [(typ, (n, 7): x, z, obrót, skala, kolor z terenu, wysokość, kołysanie)])."""
         a = lv.under
         R = min(head(g, "ViewDistance", 100.0), 200.0)
         up = float(eye[1]) - float(lv.height_at(eye[0], eye[2]))
@@ -198,7 +203,7 @@ class Grass:
                 s = [_num(x, 1.0) for x in d.get("RandomSizeScale", "1 1").split()] or [1.0]
                 scale = s[0] + (s[-1] - s[0]) * (t[:, 3] * 7.0 % 1.0)      # rozmiar nie może zależeć od przerzedzania
                 row = np.column_stack([xz[k], t[:, 2], scale, np.full(len(k), np.clip(_num(d.get("TerrainColorScale"), 1.0), 0, 1)),
-                                       np.full(len(k), _num(m.height, 0.0))]).astype(np.float32)
+                                       np.full(len(k), _num(m.height, 0.0)), np.full(len(k), _num(d.get("TypeSwayScale"), 0.0))]).astype(np.float32)
                 out.append((d, row, D[k]))
         total = sum(len(r) for _, r, _ in out)
         if total > most:
@@ -213,6 +218,11 @@ class Bound:
     def __init__(self, grass: Grass, lv: Level, growths: dict):
         self.grass, self.lv, self.growths = grass, lv, growths
         self.mesh, self.image = grass.mesh, grass.image
+
+    @property
+    def sway(self) -> float:
+        g = self.growths.get("under")
+        return head(g, "SwayScale", 0.0) if g else 0.0
 
     def place(self, eye):
         g = self.growths.get("under")

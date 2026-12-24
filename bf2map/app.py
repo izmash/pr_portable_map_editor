@@ -737,10 +737,10 @@ class PlantsDialog(QDialog):
 
     def add(self):
         used, i = {self.table.item(r, 0).text() for r in range(self.table.rowCount())}, 1
-        while f"roslina_{i}" in used:
+        while f"plant_{i}" in used:
             i += 1
         self.extra.append({})
-        self.row(f"roslina_{i}", {"geometry": self.names[0] if self.names else ""} if self.kind == "over" else {})
+        self.row(f"plant_{i}", {"geometry": self.names[0] if self.names else ""} if self.kind == "over" else {})
 
     def remove(self):
         r = self.table.currentRow()
@@ -755,7 +755,7 @@ class PlantsDialog(QDialog):
             for c, k in enumerate(self.keys, 1):
                 w = self.table.cellWidget(r, c)
                 d[k] = (w.currentText() if w else self.table.item(r, c).text()).strip() or growth.KEYS[self.kind][k]
-            name = re.sub(r"\W+", "_", self.table.item(r, 0).text().strip()) or f"roslina_{r + 1}"
+            name = re.sub(r"\W+", "_", self.table.item(r, 0).text().strip()) or f"plant_{r + 1}"
             out.append((name, d | self.extra[r]))
         return out
 
@@ -920,6 +920,10 @@ class MainWindow(QMainWindow, Saving):
         self.a_grass = act(m, "Grass", lambda on: (setattr(self.view, "grass_on", on), self.view.update()), "F9", "trawa", True)
         a_objs = act(m, "Objects", lambda on: (setattr(self.view, "objects_on", on), self.view.update()), "F7", "Objects", True)
         self.a_fx = act(m, "Smoke and fire", lambda on: (setattr(self.view, "effects_on", on), self.view.update()), "Shift+F7", on=True)
+        self.a_sway = act(m, "Sway in the wind", lambda on: (setattr(self.view, "sway_on", on), self.cfg.update(sway=on), self._save_cfg(), self.view.update()),
+                          "Shift+F9", on=self.cfg.get("sway", True) is not False)
+        self.view.sway_on = self.a_sway.isChecked()
+        self.a_sound = act(m, "Ambient sounds", self.ext[4].hear, "M", on=False)
         S.a_on = act(m, "In-game lighting", S.show_env, "F8", "swiatlo", False)
         a_grid = act(m, "Grid", lambda on: (setattr(self.view, "grid", on), self.view.update()), "G", "siatka", True)
         m.addSeparator()
@@ -1278,6 +1282,22 @@ class MainWindow(QMainWindow, Saving):
         self.avoid_m = spin(1.5, 0, 30, 0.5, 1, " m")
         self.avoid_m.valueChanged.connect(lambda _: self._block.clear())
         g.addRow("Distance from road", self.avoid_m)
+        box = self.sway_box = QWidget()
+        f.addRow(Fold(self, "Sway in the wind", box))
+        g = self.sway_form = QFormLayout(box)
+        self.sway = spin(0.1, 0, 5, 0.05, 3)
+        self.sway.setKeyboardTracking(False)
+        self.sway.setToolTip("SwayScale in Undergrowth.cfg. Most PR maps have 0.15, 0 means that no grass on the map moves.")
+        self.sway.valueChanged.connect(self._sway_changed)
+        g.addRow("Grass on the whole map", self.sway)
+        q = QPushButton("Show it in the preview", checkable=True, checked=self.a_sway.isChecked(), clicked=self.a_sway.setChecked)
+        self.a_sway.toggled.connect(q.setChecked)
+        g.addRow(q)
+        self.sway_trees = QCheckBox("Move overgrowth trees too")
+        self.sway_trees.toggled.connect(lambda on: (setattr(self.view, "sway_trees", on), self.view.update()))
+        g.addRow(self.sway_trees)
+        self.sway_info = QLabel(wordWrap=True, objectName="hint")
+        g.addRow(self.sway_info)
         self.growth_info = QLabel(wordWrap=True)
         self.growth_info.setObjectName("hint")
         f.addRow(self.growth_info)
@@ -1824,6 +1844,7 @@ class MainWindow(QMainWindow, Saving):
         for x in self.ext:
             if hasattr(x, "stop"):
                 x.stop()
+        self.ext[4].ambient.stop()
         e.accept()
 
     # ---- malowanie ----
@@ -2022,6 +2043,8 @@ class MainWindow(QMainWindow, Saving):
         if "growth" in extra:
             kind, *states = extra["growth"]
             self.growth[kind].mats = [m.copy() for m in states[0 if undo else 1]]
+            if "growth_head" in extra:
+                self.growth[kind].head = extra["growth_head"][0 if undo else 1]
             self.lv.dirty.add(kind + "_def")
             self._refresh_growth()
             self._trees()
@@ -2490,10 +2513,18 @@ class MainWindow(QMainWindow, Saving):
         self._plant_icons()
         fit(self.mat_list, 2, 6)
         self.growth_info.setText(
-            ("Trees in the preview stand in approximate places, but as densely as in the game. After changing overgrowth, "
-             "compile it in BF2Editor, otherwise the tree collisions will not match.") if self._kind() == "over" else
-            ("Grass clumps are visible up close, from afar only the colour. Their places are approximate. After adding or "
-             "changing a set, save the map in BF2Editor to create Undergrowth.dat and the texture atlas."))
+            "Trees in the preview stand where they are compiled for the game." if self._kind() == "over" else
+            "Grass clumps are visible up close, from afar only the colour. Their places are approximate, because the game picks them itself.")
+        under = self._kind() == "under"
+        self.sway_form.setRowVisible(self.sway, under)
+        self.sway_form.setRowVisible(self.sway_trees, not under)
+        self.sway_info.setText("Each plant has its own sway too: Edit plants, column Sway. 0 there keeps it still." if under else
+                               "In the game overgrowth stands still: its shader has no wind. Bushes and trees placed as objects do move, and there "
+                               "is no setting for it in the map.")
+        if under:
+            self.sway.blockSignals(True)
+            self.sway.setValue(grass.head(g, "SwayScale", 0.0))
+            self.sway.blockSignals(False)
 
     def _plant_icons(self):
         g = self.growth.get(self._kind()) if self.lv else None
@@ -2616,6 +2647,23 @@ class MainWindow(QMainWindow, Saving):
         st.extra = {"growth": (k, before, [m.copy() for m in g.mats])}
         self._refresh_growth(row)
         self._growth_push(st, k)
+
+    def _sway_changed(self, v):
+        """SwayScale of the map. The number of every plant is in the plant table."""
+        g = self.growth.get("under") if self.lv else None
+        if g is None or abs(grass.head(g, "SwayScale", 0.0) - v) < 1e-6:
+            return
+        st, was = edit.Stroke(self.lv), g.head
+        grass.set_head(g, "SwayScale", f"{v:g}")
+        M = [m.copy() for m in g.mats]
+        st.extra = {"growth": ("under", M, M), "growth_head": (was, g.head)}
+        self.lv.dirty.add("under_def")
+        self._growth_push(st, "under")
+        self.view.update()
+
+    def ambient_failed(self, text):
+        self.a_sound.setChecked(False)
+        self.statusBar().showMessage(text)
 
     def add_plants(self):
         if not self.lv:
@@ -2863,7 +2911,7 @@ class MainWindow(QMainWindow, Saving):
              "paste, Ctrl+Shift+C and Ctrl+Shift+V the position with rotation, Ctrl while rotating jumps by 45°\nPlacing an "
              "object: the middle button rotates, clicking it changes the axis\nCtrl+K: check map, Ctrl+M: minimap\nMoving: “Make "
              "movable” and click an object, then “Add button”, Space shows the movement\nF1–F5: view modes, F6: trees, F7: "
-             "objects, F8: in-game light and fog, F9: grass, G: grid, T: top view\nC: walk as a soldier where the centre of the "
+             "objects, F8: in-game light and fog, F9: grass, Shift+F9: sway, M: ambient sounds, G: grid, T: top view\nC: walk as a soldier where the centre of the "
              "view points. W A S D, mouse, Shift sprint, Space jump, Ctrl crouch, Z prone, Esc ends\nCtrl+Z / Ctrl+Y: undo / "
              "redo\n\nCtrl+S saves what has changed and compiles it for the game. Ctrl+Shift+S: only chosen parts, Ctrl+B: "
              "compile everything. Lightmaps are still calculated in BF2Editor.\n\n")
