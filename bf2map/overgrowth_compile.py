@@ -12,8 +12,10 @@ import threading
 import numpy as np
 
 from . import staticmesh as sm
+from .growth import FILL, Growth, _threshold
 
 PRIME = 2 ** 31 - 1
+BOOST = 25                              # a filling set is this many times denser
 f32 = np.float32
 
 
@@ -56,6 +58,74 @@ def lod_size(meshes, geo: str) -> tuple[int, int, int, int] | None:
     return cache[geo]
 
 
+def squares(g, world: float) -> tuple[int, float]:
+    """(squares along the map, side in metres). The game draws trees separately for every square."""
+    found = re.search(r"(?im)^\s*Overgrowth\.viewDistance\s+([\d.]+)", g.head)
+    count = max(int(world / (max(float(found[1]) if found else 500.0, 1) / 4)), 1)
+    return count, float(f32(world / count))
+
+
+def even(g, over: np.ndarray, scale: float, meshes) -> tuple[Growth, np.ndarray]:
+    """The same forest, prepared so that small and narrow spots get as many trees per area as big ones.
+
+    The game picks random points in the whole square, 5 for every tree it wants. When only a part of the square is painted,
+    most points miss and the tries run out: a spot covering 4% of the square gets a fifth of its trees. The number of tries
+    comes from the densities, so a few cells of such a spot are painted with a copy of the set that is BOOST times denser.
+    Trees grow no denser there, because the tries decide, not the plan. growth.load() turns the copies back."""
+    n, world = len(over), len(over) * scale
+    count, size = squares(g, world)
+    used, sets = {m.id for m in g.mats}, {}
+    for m in g.mats:
+        kinds = [k for k in (Kind(d, meshes) for _, d in m.types) if k.density > 0]
+        if not kinds or not 0 < m.id < 16 or m.id in sets:
+            continue
+        want = sum(k.density for k in kinds) / 1000             # trees per square metre
+        near = sum(k.density * o.density * ((k.same + o.same) if k.geo.lower() == o.geo.lower() else (k.other + o.other)) ** 2
+                   for k in kinds for o in kinds) / sum(k.density for k in kinds) ** 2
+        full = min(want * np.pi * near * .8, .9)                # points lost because another tree stands too close
+        sets[m.id] = want * size * size, 1.1 * (-np.log(1 - full) / full if full > 1e-6 else 1.0)
+    if not sets:
+        return g, over
+    at = np.clip((np.arange(n) * scale / size).astype(int), 0, count - 1)
+    start = np.searchsorted(at, np.arange(count + 1))
+    todo, lost = [], {}
+    for pz in range(count):
+        for px in range(count):
+            box = np.s_[start[pz]:start[pz + 1], start[px]:start[px + 1]]
+            cells = np.bincount(over[box].ravel(), minlength=16)
+            here = [i for i in sets if cells[i]]
+            if not here:
+                continue
+            share = {i: cells[i] * (scale / size) ** 2 for i in here}
+            have, need = sum(sets[i][0] * share[i] for i in here), max(sets[i][0] * sets[i][1] for i in here) / 5
+            if need > have:
+                todo.append((box, share, need - have))
+                for i in here:
+                    lost[i] = lost.get(i, 0) + sets[i][0] * share[i] * (1 - have / need)
+    free = [i for i in range(15, 0, -1) if i not in used]
+    copies = dict(zip(sorted((i for i in lost if lost[i] >= 1), key=lambda i: -lost[i]), free))
+    if not copies:
+        return g, over
+    out, rank = over.copy(), _threshold(n)
+    for box, share, more in todo:
+        plan = sum((BOOST - 1) * sets[i][0] * share[i] for i in share if i in copies)
+        part, a = min(more / plan, 1.0) if plan else 0.0, over[box]
+        for i in share if part else ():
+            if i in copies:
+                cells = np.flatnonzero(a == i)
+                q = cells[np.argsort(rank[box].ravel()[cells])[:int(np.ceil(part * len(cells)))]]
+                out[box][np.unravel_index(q, a.shape)] = copies[i]
+    mats = list(g.mats)
+    for m in g.mats:
+        if m.id in copies and np.any(out == copies[m.id]):
+            c = m.copy()
+            c.name, c.id = m.name + FILL, copies[m.id]
+            for _, d in c.types:
+                d["density"] = f"{_num(d, 'density') * BOOST:.6g}"
+            mats.append(c)
+    return Growth(mats, g.head, g.tail), out
+
+
 class Forest:
     """All trees of a map. Patches that did not change are remembered, so it is fast enough to follow a brush."""
 
@@ -67,19 +137,18 @@ class Forest:
         """Trees for the 3D view, where the game puts them: model -> rows of x, z, angle in degrees, 0."""
         over, out = lv.over if over is None else over, {}
         with self.lock:
-            for _, _, trees in self.patches(over, lv.scale * lv.n / len(over), g, meshes):
+            for _, _, trees in self.patches(over, lv.scale * lv.n / len(over), g, meshes, lv.even):
                 for t in trees:
                     out.setdefault(t[0].geo.lower(), []).append((t[1], t[2], t[3], 0.0))
         return {k: np.array(v, np.float32) for k, v in out.items()}
 
-    def patches(self, over: np.ndarray, scale: float, g, meshes) -> list[tuple[int, int, list]]:
-        """[(patch x, patch z, [(kind, x, z, angle, tilt x, tilt z)])], in the order of the file."""
+    def patches(self, over: np.ndarray, scale: float, g, meshes, fill: bool = False) -> list[tuple[int, int, list]]:
+        """[(patch x, patch z, [(kind, x, z, angle, tilt x, tilt z)])], in the order of the file. fill: with even()."""
+        if fill:
+            g, over = even(g, over, scale, meshes)
         n = len(over)
         world = n * scale
-        found = re.search(r"(?im)^\s*Overgrowth\.viewDistance\s+([\d.]+)", g.head)
-        view = float(found[1]) if found else 500.0
-        count = max(int(world / (max(view, 1) / 4)), 1)
-        size = float(f32(world / count))
+        count, size = squares(g, world)
         mats = {}
         for m in g.mats:
             mats.setdefault(m.id, [Kind(d, meshes) for _, d in m.types])

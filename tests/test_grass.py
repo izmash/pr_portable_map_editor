@@ -31,14 +31,49 @@ def test_place(tmp_path):
     lv, g, T = level(a), G.parse("under", CFG), grass.Grass(tmp_path)
     R, out = T.place(lv, g, (0, 2, 0))
     P = out[0][1]
-    assert R == 60 and P[:, 0].min() >= 1 and np.hypot(P[:, 0], P[:, 1]).max() < 60
-    assert abs(len(P) / (np.pi * 3600 / 2) - 0.5) < 0.06 and 0.5 <= P[:, 3].min() and P[:, 3].max() <= 1
+    assert R == 60 and P[:, 0].min() >= 0 and np.hypot(P[:, 0], P[:, 1]).max() < 60
+    assert abs(len(P) / (np.pi * 3600 / 2) - 36 / (128 / 15) ** 2) < 0.04 and 0.5 <= P[:, 3].min() and P[:, 3].max() <= 1
     Q = T.place(lv, g, (10, 2, 3))[1][0][1]                # po ruchu kamery te same kępy stoją w tych samych miejscach
     key = lambda A, c: {tuple(r) for r in A[np.hypot(A[:, 0] - c[0], A[:, 1] - c[1]) < 40].round(3).tolist()}
     assert key(P, (5, 2)) == key(Q, (5, 2))
     assert T.place(lv, g, (0, 100, 0))[1] == []            # z wysoka trawy nie widać
     R, out = T.place(lv, g, (0, 2, 0), most=500)
     assert R < 60 and sum(len(r) for _, r in out) == 500
+
+
+def test_random_numbers_of_the_game():
+    """The game multiplies twice, 24112 and 26143, modulo 2^31 - 1."""
+    s, seed = 777, np.uint64(777)
+    for p in grass._powers(300):
+        s = s * 24112 % grass.PRIME * 26143 % grass.PRIME
+        assert int(seed * p % np.uint64(grass.PRIME)) == s
+
+
+@pytest.mark.parametrize("dens", [0.005, 0.012, 0.05, 0.4, 0.9, 2])
+def test_even_density(tmp_path, dens):
+    """The game rounds clumps per side down. With even density every plant appears, in about the number that was set."""
+    a = np.ones((129, 129), np.uint8)
+    lv, g, T = level(a), G.parse("under", CFG.replace("Density 0.5", f"Density {dens}").replace("ViewDistance 60", "ViewDistance 90")), grass.Grass(tmp_path)
+    got, lv.tiles = {}, 2                                       # two terrain patches along the map, as on a 1 km map
+    for lv.even in (False, True):
+        out = T.place(lv, g, (0, 2, 0))[1]
+        P = out[0][1] if out else np.zeros((0, 7))
+        got[lv.even] = (np.hypot(P[:, 0], P[:, 1]) < 60).sum() / (np.pi * 3600)
+    want, side = max(dens, .01), 128 / 15
+    assert got[False] <= want * 1.05 and (side * want ** .5 >= 1 or got[False] == 0)
+    assert abs(got[True] - want) <= abs(got[False] - want) + want * .05 and got[True] > .6 * want
+
+
+def test_low_variation_leaves_no_holes(tmp_path):
+    a = np.ones((129, 129), np.uint8)
+    lv, T, holes = level(a), grass.Grass(tmp_path), {}
+    lv.tiles = 2
+    for var in (0.5, 1):
+        P = T.place(lv, G.parse("under", CFG.replace("Density 0.5", f"Density 0.5\n Variation {var}")), (0, 2, 0))[1][0][1]
+        s = 128 / 15 / 6                                        # every clump starts in the middle of such a field
+        have = {(int(np.floor(x / s + .5)), int(np.floor(z / s + .5))) for x, z in P[:, :2]}
+        holes[var] = np.mean([(i, j) not in have for i in range(-20, 20) for j in range(-20, 20)])
+    assert holes[1] > .15 and holes[.5] < holes[1] / 2
 
 
 @pytest.mark.skipif(not (LEVELS / "operation_fading_reach").exists(), reason="brak PR")

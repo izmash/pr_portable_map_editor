@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import dds, staticmesh as sm
-from .grass import SUB, read_obj
+from .grass import SUB, density, read_obj
 
 BIGGEST = 2048
 UNDER = "Content/Terrain/Undergrowth/"
@@ -192,10 +192,11 @@ def grass_files(game: Path) -> dict[str, Path]:
     return {f.name.lower(): f for f in d.iterdir()} if d.exists() else {}
 
 
-def undergrowth(g, game: Path, level: str, mod: str = "pr_repo", old=lambda name: None) -> tuple[bytes, str, bytes]:
+def undergrowth(g, game: Path, level: str, mod: str = "pr_repo", old=lambda name: None, side: float = 0.0) -> tuple[bytes, str, bytes]:
     """(UndergrowthAtlas0.dds, UndergrowthAtlas.tai, Undergrowth.dat).
 
-    old(name): picture of a texture from the atlas the map already has, for textures BF2Editor does not come with."""
+    old(name): picture of a texture from the atlas the map already has, for textures BF2Editor does not come with.
+    side: metres of a grass square, to keep the set density in spite of the rounding in the game. 0: as BF2Editor."""
     files = grass_files(game)
     if not files:
         raise MissingPlants("BF2Editor is not installed in this game folder, and the grass textures come from it")
@@ -227,7 +228,7 @@ def undergrowth(g, game: Path, level: str, mod: str = "pr_repo", old=lambda name
             one = lambda k, a: _numbers(d, k, (a,))[0]
             out.append(text(n) + text(d.get("Mesh", "")) + text(tex) + struct.pack(
                 "<6f4fB", *_numbers(d, "CrossSize", (1.0, 1.0)), *_numbers(d, "RandomSizeScale", (1.0, 1.0)), 0.0, 1.0,
-                one("Density", 1.0), one("Variation", 1.0), one("TerrainColorScale", 1.0), one("TypeSwayScale", 0.0), int(one("Skew", 0.0)) & 255))
+                density(d, side, True) if side else one("Density", 1.0), one("Variation", 1.0), one("TerrainColorScale", 1.0), one("TypeSwayScale", 0.0), int(one("Skew", 0.0)) & 255))
             out.append(struct.pack("<I", len(v) // 24) + v + struct.pack("<I", len(i) // 2) + i + struct.pack("<I", 0))
     base = f"Levels\\{level}/UndergrowthAtlas"
     return sheet, tai(f"mods/{mod}\\{base}.tai", base + "0.dds", rects), b"".join(out)

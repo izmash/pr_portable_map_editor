@@ -5,6 +5,7 @@ na położeniach drzew skompilowanych przez BF2Editor. Gęstość 1 to ok. 10 ro
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,8 @@ from . import staticmesh as sm
 from .level import Backup, Level
 
 FILES = {"over": ("Overgrowth/Overgrowth.con", "Overgrowth/Overgrowth.raw"), "under": ("Undergrowth.cfg", "Undergrowth.raw")}
+STATE = "Editor/bf2pme_plants.json"
+FILL = "_fill"                                  # ending of the sets added by overgrowth_compile.even()
 NAMES = {"over": "Overgrowth", "under": "Undergrowth"}
 KEYS = {"over": {"geometry": "", "density": "1", "normalScale": "0", "rotationScale": "0", "minRadiusToSame": "0.2",
                  "minRadiusToOthers": "0.2"},
@@ -126,24 +129,52 @@ def load(lv: Level) -> dict[str, Growth]:
         a = np.fromfile(f, np.uint8) if f.exists() else np.zeros(0, np.uint8)
         n = int(round(a.size ** 0.5))
         setattr(lv, kind, a.reshape(n, n).copy() if n > 1 and n * n == a.size else np.zeros((lv.n, lv.n), np.uint8))
+    whole(out["over"], lv.over)
+    try:
+        lv.even = bool(json.loads((lv.path / STATE).read_text("utf-8"))["even"])
+    except (OSError, ValueError, KeyError, TypeError):
+        lv.even = not any(g.mats for g in out.values())         # a map without plants starts with even density
     return out
 
 
-def save(lv: Level, growth: dict[str, Growth], bk: Backup, kinds=("over", "under")) -> list[str]:
-    """Zapisuje zmienione mapy i definicje. Zwraca nazwy tego, co się zmieniło."""
-    out = []
+def whole(g: Growth, a: np.ndarray) -> None:
+    """Turns the filling sets back into the sets they were made from."""
+    ids = {m.name.lower(): m.id for m in g.mats}
+    for m in [m for m in g.mats if m.name.lower().endswith(FILL)]:
+        base = ids.get(m.name.lower()[:-len(FILL)])
+        if base is not None:
+            a[a == m.id] = base
+            g.mats.remove(m)
+
+
+def save(lv: Level, growth: dict[str, Growth], bk: Backup, kinds=("over", "under"), meshes=None) -> list[str]:
+    """Zapisuje zmienione mapy i definicje. Zwraca nazwy tego, co się zmieniło.
+
+    meshes: potrzebne do wyrównania gęstości lasu (lv.even)."""
+    out, f = [], lv.path / STATE
+    if {k + "_def" for k in kinds} & lv.dirty:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        bk.keep(f).write_text(json.dumps({"even": lv.even}), "utf-8")
     for kind, (con, raw) in FILES.items():
         if kind not in kinds:
             continue
-        if kind + "_def" in lv.dirty:
-            f = bk.keep(_ci(lv.path, con))
+        if not {kind, kind + "_def"} & lv.dirty:
+            continue
+        g, a, f = growth[kind], getattr(lv, kind), _ci(lv.path, con)
+        if kind == "over" and lv.even and meshes is not None:
+            from .overgrowth_compile import even
+            g, a = even(g, a, lv.scale * lv.n / len(a), meshes)
+        text = dump(kind, g).replace("\n", "\r\n").encode("latin-1")
+        # malowanie też może dodać albo usunąć zestaw wypełniający
+        filled = any(m.name.endswith(FILL) for m in g.mats) or f.exists() and f"{FILL} ".encode() in f.read_bytes().lower()
+        if kind + "_def" in lv.dirty or filled and (not f.exists() or f.read_bytes() != text):
+            bk.keep(f)
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_bytes(dump(kind, growth[kind]).replace("\n", "\r\n").encode("latin-1"))
-        if kind in lv.dirty or kind + "_def" in lv.dirty:
-            f = bk.keep(_ci(lv.path, raw))
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_bytes(getattr(lv, kind).tobytes())
-            out.append(NAMES[kind])
+            f.write_bytes(text)
+        f = bk.keep(_ci(lv.path, raw))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(a.tobytes())
+        out.append(NAMES[kind])
     lv.dirty -= {d for k in kinds for d in (k, k + "_def")}
     return out
 
@@ -155,7 +186,8 @@ def library(levels: Path, kind: str) -> list[tuple[str, Mat]]:
         f = _ci(d, FILES[kind][0])
         if f.exists():
             try:
-                out += [(d.name, m) for m in parse(kind, f.read_bytes().decode("latin-1")).mats if m.types]
+                out += [(d.name, m) for m in parse(kind, f.read_bytes().decode("latin-1")).mats
+                        if m.types and not m.name.lower().endswith(FILL)]
             except (ValueError, IndexError, AttributeError):
                 continue
     return out

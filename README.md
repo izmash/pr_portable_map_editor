@@ -99,10 +99,13 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
 ## Roads
 
 - **Draw road**: click points, Enter finishes. The ends snap to other roads.
-- **Edit road**: click a road and drag its points. Ctrl + click adds or removes a point. Delete removes the road.
-- A new road levels the terrain and paints the ground beneath it. Both can be turned off.
-  After moving a road click **Fit the terrain to this road**. The trace in the old place stays, so for a big change it is better
-  to undo (Ctrl+Z) and draw the road again.
+- A new road does not change the ground. It lies on the terrain as it is, until you confirm it.
+- **Edit road**: click a road, then one of its points, and pull the arrows, also up and down, or type the height.
+  The road shows in the air at once. **On the ground** puts a point back, **Even slope** makes the whole road climb evenly.
+  Ctrl + click adds or removes a point. Delete removes the road.
+- **Enter** or **Fit the terrain to this road** confirms: the ground rises or falls to the road, gets painted, and plants disappear from
+  it. What happens is set in **Junctions and ground under the road**. There you can also turn on changing the ground as soon as a road is drawn.
+- A road that waits for confirming is marked “terrain not fitted”. Saved like that, it lies on the old terrain in the game.
 - The list of road types shows their textures, with a large preview next to the highlighted one.
 - The width comes from the road type, as in BF2Editor. A road ends at the map edge.
 - After terrain changes, saving refits the meshes of roads whose ground has moved.
@@ -144,6 +147,12 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
 - Every set shows pictures of its plants with their height. They also appear in the window with sets from other maps, in the plant table and in the model list.
 - The brush avoids roads, junctions and fields. It can be limited to a slope, a height or one detail layer,
   and the button under the conditions does this for the whole map at once. Low hardness gives a scattered forest edge.
+- **Even density, no empty spots**: the game divides the map into squares of about 200 m and tries random points in each, so a small
+  or narrow wood gets only a part of its trees, sometimes none. Grass clumps are rounded down, so rare plants disappear. Turned on,
+  the saved files make up for it: small woods get a few cells of a denser copy of their set (`<name>_fill`, visible only in BF2Editor),
+  and grass gets a density that gives the number you set. New maps start with it, on older ones tick it once and save.
+  It cannot help where the plants need more room than they have: there lower the distance between them.
+- Holes between grass clumps usually come from `Variation` 1, which most PR maps use. 0.5 spreads the clumps evenly.
 - The colour on the terrain shows which set is where. Trees in the preview (F6) stand exactly where they are compiled for the game.
 
 Leaves, bushes, hedges and camouflage nets are transparent in the preview, as in the game (`RaShaderLeaf.fx`). The program recognises them
@@ -152,8 +161,8 @@ this way: the model is in `objects/vegitation` and the material uses the `Base` 
 ### 3D grass (F9)
 
 Within `ViewDistance` from `Undergrowth.cfg` you see real clumps: BF2Editor meshes, textures from the map atlas, and colour taken from
-the terrain as in `Undergrowth.fx`. Their places are approximate, because the game picks them at random. I treat `Density` as clumps per
-square metre; the BF2 files do not document it, so the in-game density may differ. Code: `bf2map/grass.py`.
+the terrain as in `Undergrowth.fx`. They stand where the game puts them:
+`bf2map/grass.py` repeats its recipe. `Density` is the number of clumps per square metre.
 
 ### Sway in the wind (Shift+F9)
 
@@ -359,9 +368,9 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - minimap: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
 - `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, scales in `Heightdata.con` and `Terrain.con`
 - only the changed tiles in `Editor/Colormaps` and `Editor/Detailmaps`
-- roads: `Editor/Splines.con` and `Editor/Roads.con` (for BF2Editor), `Roads/*_compiled.mesh` and `CompiledRoads.con` (for the game)
+- roads: `Editor/Splines.con` and `Editor/Roads.con` (for BF2Editor), `Editor/bf2pme_road_heights.json` (points waiting for the terrain), `Roads/*_compiled.mesh` and `CompiledRoads.con` (for the game)
 - junctions: `Roads/junction_*_compiled.mesh`, `Junctions.con`, `Editor/bf2pme_junctions.json`
-- plants: `Overgrowth/Overgrowth.raw` and `.con`, `Undergrowth.raw` and `.cfg`
+- plants: `Overgrowth/Overgrowth.raw` and `.con`, `Undergrowth.raw` and `.cfg`, `Editor/bf2pme_plants.json`
 - detail layers: `Editor/GroundProperties.con`
 - `Editor/bf2pme_location.json`: coordinates of the map centre
 - fields: `objects/vegitation/fields/<name>/` (the game draws leaves see-through only in a folder of that name), `Fields.con` and `run Fields.con` in the game part of `Init.con`

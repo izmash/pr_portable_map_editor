@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from . import dds, plant_atlas
+from .grass import squares
 from .level import _CH, Backup, Level, _read, _resize
 from .overgrowth_compile import Forest, collision
 from .terrain_compile import _vec, compile_terrain
@@ -219,13 +220,15 @@ def run(lv: Level, growth: dict, meshes, mod: Path, bk: Backup, only: dict[str, 
                     if missing:
                         notes.append("Overgrowth atlas without: " + ", ".join(missing) + ".")
                 step(.4)
-                trees = Forest().patches(lv.over, lv.scale * lv.n / len(lv.over), g, meshes)
+                trees = Forest().patches(lv.over, lv.scale * lv.n / len(lv.over), g, meshes, lv.even)
                 put("Overgrowth/OvergrowthCollision.con", crlf(collision(trees, lv.height, lv.scale)))
                 if not (p / "Overgrowth" / "OvergrowthShadowmap.raw").exists():
                     put("Overgrowth/OvergrowthShadowmap.raw", b"\xff" * lv.over.size)
             else:
                 old = _old_grass(p)
-                sheet, tai, dat = plant_atlas.undergrowth(growth["under"], game, p.name, Path(mod).name, old)
+                g = growth["under"]
+                side = squares(lv, g)[1] if lv.even else 0.0
+                sheet, tai, dat = plant_atlas.undergrowth(g, game, p.name, Path(mod).name, old, side)
                 put("UndergrowthAtlas0.dds", sheet)
                 put("UndergrowthAtlas.tai", crlf(tai))
                 put("Undergrowth.dat", dat)

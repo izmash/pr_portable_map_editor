@@ -176,10 +176,10 @@ void main(){
 }"""
 _RVS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size;
-in vec2 pos; in vec4 uv; in float alpha; out vec4 t; out float a; out vec3 wp;
+in vec2 pos; in vec4 uv; in float alpha, high; out vec4 t; out float a; out vec3 wp;
 void main(){
   float n = float(textureSize(hmap, 0).x);
-  wp = vec3(pos.x, texture(hmap, ((pos + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r + 0.05, pos.y);
+  wp = vec3(pos.x, high > -9000.0 ? high : texture(hmap, ((pos + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r + 0.05, pos.y);
   gl_Position = mvp * vec4(wp, 1); t = uv; a = alpha; if (max(abs(pos.x), abs(pos.y)) > half_size) a = 0.0;
 }"""
 _RFS = """#version 330
@@ -333,7 +333,7 @@ class Overlay(QWidget):
                 q.drawRoundedRect(r, 3, 3)
                 q.setPen(QColor(*(int(c * 255) for c in col[:3])))
                 q.drawText(r, Qt.AlignCenter, text)
-        if v.gizmo and not v.soldier and v.lv is not None and v.objects_on:
+        if v.gizmo and not v.soldier and v.lv is not None and (v.objects_on or v.gizmo.always):
             v.gizmo.draw(q)
         if v.band:
             a, b = v.band
@@ -1210,8 +1210,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 old[0].release(), old[1].release()
                 del self._roads[k]
             if len(tri):
-                b = self.ctx.buffer(np.ascontiguousarray(tri, np.float32).tobytes())
-                vao = self.ctx.vertex_array(self.rprog, [(b, "2f 4f 1f", "pos", "uv", "alpha")])
+                V = tri if tri.shape[1] == 8 else np.column_stack([tri, np.full(len(tri), -1e4)])      # the height comes from the terrain
+                b = self.ctx.buffer(np.ascontiguousarray(V, np.float32).tobytes())
+                vao = self.ctx.vertex_array(self.rprog, [(b, "2f 4f 1f 1f", "pos", "uv", "alpha", "high")])
                 self._roads[k] = (vao, b, tri)
 
     def _road_textures(self, tpl: str):

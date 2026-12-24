@@ -227,3 +227,45 @@ def test_mirrored_texture_folds_at_the_axis(lv, tmp_path):
     old[:, 3] = old[:, 5] * 2
     f.write_bytes(roads.Mesh(m.pos, old, m.index, m.clusters).dump())
     assert roads.smeared(lv, [r], {"lustro": t}) == {"a"}
+
+
+def test_points_with_heights(tmp_path):
+    """Heights set by hand: the terrain waits, then it meets every point, evenly between them."""
+    lv = level.blank(tmp_path / "test_map", 257, 2)
+    X, Z = np.meshgrid(np.arange(257) * 2 - 256.0, np.arange(257) * 2 - 256.0)
+    lv.height[:] = 40 + 3 * np.sin(X / 25) + 2 * np.cos(Z / 30)
+    h0 = lv.height.copy()
+    r = roads.new_road("road_1", T5.name, [(-150, 0), (-50, 30), (50, -10), (150, 20)])
+    assert not r.raised and roads.preview(r, T5, lv).shape[1] == 7
+    r = r.with_high(1, 48.0).with_high(2, 45.0)
+    assert r.raised and r.high == (None, 48.0, 45.0, None) and (lv.height == h0).all()
+    P, s, at = roads._curve(r.ctrl, 1.0)
+    assert np.allclose(P[at], r.pts, atol=.02)
+    y = roads.grade(lv, r, P, s, at, 12)
+    assert np.allclose(y[at[1:3]], (48, 45)) and np.allclose(y[at[[0, 3]]], roads.profile(lv, P, s, 12)[at[[0, 3]]])
+    assert (np.diff(y[at[1]:at[2] + 1]) < 1e-9).all() and np.abs(np.diff(y)).max() < .6      # straight down, no steps
+    V = roads.preview(r, T5, lv)
+    assert V.shape[1] == 8 and abs(V[:, 7].max() - y.max()) < .1
+    st = edit.Stroke(lv)
+    roads.conform(st, r, T5, 4, 12)
+    assert abs(lv.height_at(-50, 30) - 48) < .25 and abs(lv.height_at(50, -10) - 45) < .25
+    assert (lv.height[:60] == h0[:60]).all()
+    # points added and removed keep the heights of the others
+    q = r.with_pts(r.pts[:2] + ((0, 5),) + r.pts[2:], r.high[:2] + (None,) + r.high[2:])
+    assert q.high == (None, 48.0, None, 45.0, None) and r.with_pts([(p[0] + 1, p[1]) for p in r.pts]).high == r.high
+    assert r.with_high(1, None).with_high(2, None).high == ()
+
+
+def test_heights_are_saved(tmp_path):
+    lv = level.blank(tmp_path / "test_map", 257, 2)
+    lv.height[:] = 40
+    level.save(lv, tmp_path / "bk0")
+    r = roads.new_road("road_1", T5.name, [(-50, 0), (0, 10), (50, 0)]).with_high(1, 44.5)
+    bk = level.Backup(tmp_path / "bk", lv.path)
+    roads.export(lv, [r], {T5.name.lower(): T5}, bk)
+    (b,) = roads.load_state(lv)
+    assert b.high == (None, 44.5, None) and not b.changed and "/44.5/" in (lv.path / roads.SPLINES).read_text("latin-1")
+    b = roads.replace(b, high=())
+    assert b.changed
+    roads.export(lv, [b], {T5.name.lower(): T5}, bk)
+    assert roads.load_state(lv)[0].high == ()

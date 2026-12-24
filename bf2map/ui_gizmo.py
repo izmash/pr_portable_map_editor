@@ -20,7 +20,7 @@ class Gizmo:
     """pivot: środek, euler: obrót zaznaczenia (yaw, pitch, roll), local: osie obiektu zamiast osi mapy."""
 
     def __init__(self, view):
-        self.view, self.mode, self.local = view, MOVE, False
+        self.view, self.mode, self.local, self.always = view, MOVE, False, False      # always: also with objects hidden
         self.pivot, self.euler = None, (0.0, 0.0, 0.0)
         self.hot = self.held = None
         self.text = ""

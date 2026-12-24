@@ -95,6 +95,7 @@ class Level:
     geo: tuple[float, float] | None = None     # środek mapy w prawdziwym świecie (szer., dł.)
     over: np.ndarray | None = None              # numery materiałów overgrowth i undergrowth (bf2map/growth.py)
     under: np.ndarray | None = None
+    even: bool = False                          # rośliny bez pustych miejsc: grass.density() i overgrowth_compile.even()
     dirty: set[str] = field(default_factory=set)
     dirty_tiles: dict[str, set[tuple[int, int]]] = field(
         default_factory=lambda: {"color": set(), "weights": set()})

@@ -83,6 +83,7 @@ def test_clear_line(lv):
 
 
 def test_save_and_reload(lv, tmp_path):
+    assert lv.even                                                # a new map starts with even density
     g = G.load(lv)
     src = G.Mat("las", 9, [("s", {"geometry": "fir_tall", "density": "4", "normalScale": "0", "rotationScale": "0",
                                   "minRadiusToSame": "0.2", "minRadiusToOthers": "0.2"})])
@@ -125,3 +126,50 @@ def test_trees_stand_where_the_game_puts_them():
         assert abs(v + m.anchor(n)[1]) < 0.05, n
     y = np.concatenate([v[:, 1] for v, _ in m.get("fir_tall")])
     assert 25 < y.max() < 28 and -11 < y.min() < -9         # model 37 m, z czego 10 m korzeni pod ziemią
+
+
+class Plants:
+    """Stand-in for growth.Meshes: trees with a crown of 3 m and a small far model."""
+    def __init__(self):
+        self._lod_size = {k: (20, 10, 30, 15) for k in ("oak", "fir")}
+
+    radius = staticmethod(lambda geo: 3.0)
+    anchor = staticmethod(lambda geo: np.zeros(3))
+
+
+def test_small_woods_are_not_empty(lv, tmp_path):
+    from bf2map.overgrowth_compile import Forest
+    d = {"density": "8", "normalScale": "0", "rotationScale": "0", "minRadiusToSame": "0.2", "minRadiusToOthers": "0.2"}
+    wood = G.Mat("wood", 4, [("a", {"geometry": "oak", **d}), ("b", {"geometry": "fir", **d})])
+    g = G.Growth([wood], "Overgrowth.viewDistance 850\n")
+    n = 1025
+    lv.over = np.zeros((n, n), np.uint8)
+    lv.over[40:70, 40:70] = 4                                     # 60 x 60 m
+    lv.over[600:604, 100:300] = 4                                 # a belt 8 m wide
+    lv.over[800:1000, 700:900] = 4                                # a big one, good as it is
+    spots = {"small": (60 * 60, (-950, -880, -950, -880)), "belt": (400 * 8, (-830, -420, 170, 190)), "big": (400 * 400, (370, 790, 570, 990))}
+
+    def per_ha(fill):
+        T = [t for *_, q in Forest().patches(lv.over, 2.0, g, Plants(), fill) for t in q]
+        P = np.array([(t[1], t[2]) for t in T])
+        inside = lambda b: ((P[:, 0] > b[0]) & (P[:, 0] < b[1]) & (P[:, 1] > b[2]) & (P[:, 1] < b[3])).sum()
+        assert sum(inside(b) for _, b in spots.values()) == len(P)    # nothing outside the painted ground
+        return {k: inside(b) / a * 1000 for k, (a, b) in spots.items()}
+    old, new = per_ha(False), per_ha(True)
+    assert old["small"] < 8 and old["belt"] < 5
+    assert 12 < new["small"] < 21 and 12 < new["belt"] < 21 and abs(new["big"] - old["big"]) < 1.5
+
+    # the file has a filling set, the editor does not show it
+    G_ = {"over": g, "under": G.Growth([], "")}
+    painted, lv.even = lv.over.copy(), True
+    lv.dirty = {"over", "over_def"}
+    G.save(lv, G_, level.Backup(tmp_path / "bk", lv.path), meshes=Plants())
+    text = (lv.path / "Overgrowth" / "Overgrowth.con").read_text("latin-1")
+    assert "addMaterial wood_fill 15" in text and 15 in np.fromfile(lv.path / "Overgrowth" / "Overgrowth.raw", np.uint8)
+    lv.over = None
+    back = G.load(lv)["over"]
+    assert [m.name for m in back.mats] == ["wood"] and (lv.over == painted).all() and lv.even
+    lv.over[:] = 0                                                # nothing painted, so the copy goes away
+    lv.dirty = {"over"}
+    G.save(lv, {"over": back, "under": G_["under"]}, level.Backup(tmp_path / "bk", lv.path), meshes=Plants())
+    assert "_fill" not in (lv.path / "Overgrowth" / "Overgrowth.con").read_text("latin-1")

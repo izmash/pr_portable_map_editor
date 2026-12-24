@@ -197,7 +197,7 @@ class Saving:
             if tiles:
                 compiler.mark(lv, "textures", *tiles)
         kinds = {k for k, n in (("over", "overgrowth"), ("under", "undergrowth")) if n in parts}
-        done = growth.save(lv, self.growth, bk, kinds)
+        done = growth.save(lv, self.growth, bk, kinds, self.meshes)
         if "overgrowth" in parts:
             if "over_def" in D:
                 compiler.mark(lv, "overgrowth")
@@ -211,6 +211,9 @@ class Saving:
                 roads.relink(self.roads, self.road_disk)
                 r = roads.export(lv, self.roads, self.templates, bk, moved, set(self.road_disk), junctions.holes(shapes))
                 road_msg += f" Roads: {r['count']} meshes."
+                wait = [q.name for q in self.roads if q.raised]
+                if wait:
+                    road_msg += " In the game these still lie on the old terrain, because it is not fitted to them: " + ", ".join(wait[:5]) + ("…" if len(wait) > 5 else "") + "."
                 if r["skipped"]:
                     road_msg += " Without a mesh (no template or outside the map): " + ", ".join(r["skipped"]) + "."
             if junc_work:

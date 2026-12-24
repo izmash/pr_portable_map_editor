@@ -7,6 +7,7 @@ Zasady odczytane z map Project Reality:
 """
 from __future__ import annotations
 
+import json
 import re
 import struct
 import time
@@ -18,6 +19,7 @@ import numpy as np
 from . import edit
 from .level import Backup, Level
 
+HEIGHTS = "Editor/bf2pme_road_heights.json"
 SPLINES, ROADS, COMPILED = "Editor/Splines.con", "Editor/Roads.con", "CompiledRoads.con"
 
 
@@ -91,6 +93,7 @@ class Road:
     prio: int = 0
     fade: tuple[float, float] = (3.0, 3.0)     # metry zanikania na początku i końcu
     spline: int = 0                            # numer krzywej w plikach mapy, 0 = nowa
+    high: tuple[float | None, ...] = ()        # heights set by hand for pts, None: on the ground. Until the terrain is fitted
     saved: "Road | None" = field(default=None, repr=False, compare=False)   # stan z pliku
 
     @property
@@ -106,16 +109,27 @@ class Road:
     def changed(self) -> bool:
         return self.saved is None or self != self.saved
 
+    @property
+    def raised(self) -> bool:
+        """Waits for the terrain to be fitted to the heights of its points."""
+        return any(h is not None for h in self.high)
+
+    def with_high(self, i: int, h: float | None) -> "Road":
+        q = list(self.high) or [None] * len(self.pts)
+        q[i] = h
+        return replace(self, high=tuple(q) if any(v is not None for v in q) else ())
+
     def copy(self) -> "Road":
         return replace(self)
 
-    def with_pts(self, pts) -> "Road":
-        """Kopia o nowych punktach. Punkty kierunkowe idą za końcami drogi."""
+    def with_pts(self, pts, high=None) -> "Road":
+        """Kopia o nowych punktach. Punkty kierunkowe idą za końcami drogi. high: wysokości, gdy zmienia się liczba punktów."""
         P = [tuple(map(float, p)) for p in pts]
         old = self.pts
         head = self.ctrl[0] if old and P[:2] == list(old[:2]) else _lead(P[0], P[1])
         tail = self.ctrl[-1] if old and P[-2:] == list(old[-2:]) else _lead(P[-1], P[-2])
-        return replace(self, ctrl=(head, *P, tail))
+        high = tuple(self.high if high is None else high)
+        return replace(self, ctrl=(head, *P, tail), high=high if len(high) == len(P) and any(h is not None for h in high) else ())
 
 
 def _lead(end, prev, dist=2.0):
@@ -139,6 +153,11 @@ def unique_name(roads: list[Road]) -> str:
 
 def curve(ctrl, step: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
     """Gęsta linia środkowa: punkty (k, 2) i długość łuku (k,)."""
+    return _curve(ctrl, step)[:2]
+
+
+def _curve(ctrl, step: float):
+    """curve() i numery wierszy, w których droga przechodzi przez swoje punkty."""
     C = np.asarray(ctrl, float)
     out = []
     for a, b, c, d in zip(C[:-3], C[1:-2], C[2:-1], C[3:]):
@@ -147,8 +166,9 @@ def curve(ctrl, step: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
         out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
     P = np.concatenate(out + [C[-2:-1]])
     keep = np.r_[True, np.hypot(*np.diff(P, axis=0).T) > 1e-6]
+    at = np.maximum(np.cumsum(keep)[np.cumsum([0] + [len(q) for q in out])] - 1, 0)
     P = P[keep]
-    return P, np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
+    return P, np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))], at
 
 
 def ribbon(r: Road, t: Template, max_len: float = 8.0, max_turn: float = 3.0):
@@ -188,8 +208,9 @@ def tight_turn(r: Road, t: Template) -> bool:
     return bool(np.abs(np.gradient(a, s))[1:-1].max() * t.width / 2 > 1)
 
 
-def preview(r: Road, t: Template) -> np.ndarray:
-    """Trójkąty do podglądu 3D: x, z, u0, v0, u1, v1, alfa. Wysokość dokłada karta graficzna."""
+def preview(r: Road, t: Template, lv: Level | None = None, smooth: float = 12.0) -> np.ndarray:
+    """Trójkąty do podglądu 3D: x, z, u0, v0, u1, v1, alfa. Wysokość dokłada karta graficzna,
+    a przy punktach ustawionych ręcznie jest w ósmej kolumnie."""
     rb = ribbon(r, t, 1.5) if r.usable else None
     if rb is None:
         return np.zeros((0, 7), np.float32)
@@ -202,8 +223,12 @@ def preview(r: Road, t: Template) -> np.ndarray:
     U, S = np.broadcast_to(f, xz.shape[:2]), np.broadcast_to(s[:, None] / t.width, xz.shape[:2])
     A = np.broadcast_to(a[:, None], xz.shape[:2])
     V = np.concatenate([xz, np.stack([t.u(U, 0), S * v0, t.u(U, 1), S * v1, A], -1)], -1).astype(np.float32)
+    if r.raised and lv is not None:
+        P, along, at = _curve(r.ctrl, 1.0)
+        y = np.interp(s, along, grade(lv, r, P, along, at, smooth))
+        V = np.concatenate([V, np.broadcast_to(y[:, None, None], (*V.shape[:2], 1)).astype(np.float32)], -1)
     q = [V[:-1, :-1], V[1:, :-1], V[:-1, 1:], V[:-1, 1:], V[1:, :-1], V[1:, 1:]]
-    return np.stack(q, 2).reshape(-1, 7)
+    return np.stack(q, 2).reshape(-1, V.shape[-1])
 
 
 # ---------------------------------------------------------------- kompilacja
@@ -402,6 +427,30 @@ def profile(lv: Level, P, s, smooth: float) -> np.ndarray:
     return np.interp(s, q, np.convolve(pad, g / g.sum(), "valid") + line)
 
 
+def grade(lv: Level, r: Road, P, s, at, smooth: float) -> np.ndarray:
+    """Height along the road that the terrain is fitted to. at: rows of P with the points of the road.
+
+    Between two points set by hand the road runs evenly, elsewhere it follows the smoothed terrain."""
+    base = profile(lv, P, s, smooth)
+    if not r.raised:
+        return base
+    S, G = s[at], base[at]
+    H = np.array([g if h is None else h for h, g in zip(r.high, G)])
+    d = np.diff(H) / np.maximum(np.diff(S), 1e-6)
+    m = np.r_[d[0], [2 * a * b / (a + b) if a * b > 0 else 0.0 for a, b in zip(d[:-1], d[1:])], d[-1]]    # no humps between points
+    y = base.copy()
+    for i in range(len(at) - 1):
+        q = np.s_[at[i]:at[i + 1] + 1]
+        w = max(S[i + 1] - S[i], 1e-6)
+        t = (s[q] - S[i]) / w
+        a = t * t * (3 - 2 * t)
+        if r.high[i] is not None and r.high[i + 1] is not None:
+            y[q] = H[i] + (H[i + 1] - H[i]) * a + w * (m[i] * t * (1 - t) ** 2 - m[i + 1] * t * t * (1 - t))
+        else:
+            y[q] = base[q] + (H[i] - G[i]) * (1 - a) + (H[i + 1] - G[i + 1]) * a
+    return y
+
+
 def conform(st: edit.Stroke, r: Road, t: Template, shoulder: float = 4.0, smooth: float = 12.0,
             lock: np.ndarray | None = None):
     """Wyrównuje teren w poprzek drogi, wygładza wzdłuż i łagodzi pobocza.
@@ -409,13 +458,13 @@ def conform(st: edit.Stroke, r: Road, t: Template, shoulder: float = 4.0, smooth
     lock: wierzchołki zajęte przez ważniejsze drogi. Nie są ruszane, a ta droga dochodzi do ich poziomu.
     """
     lv = st.lv
-    P, s = curve(r.ctrl, 1.0)
+    P, s, at = _curve(r.ctrl, 1.0)
     core = t.width / 2 + lv.scale * 0.75          # wierzchołki tuż za brzegiem też muszą być równe
     w = _along(P, s, core + shoulder, lv.n, lv.scale, lv.half, 0.0)
     if w is None:
         return None
     r0, r1, c0, c1, D, S = w
-    prof = profile(lv, P, s, smooth)
+    prof = grade(lv, r, P, s, at, smooth)
     if lock is not None:
         g = np.clip(np.rint((P + lv.half) / lv.scale).astype(int), 0, lv.n - 1)
         near = lock[g[:, 1], g[:, 0]]
@@ -520,6 +569,10 @@ _MESH_ID = re.compile(r"[\\/]([^\\/\s]+)_compiled\.mesh", re.I)
 def load_state(lv: Level) -> list[Road]:
     """Wczytuje drogi z plików BF2Editora."""
     spl = {}
+    try:
+        heights = dict(json.loads((lv.path / HEIGHTS).read_text("utf-8")))
+    except (OSError, ValueError, TypeError):
+        heights = {}
     for b in _blocks(_text(lv.path / SPLINES), _REM):
         m = _SPLINE_ID.search(b)
         if m:
@@ -534,6 +587,9 @@ def load_state(lv: Level) -> list[Road]:
                 for k in ("Start", "End")]
         p = re.search(r"Road\.Prio\s+(-?\d+)", b, re.I)
         r = Road(m[1], m[3], spl.get(int(m[2]), ()), int(p[1]) if p else 0, tuple(fade), int(m[2]))
+        h = heights.get(r.name)
+        if h and len(h) == len(r.pts):
+            r.high = tuple(None if v is None else float(v) for v in h)
         r.saved = r.copy()
         out.append(r)
     return out
@@ -542,6 +598,8 @@ def load_state(lv: Level) -> list[Road]:
 def _spline_text(lv: Level, r: Road) -> str:
     C = np.asarray(r.ctrl)
     y = surface(lv, C[:, 0], C[:, 1])
+    if r.raised:
+        y[1:-1] = [g if h is None else h for h, g in zip(r.high, y[1:-1])]
     pts = "".join(f"SplineManager.AddControlPoint {x:.6g}/{h:.6g}/{z:.6g}\n" for (x, z), h in zip(C, y))
     return (f"rem ** [Spline] - {r.spline} **\nSplineManager.CreateInstance\nSplineManager.SetId {r.spline}\n"
             f"SplineManager.SetControlPointSnapModes 1\nSplineManager.setLineWidth 0.3\n"
@@ -678,6 +736,10 @@ def export(lv: Level, roads: list[Road], templates: dict[str, Template], bk: Bac
     for f, blocks, ident, new in ((SPLINES, S, sid, newS), (ROADS, R, rid, newR), (COMPILED, C, cid, newC)):
         if new:
             _write(bk, p / f, _merge(blocks, ident, new))
+    high = {r.name: list(r.high) for r in roads if r.raised}
+    if high or (p / HEIGHTS).exists():
+        (p / HEIGHTS).parent.mkdir(parents=True, exist_ok=True)
+        bk.keep(p / HEIGHTS).write_text(json.dumps(high), "utf-8")
     init = _text(p / "Init.con")
     if newC and init and not re.search(r"(?im)^\s*run\s+/?CompiledRoads\.con", init):
         m = re.search(r"(?im)^else\s*$.*?^run\s+Terrain\.con[^\n]*\n", init, re.S)

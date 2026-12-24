@@ -34,6 +34,7 @@ from .ui_sky import SkyTools
 from .ui_plants import PlantThumbs, plant_key, plant_keys
 from .ui_preview import AreaPreview
 from .ui_roads import BIG, PictureBox, RoadBox, Thumbs
+from .ui_gizmo import Gizmo
 from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPage, bold_keys, fit, group, icon
 from .ui_palette import Palette
 from .ui_save import Saving
@@ -68,8 +69,8 @@ TOOLS = [("raise", "Raise / lower", "Left button raises, with Ctrl lowers."),
          ("color", "Paint colour", "Tints the colormap. Ctrl + click picks a colour from the terrain."),
          ("road", "Draw road", ("Click point after point. Double-click or Enter finishes, Backspace removes a point, Esc "
                                       "cancels.")),
-         ("roadedit", "Edit road", ("Click a road to select it, then drag its points. Ctrl + click on the road adds a "
-                                           "point, on a point removes it. Delete removes the road.")),
+         ("roadedit", "Edit road", ("Click a road to select it, then a point and move it with the arrows, also up and down. The terrain changes only when "
+                                           "you press Enter. Ctrl + click on the road adds a point, on a point removes it. Delete removes the road.")),
          ("junction", "Junction", "Click where roads meet. Click an existing junction to change it. Delete removes it."),
          ("field", "Paint field with clumps", "Adds clumps to the selected field, with Ctrl removes them."),
          ("poly", "Outline field", "Click the corners, double-click or Enter fills the field. Esc cancels."),
@@ -812,6 +813,7 @@ class MainWindow(QMainWindow, Saving):
         self.roads: list[roads.Road] = []
         self.road_disk: dict[str, roads.Road] = {}
         self.road_pts, self.held, self._ribbons, self._filling = [], None, {}, False
+        self.road_pt, self.road_giz, self.road_drag = None, None, None      # numer wybranego punktu drogi, jego uchwyty i trwające przeciąganie
         self.h_saved = None
         self.junctions: list[junctions.Junction] = []
         self.junc_disk, self._shapes, self._looks, self.junc_sel = {}, {}, {}, None
@@ -1154,7 +1156,7 @@ class MainWindow(QMainWindow, Saving):
         self.road_view = QLabel(alignment=Qt.AlignCenter)
         f.addRow(self.road_view)
         box = QWidget()
-        self.road_new = Fold(self, "What to do with a new road", box)
+        self.road_new = Fold(self, "Junctions and ground under the road", box)
         f.addRow(self.road_new)
         g = QFormLayout(box)
         extra = QWidget()
@@ -1175,12 +1177,15 @@ class MainWindow(QMainWindow, Saving):
         g.addRow(self.road_junc)
         self.road_clear = QCheckBox("Remove trees and grass from under the road")
         self.road_clear.setChecked(True)
-        g.addRow(self.road_clear)
+        self.road_now = QCheckBox("Change the ground as soon as the road is drawn")
+        self.road_now.setToolTip("Turned off, a new road lies on the map as it is. “Edit road” moves its points, and the ground\n"
+                                 "changes when you confirm with “Fit the terrain to this road”.")
         self.road_level = QCheckBox("Level the terrain under the road")
         self.road_paint = QCheckBox("Paint detail and colour under the road")
         self.road_level.setChecked(True), self.road_paint.setChecked(True)
         self.shoulder, self.road_smooth = spin(4, 0, 50, 1, 1, " m"), spin(12, 0, 100, 1, 0, " m")
         self.road_layer = QComboBox()
+        g.addRow(self.road_now)
         g.addRow(self.road_level)
         g.addRow("Shoulder width", self.shoulder)
         g.addRow("Smoothing along the road", self.road_smooth)
@@ -1188,9 +1193,27 @@ class MainWindow(QMainWindow, Saving):
         g.addRow("Detail", self.road_layer)
         self.road_band = spin(70, 10, 300, 5, 0, "% of road")
         g.addRow("Painting width", self.road_band)
+        g.addRow(self.road_clear)
         f = self.road_form
-        self.b_fit = QPushButton("Fit the terrain to this road", clicked=self.road_terrain)
-        self.b_fit.setToolTip("Levels and paints the ground using the settings from “What to do with a new road”")
+        box = self.pt_box = QWidget()
+        q = QFormLayout(box)
+        q.setContentsMargins(0, 0, 0, 0)
+        self.pt_info = QLabel(wordWrap=True, objectName="hint")
+        q.addRow(self.pt_info)
+        self.pt_high = spin(0, 0, 9999, 0.1, 2, " m")
+        self.pt_high.setKeyboardTracking(False)
+        self.pt_high.valueChanged.connect(self._point_height)
+        q.addRow("Height of the point", self.pt_high)
+        self.b_ground = QPushButton("On the ground", clicked=lambda: self._point_height(None))
+        self.b_ground.setToolTip("The selected point follows the terrain again")
+        self.b_slope = QPushButton("Even slope", clicked=self.road_slope)
+        self.b_slope.setToolTip("Sets the heights of all points so that the road climbs evenly from its start to its end")
+        r = QHBoxLayout()
+        r.addWidget(self.b_ground), r.addWidget(self.b_slope)
+        q.addRow(r)
+        f.addRow(self.pt_box)
+        self.b_fit = QPushButton("Fit the terrain to this road (Enter)", clicked=self.road_terrain)
+        self.b_fit.setToolTip("Raises or lowers the ground to the road, and paints it and removes plants, as set in “Junctions and ground under the road”")
         self.b_delroad = QPushButton("Delete this road", clicked=self.del_road)
         f.addRow(self.b_fit)
         f.addRow(self.b_delroad)
@@ -1277,6 +1300,10 @@ class MainWindow(QMainWindow, Saving):
         r.addWidget(QPushButton("Edit plants…", clicked=self.edit_plants))
         r.addWidget(QPushButton("Delete set", clicked=self.del_plants))
         f.addRow(r)
+        self.even = QCheckBox("Even density, no empty spots", clicked=self._even_changed)
+        self.even.setToolTip("The game leaves small or narrow woods half empty and drops rare grass. Turned on, the map is saved so that every painted\n"
+                             "spot gets the density you set. Your sets stay as they are. Applies to trees and grass on the whole map.")
+        f.addRow(self.even)
         box = QWidget()
         f.addRow(Fold(self, "Avoiding roads and fields", box))
         g = QFormLayout(box)
@@ -1456,6 +1483,11 @@ class MainWindow(QMainWindow, Saving):
         if old and old is not new:
             old.leave()
         self.tool, self.poly, self.ramp_a, self.road_pts, self.held = k, [], None, [], None
+        self.road_pt = self.road_drag = None
+        if old is None:
+            self.view.gizmo = None
+        if new is None:
+            self.view.sky_clicks = k == "roadedit"                  # uchwyt punktu może być na tle nieba
         self.view.lines = []
         self.tool_btns[k].setChecked(True)
         self.view.brush_visible = k in new.BRUSH if new else k not in ("poly", "road", "roadedit", "trench", "junction")
@@ -1477,9 +1509,8 @@ class MainWindow(QMainWindow, Saving):
         paints = k in ("raise", "smooth", "flatten", "noise", "layer", "color")
         self.brush_box.layout().setRowVisible(self.strength, paints)
         self.brush_box.layout().setRowVisible(self.hard, paints or k in ("ramp", "over", "under"))
-        for q in (self.road_list, self.b_fit, self.b_delroad):
+        for q in (self.road_list, self.pt_box, self.b_fit, self.b_delroad):
             self.road_form.setRowVisible(q, k == "roadedit")
-        self.road_form.setRowVisible(self.road_new, k == "road")
         self.field_form.setRowVisible(self.margin, k == "poly")
         self.trench_pts, self.junc_sel = [], None
         self.where_box.setVisible(k in ("layer", "over", "under"))
@@ -1878,6 +1909,11 @@ class MainWindow(QMainWindow, Saving):
                 self._trench_lines(p)
             if self.road_pts:
                 self._draw_roads(self._snapped(*p))
+            if self.tool == "roadedit" and self.view.gizmo and not self.road_drag:
+                hot = self.road_giz.find(QPointF(self.view._last))
+                if hot != self.road_giz.hot:
+                    self.road_giz.hot = hot
+                    self.view.update()
             if self.tool in self.owner:
                 self.owner[self.tool].hover(p)
 
@@ -1954,8 +1990,12 @@ class MainWindow(QMainWindow, Saving):
         if self.tool in self.owner:
             self.owner[self.tool].drag(x, z, dt)
             return
+        if self.road_drag:
+            self._drag_handle()
+            return
         if self.held:
-            self._move_point(x, z)
+            if not np.isnan(x):
+                self._move_point(x, z)
             return
         if self.stroke is None:
             return
@@ -2015,6 +2055,11 @@ class MainWindow(QMainWindow, Saving):
         if self.tool in self.owner:
             self.owner[self.tool].release()
             return
+        if self.road_drag:
+            before, self.road_drag = self.road_drag["before"], None
+            self.road_giz.held, self.road_giz.text = None, ""
+            self._road_push(before)
+            return
         if self.held:
             before, self.held = self.held[2], None
             self._road_push(before)
@@ -2036,7 +2081,7 @@ class MainWindow(QMainWindow, Saving):
         self._title()
 
     def _undo(self, undo):
-        if self.stroke or self.held or not self.lv:
+        if self.stroke or self.held or self.road_drag or not self.lv:
             return
         st = self.history.undo() if undo else self.history.redo()
         if st is None:
@@ -2160,7 +2205,7 @@ class MainWindow(QMainWindow, Saving):
         self.road_list.clear()
         for r in self.roads:
             n = roads.curve(r.ctrl, 4)[1][-1] if r.usable else 0
-            self.road_list.addItem(f"{r.name}  ·  {r.template}  ·  {n:.0f} m")
+            self.road_list.addItem(f"{r.name}  ·  {r.template}  ·  {n:.0f} m" + ("  ·  terrain not fitted" if r.raised else ""))
         self.road_list.setCurrentRow(min(max(row, 0), len(self.roads) - 1))
         self.road_list.blockSignals(False)
         fit(self.road_list, 3, 9)
@@ -2175,6 +2220,7 @@ class MainWindow(QMainWindow, Saving):
             self._filling = False
             self._show_road_type()
         self._draw_roads()
+        self._point_panel()
 
     def _goto_road(self, *_):
         r = self._road()
@@ -2198,10 +2244,13 @@ class MainWindow(QMainWindow, Saving):
             todo.append((roads.new_road(" new", t.name, P, prio=99), False))
         for r, sel in todo:
             t, key = self._tpl(r), (r.ctrl, r.template, r.fade)
+            if r.raised:                                # wysokość zależy też od terenu między punktami
+                C = np.asarray(r.ctrl)
+                key += r.high, self.lv.height_at(C[:, 0], C[:, 1]).tobytes(), self.road_smooth.value()
             if t and r.usable:
                 old = self._ribbons.get(r.name)
                 if old is None or old[0] != key:
-                    self._ribbons[r.name] = old = key, roads.preview(r, t)
+                    self._ribbons[r.name] = old = key, roads.preview(r, t, self.lv, self.road_smooth.value())
                 data[r.name] = r.template.lower(), r.prio, old[1], sel
         for i, (j, sh) in enumerate(self._junction_shapes().items()):
             data[f"\0{i}"] = sh.t.name.lower(), sh.prio, self._shapes[j][2], j == self.junc_sel
@@ -2217,12 +2266,18 @@ class MainWindow(QMainWindow, Saving):
         elif self.tool in ("road", "roadedit"):
             show = self.road_pts if self.tool == "road" else (list(cur.pts) if cur and cur.usable else [])
             at = lambda q: np.array([[x, float(self.lv.height_at(x, z)) + 0.3, z] for x, z in q]).reshape(-1, 3)
-            self.view.marks = [(at(show), (1, .8, .2, 1), 11.0)] if show else []
+            top = self._points(cur) if cur and cur.usable else at(show)
+            self.view.marks = [(top, (1, .8, .2, 1), 11.0)] if show else []
             self.view.lines = []
             if cur and cur.usable:
-                c = roads.curve(cur.ctrl, 3)[0]
-                self.view.lines = [(np.stack([c[:, 0], self.lv.height_at(c[:, 0], c[:, 1]) + 0.3, c[:, 1]], 1),
-                                    (1, .8, .2, 1), False)]
+                c, s, k = roads._curve(cur.ctrl, 3)
+                y = roads.grade(self.lv, cur, c, s, k, self.road_smooth.value()) if cur.raised else self.lv.height_at(c[:, 0], c[:, 1])
+                self.view.lines = [(np.stack([c[:, 0], y + 0.3, c[:, 1]], 1), (1, .8, .2, 1), False)]
+                self.view.lines += [(np.stack([a, b]), (.45, .85, 1, 1), False)          # od punktu do ziemi
+                                    for a, b, h in zip(top, at(show), cur.high) if h is not None]
+                if self.road_pt is not None and self.road_pt < len(top):
+                    self.view.marks.append((top[self.road_pt:self.road_pt + 1], (.45, .85, 1, 1), 14.0))
+            self._road_handles(cur)
         elif self.tool not in self.owner:
             self.view.marks = []
         self.view.update()
@@ -2238,15 +2293,23 @@ class MainWindow(QMainWindow, Saving):
                            prio=int(self.road_prio.value()), fade=(self.fade_a.value(), self.fade_b.value()))
         before, st = list(self.roads), edit.Stroke(self.lv)
         self.roads.append(r)
-        self._shape_under(st, r, t, self.road_level.isChecked(), self.road_paint.isChecked())
+        now = self.road_now.isChecked()
+        if now:
+            self._shape_under(st, r, t, self.road_level.isChecked(), self.road_paint.isChecked())
         before_j = list(self.junctions)
         if self.road_junc.isChecked():
-            self._add_junctions(st, r.name)
-        if self.road_clear.isChecked():
-            self._cleared(growth.clear_line(st, roads.curve(r.ctrl, 2.0)[0], t.width / 2 + self.avoid_m.value()))
+            self._add_junctions(st, r.name, now and self.road_level.isChecked())
+        if now:
+            self._clear_under(st, r, t)
         self._road_push(before, st, len(self.roads) - 1, before_j)
         warn = " The bend is tighter than the road is wide." if roads.tight_turn(r, t) else ""
+        if not now:
+            warn += " The ground is as it was. Edit road moves the points, Enter fits the terrain."
         self.statusBar().showMessage(f"{r.name}: {roads.curve(r.ctrl)[1][-1]:.0f} m, {t.name}.{warn}")
+
+    def _clear_under(self, st, r, t):
+        if self.road_clear.isChecked():
+            self._cleared(growth.clear_line(st, roads.curve(r.ctrl, 2.0)[0], t.width / 2 + self.avoid_m.value()))
 
     def _shape_under(self, st, r, t, terrain, paint):
         if terrain:
@@ -2295,10 +2358,121 @@ class MainWindow(QMainWindow, Saving):
         if t is None or not r.usable:
             self.statusBar().showMessage("First select a road from the list")
             return
-        st = edit.Stroke(self.lv)
+        st, before = edit.Stroke(self.lv), list(self.roads)
         self._shape_under(st, r, t, True, self.road_paint.isChecked())
-        self._road_push(list(self.roads), st)
-        self.statusBar().showMessage("Fitted the terrain to road {0}".format(r.name))
+        self._clear_under(st, r, t)
+        if r.raised:                                    # teren jest już na wysokości punktów, więc droga znów leży na nim
+            self._replace_road(r, roads.replace(r, high=()))
+        for j, sh in self._junction_shapes().items():
+            if roads.nearest(r, j.x, j.z)[0] < t.width / 2 + 1:
+                self._inv("height", junctions.level_ground(st, sh, self.shoulder.value()))
+        self._road_push(before, st)
+        self.statusBar().showMessage("Fitted the terrain to road {0}. Ctrl+Z undoes it.".format(r.name))
+
+    # ---- punkty drogi ----
+    def _points(self, r) -> np.ndarray:
+        """Miejsca punktów drogi w przestrzeni."""
+        P = np.asarray(r.pts, float)
+        y = self.lv.height_at(P[:, 0], P[:, 1]) + 0.3
+        for i, h in enumerate(r.high):
+            if h is not None:
+                y[i] = h
+        return np.column_stack([P[:, 0], y, P[:, 1]])
+
+    def _road_handles(self, r):
+        """Uchwyty przy wybranym punkcie."""
+        i = self.road_pt
+        if self.tool != "roadedit" or r is None or not r.usable or i is None or i >= len(r.pts):
+            self.road_pt = None
+            if self.tool in ("road", "roadedit"):
+                self.view.gizmo = None
+            return
+        if self.road_giz is None:
+            self.road_giz = Gizmo(self.view)
+            self.road_giz.always = True
+        self.road_giz.pivot = self._points(r)[i]
+        self.view.gizmo = self.road_giz
+
+    def _point_panel(self):
+        r, i = self._road(), self.road_pt
+        on = r is not None and r.usable and i is not None and i < len(r.pts)
+        for w in (self.pt_high, self.b_ground):
+            w.setEnabled(on)
+        self.b_slope.setEnabled(r is not None and r.usable)
+        t = "Click a point of the road, then pull its arrows or type a height."
+        if on:
+            y = self._points(r)[i][1]
+            d = y - float(self.lv.height_at(*r.pts[i]))
+            up = r.high[i] is not None if r.high else False
+            t = f"Point {i + 1} of {len(r.pts)}: " + (f"{abs(d):.2f} m {'above' if d >= 0 else 'below'} the ground." if up else "on the ground.")
+            self.pt_high.blockSignals(True)
+            self.pt_high.setValue(y if up else y - 0.3)
+            self.pt_high.blockSignals(False)
+        if r is not None and r.raised:
+            t += " The terrain is not fitted yet: press Enter."
+        self.pt_info.setText(t)
+
+    def _point_height(self, h):
+        r, i = self._road(), self.road_pt
+        if r is None or i is None:
+            return
+        before = list(self.roads)
+        self._replace_road(r, r.with_high(i, h))
+        self._road_push(before)
+
+    def road_slope(self):
+        r = self._road() if self.lv else None
+        if r is None or not r.usable:
+            return
+        s, y, before = None, self._points(r)[:, 1] - 0.3, list(self.roads)
+        a, b = (h if h is not None else g for h, g in zip((r.high or [None] * len(y))[::len(y) - 1], y[[0, -1]]))
+        _, s, at = roads._curve(r.ctrl, 1.0)
+        self._replace_road(r, roads.replace(r, high=tuple(float(v) for v in np.interp(s[at], [0, s[-1]], [a, b]))))
+        self._road_push(before)
+
+    def _grab_handle(self) -> bool:
+        """Kliknięcie w uchwyt albo w punkt wybranej drogi, liczone na ekranie, bo punkt może wisieć nad ziemią."""
+        r, pos = self._road(), QPointF(self.view._last)
+        if r is None or not r.usable:
+            return False
+        k = self.road_giz.find(pos) if self.view.gizmo else None
+        if k is None:
+            S, ok = self.view.screen(self._points(r))
+            d = np.where(ok, np.hypot(S[:, 0] - pos.x(), S[:, 1] - pos.y()), 1e9)
+            i = int(d.argmin())
+            if d[i] > 11:
+                return False
+            self.road_pt = i
+            self._draw_roads()
+            self._point_panel()
+            if not r.high or r.high[i] is None:
+                self.held = [r, i, list(self.roads)]            # punkt na ziemi idzie za kursorem po terenie
+                return True
+            k = "xz"
+        self.road_giz.grab(k, pos)
+        self.road_drag = {"before": list(self.roads), "road": r, "k": k, "at": self.road_giz.pivot.copy()}
+        self.view.update()
+        return True
+
+    def _drag_handle(self):
+        g, m, i = self.road_giz, self.road_drag, self.road_pt
+        r, p = m["road"], m["at"] + g.moved(QPointF(self.view._last))
+        if m["k"] == "y":
+            new = r.with_high(i, round(max(float(p[1]), 0.0), 3))
+        else:
+            q = self._snapped(float(p[0]), float(p[2]), r) if i in (0, len(r.pts) - 1) else (float(p[0]), float(p[2]))
+            others = r.pts[:i] + r.pts[i + 1:]
+            if min(np.hypot(q[0] - o[0], q[1] - o[1]) for o in others) < 1:
+                return
+            new = r.with_pts(r.pts[:i] + (q,) + r.pts[i + 1:])
+        if new != r:
+            self._replace_road(r, new)
+            m["road"] = new
+            self._point_panel()
+            q = self._points(new)[i]
+            d = q[1] - float(self.lv.height_at(q[0], q[2]))
+            g.text = f"{q[1]:.1f} m, {d:+.1f} m from the ground" if m["k"] == "y" else f"x {q[0]:.1f}   z {q[2]:.1f}"
+            self.view.update()
 
     def del_road(self):
         r = self._road() if self.lv else None
@@ -2308,30 +2482,36 @@ class MainWindow(QMainWindow, Saving):
             self._road_push(before)
 
     def _grab_road(self, x, z):
+        if not self.invert and self._grab_handle() or np.isnan(x):
+            return
         reach = max(float(np.linalg.norm(self.view.eye - [x, float(self.lv.height_at(x, z)), z])) * 0.018, 1.5)
         r, before = self._road(), list(self.roads)
         if r and r.usable:
             d = [np.hypot(p[0] - x, p[1] - z) for p in r.pts]
             i = int(np.argmin(d))
-            if d[i] <= reach:
-                if not self.invert:
-                    self.held = [r, i, before]
-                elif len(r.pts) > 2:
-                    self._replace_road(r, r.with_pts(r.pts[:i] + r.pts[i + 1:]))
+            if self.invert and d[i] <= reach:
+                if len(r.pts) > 2:
+                    self.road_pt = None
+                    self._replace_road(r, r.with_pts(r.pts[:i] + r.pts[i + 1:], r.high[:i] + r.high[i + 1:]))
                     self._road_push(before)
                 return
             dist, p, seg = roads.nearest(r, x, z)
             if self.invert:
                 if dist <= reach + 5:
-                    new = r.with_pts(r.pts[:seg + 1] + ((x, z),) + r.pts[seg + 1:])
+                    new = r.with_pts(r.pts[:seg + 1] + ((x, z),) + r.pts[seg + 1:], r.high and r.high[:seg + 1] + (None,) + r.high[seg + 1:])
+                    self.road_pt = seg + 1
                     self._replace_road(r, new)
                     self.held = [new, seg + 1, before]
                 return
         found = [(roads.nearest(q, x, z)[0], i) for i, q in enumerate(self.roads) if q.usable]
         d, i = min(found, default=(1e9, 0))
         t = self._tpl(self.roads[i]) if found else None
-        if d <= max((t.width if t else 5) / 2, reach):
+        self.road_pt = None
+        if d <= max((t.width if t else 5) / 2, reach) and i != self.road_list.currentRow():
             self.road_list.setCurrentRow(i)
+        else:
+            self._draw_roads()
+            self._point_panel()
 
     def _move_point(self, x, z):
         r, i, _ = self.held
@@ -2365,14 +2545,14 @@ class MainWindow(QMainWindow, Saving):
         self._shapes = cache
         return out
 
-    def _add_junctions(self, st, only=None) -> tuple[int, int]:
+    def _add_junctions(self, st, only=None, level=True) -> tuple[int, int]:
         """Dokłada brakujące skrzyżowania (wszędzie albo przy jednej drodze) i wyrównuje pod nimi teren."""
         new, bad = junctions.find(self.roads, self.templates, self.junc_radius.value(), self.junctions, only)
         self.junctions = self.junctions + new
         sh = self._junction_shapes()
         new = [j for j in new if j in sh]
         self.junctions = [j for j in self.junctions if j in sh or j in self.junc_disk]
-        if self.junc_level.isChecked():
+        if level and self.junc_level.isChecked():
             for j in new:
                 self._inv("height", junctions.level_ground(st, sh[j], self.shoulder.value()))
         return len(new), bad
@@ -2534,7 +2714,9 @@ class MainWindow(QMainWindow, Saving):
         fit(self.mat_list, 2, 6)
         self.growth_info.setText(
             "Trees in the preview stand where they are compiled for the game." if self._kind() == "over" else
-            "Grass clumps are visible up close, from afar only the colour. Their places are approximate, because the game picks them itself.")
+            "Grass clumps are visible up close, from afar only the colour. They stand where the game puts them. "
+            "Holes between clumps? Lower Variation in “Edit plants…”: 0.5 spreads them evenly, 1 at random.")
+        self.even.setChecked(self.lv.even)
         under = self._kind() == "under"
         self.sway_form.setRowVisible(self.sway, under)
         self.sway_form.setRowVisible(self.sway_trees, not under)
@@ -2545,6 +2727,14 @@ class MainWindow(QMainWindow, Saving):
             self.sway.blockSignals(True)
             self.sway.setValue(grass.head(g, "SwayScale", 0.0))
             self.sway.blockSignals(False)
+
+    def _even_changed(self, on):
+        self.lv.even = on
+        self.lv.dirty |= {k + "_def" for k in growth.FILES if self.growth[k].mats}
+        self._trees()
+        self.view.grass_changed()
+        self._title()
+        self.statusBar().showMessage("Even density: save the map to use it in the game" if on else "Density as BF2Editor makes it")
 
     def _plant_icons(self):
         g = self.growth.get(self._kind()) if self.lv else None
@@ -2853,11 +3043,14 @@ class MainWindow(QMainWindow, Saving):
         elif self.tool == "road" and e.key() == Qt.Key_Backspace:
             self.road_pts = self.road_pts[:-1]
             self._draw_roads(self.view.cursor3d if self.road_pts else None)
+        elif self.tool == "roadedit" and done:
+            self.road_terrain()
         elif self.tool == "roadedit" and e.key() == Qt.Key_Delete:
             self.del_road()
         elif self.tool in ("road", "roadedit") and e.key() == Qt.Key_Escape:
-            self.road_pts = []
+            self.road_pts, self.road_pt = [], None
             self._draw_roads()
+            self._point_panel()
         elif e.key() == Qt.Key_Escape:
             self.poly, self.trench_pts = [], []
             self.view.lines = []

@@ -1,7 +1,9 @@
 """Trawa 3D do podglądu: siatki i tekstury undergrowth oraz rozstawienie kęp wokół kamery.
 
-Gra losuje kępy sama, więc miejsca są przybliżone. Przyjmuję, że Density to liczba kęp na metr kwadratowy
-(plik .cfg tego nie opisuje). Siatki .obj i tekstury daje BF2Editor, a brakujące biorę z plików mapy.
+The game cuts the map into small squares (terrain patch / PatchSubdivide) and puts k x k clumps of every plant in each,
+where k is the side of the square times the root of Density, rounded down. Variation then moves each clump by up to that
+part of the spacing. The random numbers start from the number of the square, so the preview can repeat them.
+The .obj meshes and textures come from BF2Editor, missing ones from the files of the map.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from .growth import Growth, grid
 from .level import Level
 
 SUB = "bf2editor/Content/Terrain/Undergrowth"
-TILE = 64.0                                     # co tyle metrów powtarza się losowy wzór kęp
+PRIME, STEP = 2 ** 31 - 1, 24112 * 26143        # the random generator of the game
 FULL = 80.0                                     # metry: dalej rysuję co drugą kępę
 MOST = 160_000                                  # tyle kęp naraz; gęstszą trawę rysuję w mniejszym promieniu
 
@@ -29,6 +31,39 @@ def _num(s, default: float) -> float:
 def head(g: Growth, key: str, default: float) -> float:
     m = re.search(rf"(?im)^\s*{key}\s+(\S+)", g.head)
     return _num(m[1], default) if m else default
+
+
+def squares(lv: Level, g: Growth) -> tuple[int, float]:
+    """(squares along the map, side of a square in metres). Every square gets its own grass."""
+    n = max(getattr(lv, "tiles", 0) or round((lv.n - 1) / 128), 1) * max(int(head(g, "PatchSubdivide", 15.0)), 1)
+    return n, lv.world / n
+
+
+def density(d: dict[str, str], side: float, even: bool = False) -> float:
+    """Clumps per square metre given to the game, which allows 0.01 to 10.
+
+    even: the nearest value that gives the number set by the user. The game rounds clumps per side down, so a plant
+    with 1.9 per side gets 1 clump instead of 3.6, and one below 1 never appears."""
+    v = min(max(_num(d.get("Density"), 1.0), .01), 10.0)
+    if not even:
+        return v
+    x = side * v ** .5
+    k = int(x)
+    if not k or (k + 1) ** 2 - x * x < x * x - k * k:
+        k += 1
+    return min(max((k + .02) ** 2 / side ** 2, .01), 10.0)
+
+
+_POW = np.ones(1, np.uint64)
+
+
+def _powers(n: int) -> np.ndarray:
+    """STEP to the power 1, 2, … n modulo PRIME."""
+    global _POW
+    while len(_POW) <= n:                       # doubling: the second half is the first one times its last power
+        last = int(_POW[-1]) * STEP % PRIME
+        _POW = np.concatenate([_POW, _POW * np.uint64(last) % np.uint64(PRIME)])
+    return _POW[1:n + 1]
 
 
 def set_head(g: Growth, key: str, value: str) -> None:
@@ -69,7 +104,6 @@ class Grass:
     def __init__(self, game: Path):
         d = Path(game) / SUB
         self.files = {f.name.lower(): f for f in d.iterdir()} if d.exists() else {}
-        self.tiles: dict = {}
         self.set_level(None)
 
     def set_level(self, lv: Level | None) -> None:
@@ -158,53 +192,68 @@ class Grass:
             self.images[k] = np.ascontiguousarray(img)
         return self.images[k]
 
-    # ---- rozstawienie
-    def _tile(self, mat: int, i: int, dens: float) -> np.ndarray:
-        """Losowe kępy na kwadracie TILE: x, z, obrót, liczba losowa."""
-        key = mat, i, round(dens, 4)
-        if key not in self.tiles:
-            r = np.random.default_rng([77, mat, i])
-            n = r.poisson(min(max(dens, 0), 12) * TILE * TILE)
-            self.tiles[key] = np.column_stack([r.uniform(0, TILE, (n, 2)), r.uniform(0, 360, n), r.uniform(0, 1, n)]).astype(np.float32)
-        return self.tiles[key]
-
+    # ---- placement
     def place(self, lv: Level, g: Growth, eye, most: int = MOST) -> tuple[float, list]:
-        """(promień, [(typ, (n, 7): x, z, obrót, skala, kolor z terenu, wysokość, kołysanie)])."""
+        """(radius, [(type, (n, 7): x, z, rotation, scale, colour from terrain, height, sway)]), clumps where the game puts them."""
         a = lv.under
         R = min(head(g, "ViewDistance", 100.0), 200.0)
         up = float(eye[1]) - float(lv.height_at(eye[0], eye[2]))
         if a is None or up > R:
             return R, []
         n, step = grid(a, lv)
-        lo, hi = np.floor((np.array([eye[0], eye[2]]) - R) / TILE).astype(int), np.floor((np.array([eye[0], eye[2]]) + R) / TILE).astype(int)
-        tiles = np.stack(np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1)), -1).reshape(-1, 2) * TILE
-        c0, c1 = (np.clip(np.round((np.array([eye[0], eye[2]]) + s * (R + step) + lv.half) / step).astype(int), 0, n) for s in (-1, 1))
-        here = set(np.unique(a[c0[1]:c1[1] + 1, c0[0]:c1[0] + 1]).tolist())
+        N, S = squares(lv, g)
+        c = (np.array([eye[0], eye[2]]) + lv.half) / S
+        lo, hi = np.clip(np.floor(c - R / S), 0, N).astype(int), np.clip(np.floor(c + R / S) + 1, 0, N).astype(int)
+        PX, PZ = (v.ravel() for v in np.meshgrid(np.arange(lo[0], hi[0]), np.arange(lo[1], hi[1])))
+        near = np.hypot(*(np.maximum(np.abs((np.stack([PX, PZ]) + .5) * S - lv.half - np.array([[eye[0]], [eye[2]]])) - S / 2, 0))) < R
+        groups: dict = {}                                       # squares with the same sets draw the same number of times
+        for px, pz in zip(PX[near].tolist(), PZ[near].tolist()):
+            i, j = int(px * S / step), int(pz * S / step)
+            i1, j1 = int(np.ceil((px + 1) * S / step)), int(np.ceil((pz + 1) * S / step))
+            have = np.flatnonzero(np.bincount(a[j:max(j1, j + 1), i:max(i1, i + 1)].ravel(), minlength=1))
+            groups.setdefault(tuple(have.tolist()), []).append((px, pz))
+        got: dict = {}
+        for have, P in groups.items():
+            P = np.array(P)
+            seed = (P[:, 1] * N + P[:, 0]).astype(np.uint64)[:, None]
+            x0, z0, at = (P[:, :1] - N // 2) * S, (P[:, 1:] - N // 2) * S, 0
+            for mi, m in enumerate(g.mats):
+                if m.id not in have or not m.id:
+                    continue
+                for ti, (_, d) in enumerate(m.types):
+                    dens, var = density(d, S, getattr(lv, "even", False)), float(np.clip(_num(d.get("Variation"), 1.0), -1, 1))
+                    k = int(S * dens ** .5)
+                    if not k:
+                        continue
+                    r = (seed * _powers(at + k * k)[at:] % PRIME).astype(np.int64)
+                    at += k * k
+                    bx, bz = r & 255, r >> 8 & 255
+                    if var < 0:
+                        x, z = x0 + bx * S / 256, z0 + bz * S / 256
+                    else:
+                        i = np.arange(k * k)
+                        x = x0 + i % k / k * S + (bx / 128 - 1) * var / dens ** .5
+                        z = z0 + i // k / k * S + (bz / 128 - 1) * var / dens ** .5
+                        x += S * ((x < x0).astype(int) - (x > x0 + S))
+                        z += S * ((z < z0).astype(int) - (z > z0 + S))
+                    x, z, r = x.ravel(), z.ravel(), r.ravel()
+                    i, j = np.floor(x / step).astype(int) + n // 2, np.floor(z / step).astype(int) + n // 2
+                    D = np.hypot(x - eye[0], z - eye[2])
+                    # far away only the colour can be seen, so every second clump is enough
+                    q = np.flatnonzero((i >= 0) & (i < n) & (j >= 0) & (j < n) & (D < R) & ((D < FULL) | (r % 97 % 2 == 0)))
+                    q = q[a[j[q], i[q]] == m.id]
+                    if len(q):
+                        s = [_num(v, 1.0) for v in d.get("RandomSizeScale", "1 1").split()] or [1.0]
+                        got.setdefault((mi, ti), []).append((np.column_stack(
+                            [x[q], z[q], (r[q] >> 26 & 31) * 11.25, s[0] + (s[-1] - s[0]) * (r[q] >> 16 & 63) / 64]), D[q]))
         out = []
-        for m in g.mats:
-            if m.id not in here or not m.id:
-                continue
-            for i, (_, d) in enumerate(m.types):
-                T = self._tile(m.id, i, _num(d.get("Density"), 0.0))
-                if not len(T):
-                    continue
-                xz = (T[None, :, :2] + tiles[:, None].astype(np.float32)).reshape(-1, 2)
-                D = np.hypot(xz[:, 0] - eye[0], xz[:, 1] - eye[2])
-                k = np.flatnonzero(D < R)
-                k = k[np.abs(xz[k]).max(1) < lv.half] if len(k) else k
-                q = np.clip(np.round((xz[k] + lv.half) / step).astype(int), 0, n - 1)
-                k = k[a[q[:, 1], q[:, 0]] == m.id]
-                # daleko i tak widać tylko barwę, więc co druga kępa wystarczy; bliskie najpierw, bo zasłaniają dalsze
-                k = k[(D[k] < FULL) | (T[k % len(T), 3] < 0.5)]
-                if not len(k):
-                    continue
-                k = k[np.argsort(D[k])]
-                t = T[k % len(T)]
-                s = [_num(x, 1.0) for x in d.get("RandomSizeScale", "1 1").split()] or [1.0]
-                scale = s[0] + (s[-1] - s[0]) * (t[:, 3] * 7.0 % 1.0)      # rozmiar nie może zależeć od przerzedzania
-                row = np.column_stack([xz[k], t[:, 2], scale, np.full(len(k), np.clip(_num(d.get("TerrainColorScale"), 1.0), 0, 1)),
-                                       np.full(len(k), _num(m.height, 0.0)), np.full(len(k), _num(d.get("TypeSwayScale"), 0.0))]).astype(np.float32)
-                out.append((d, row, D[k]))
+        for (mi, ti), parts in sorted(got.items()):
+            m, d = g.mats[mi], g.mats[mi].types[ti][1]
+            T, D = np.concatenate([p for p, _ in parts]), np.concatenate([q for _, q in parts])
+            k = np.argsort(D, kind="stable")                    # near ones first, because they cover the far ones
+            T, D, one = T[k], D[k], np.ones(len(k))
+            out.append((d, np.column_stack([T, one * np.clip(_num(d.get("TerrainColorScale"), 1.0), 0, 1), one * _num(m.height, 0.0),
+                                            one * _num(d.get("TypeSwayScale"), 0.0)]).astype(np.float32), D))
         total = sum(len(r) for _, r, _ in out)
         if total > most:
             R = float(np.partition(np.concatenate([q for *_, q in out]), most)[most])
