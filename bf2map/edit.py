@@ -33,8 +33,10 @@ class Stroke:
             h, w = img.shape[:2]
             r, c = i * TILE, j * TILE
             getattr(self.lv, name)[r:r + h, c:c + w] = img
-            if name in ("color", "weights"):
+            if name in self.lv.dirty_tiles:
                 self.lv.mark_px(name, r, r + h, c, c + w)
+            elif name == "sec_height":
+                self.lv.dirty.add("secondary")
             else:
                 self.lv.dirty.add(name)
             out.append((name, r, r + h, c, c + w))
@@ -101,18 +103,26 @@ def _blur(a: np.ndarray) -> np.ndarray:
 def sculpt(st: Stroke, mode: str, x, z, radius, strength, hardness, target=0.0, dt=1 / 60, seed=0):
     """mode: raise, lower, smooth, flatten, noise. Siła w m/s dla raise/lower/noise."""
     lv = st.lv
-    w = _window(lv.n, lv.scale, lv.half, x, z, radius, False)
+    rect = shape(st, "height", lv.height, lv.scale, lv.half, mode, x, z, radius, strength, hardness, target, dt, seed)
+    if rect:
+        lv.dirty.add("height")
+    return rect
+
+
+def shape(st: Stroke, name: str, a: np.ndarray, step: float, half: float, mode: str, x, z, radius, strength, hardness, target, dt, seed):
+    """The sculpting brush on any height grid. name: the field of the level that holds the grid a."""
+    w = _window(a.shape[0], step, half, x, z, radius, False)
     if w is None:
         return None
     r0, r1, c0, c1, d = w
-    st.touch("height", r0, r1, c0, c1)
+    st.touch(name, r0, r1, c0, c1)
     f = falloff(d, radius, hardness)
-    h = lv.height[r0:r1, c0:c1]
+    h = a[r0:r1, c0:c1]
     if mode in ("raise", "lower"):
         h += f * (strength * dt * (1 if mode == "raise" else -1))
     elif mode == "smooth":
         k = min(strength * dt, 1.0)
-        src = lv.height[max(r0 - 1, 0):r1 + 1, max(c0 - 1, 0):c1 + 1]
+        src = a[max(r0 - 1, 0):r1 + 1, max(c0 - 1, 0):c1 + 1]
         s = src
         for _ in range(4):
             s = _blur(s)
@@ -128,7 +138,6 @@ def sculpt(st: Stroke, mode: str, x, z, radius, strength, hardness, target=0.0, 
     else:
         raise ValueError(mode)
     np.maximum(h, 0, out=h)
-    lv.dirty.add("height")
     return r0, r1, c0, c1
 
 
@@ -205,8 +214,11 @@ def apply_alpha(st: Stroke, r0, r1, c0, c1, a, layer=None, texture=None, tint=No
         lv.mark_px("color", r0, r1, c0, c1)
 
 
-def terrain_mask(lv: Level, slope=None, height=None):
-    """Funkcja (X, Z) -> 0..1: tylko zbocza o danym nachyleniu (stopnie) i dany zakres wysokości (metry)."""
+def terrain_mask(lv: Level, slope=None, height=None, at=None, e: float = 0.0):
+    """Funkcja (X, Z) -> 0..1: tylko zbocza o danym nachyleniu (stopnie) i dany zakres wysokości (metry).
+    at: skąd brać wysokość, e: krok w metrach do liczenia nachylenia (domyślnie sama mapa)."""
+    at, e = at or lv.height_at, e or lv.scale
+
     def band(v, lo, hi, soft):
         return np.clip((v - lo) / soft + 0.5, 0, 1) * np.clip((hi - v) / soft + 0.5, 0, 1)
 
@@ -214,12 +226,11 @@ def terrain_mask(lv: Level, slope=None, height=None):
         X, Z = np.meshgrid(X, Z)
         m = np.ones(X.shape, np.float32)
         if slope:
-            e = lv.scale
-            gx = (lv.height_at(X + e, Z) - lv.height_at(X - e, Z)) / (2 * e)
-            gz = (lv.height_at(X, Z + e) - lv.height_at(X, Z - e)) / (2 * e)
+            gx = (at(X + e, Z) - at(X - e, Z)) / (2 * e)
+            gz = (at(X, Z + e) - at(X, Z - e)) / (2 * e)
             m = m * band(np.degrees(np.arctan(np.hypot(gx, gz))), *slope, 3.0)
         if height:
-            m = m * band(lv.height_at(X, Z), *height, 1.0)
+            m = m * band(at(X, Z), *height, 1.0)
         return m.astype(np.float32)
     return f
 

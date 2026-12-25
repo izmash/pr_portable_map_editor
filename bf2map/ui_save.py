@@ -7,7 +7,7 @@ from PySide6.QtCore import QEventLoop, Qt
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QPushButton, QVBoxLayout)
 
-from . import archives, compiler, fields, growth, junctions, level, newlevel, plant_atlas, roads
+from . import archives, around, compiler, fields, growth, junctions, level, newlevel, plant_atlas, roads
 from .terrain_compile import _vec
 
 PARTS = {"terrain": ("Terrain", "Heights, surroundings and water level"),
@@ -95,7 +95,7 @@ class Saving:
         D, T = lv.dirty, lv.dirty_tiles
         if D & {"height", "secondary", "sea", "geo"}:
             out.add("terrain")
-        if D & {"ground", "mat"} or lv.sec_color is not None or any(T.values()):
+        if D & {"ground", "mat"} or lv.low_changed or any(T.values()):
             out.add("textures")
         if self.roads_dirty or self.junc_dirty or self.road_lag or "junctions" in D or junctions.outdated(lv):
             out.add("roads")
@@ -160,7 +160,7 @@ class Saving:
         bk = level.Backup(self.backups, lv.path)
         old = level.rename_old_files(lv.path, bk)
         D, T = set(lv.dirty), {k: set(v) for k, v in lv.dirty_tiles.items()}
-        around = lv.sec_color is not None
+        far, size = around.changed(lv), lv.far_tiling is not None
         has_fields = level.state_file(lv.path, fields.STATE_FILE).exists()
         sun = lambda: [_vec(level._read(lv.path / "Sky.con"), k, ()) for k in ("terrain.sunColor", "terrain.GIColor")]
         plants = lambda: plant_atlas.placed_plants(level._read(lv.path / "StaticObjects.con"))
@@ -192,8 +192,9 @@ class Saving:
             if "ground" in D:
                 compiler.mark(lv, "terrain")
                 tiles |= set(compiler.tile_names(lv))
-            if around:
-                tiles |= {f"tx_s{i}" for i in range(8)}
+            tiles |= {f"tx_s{i}" for i in far}
+            if size:                                    # the size of the low detail texture is a part of the compiled terrain
+                compiler.mark(lv, "terrain")
             if tiles:
                 compiler.mark(lv, "textures", *tiles)
         kinds = {k for k, n in (("over", "overgrowth"), ("under", "undergrowth")) if n in parts}

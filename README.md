@@ -96,6 +96,30 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
 - The detail texture, its size and the in-game surface can be changed for every layer. Ctrl+Z does not undo this change.
 - F1 shows colour with detail, F2 colour alone, F3 the layer layout.
 
+## Surroundings (surrounding terrain)
+
+The eight tiles around the playable area are shaped and painted with the same tools as the map.
+
+- **Raise / lower, Smooth, Flatten, Roughen, Paint detail** and **Paint colour** work across the edge of the map. Turn it off with
+  **Also beyond the edge of the map** under the brush. The surroundings always take the height of the map at its edge, so no gap opens.
+- **Terrain > Smooth the surroundings** and **Fit the surroundings to the map edges** work on all of them at once.
+- **Ground > Only in chosen places > Apply to the surroundings** paints them by slope or height, e.g. rock on steep slopes.
+- The game draws no detail textures there. A painted layer leaves its colour and its **Seen from afar** type: smooth, slightly bumpy or rocky.
+  F3 shows the types as black, green and grey. The type is a setting of the layer, under **Change the selected layer on the whole map**.
+- The surroundings are coarse: on a 2 km map one grid square is 8 m, one pixel of colour 4 m and one step of height usually below 1 m.
+
+### Low detail texture
+
+From afar, and everywhere in the surroundings, the game multiplies the colour by one texture, `lowdetailtexture.dds`. It is made of three
+grey pictures, one in each colour channel. **Ground > Low detail texture** puts it together from detail textures:
+
+- **Flat ground** (blue): for “slightly bumpy” layers such as grass, sand and dirt. Two textures can be mixed, e.g. 60% grass and 40% gravel.
+- **Rock seen from above** (red) and **Rock on slopes** (green): for “rocky” layers.
+- **Keep the brightness of the ground** evens out the texture, so that the ground does not get darker or lighter from afar.
+- **Repeats** set the size (far tiling). A smaller number hides the repeating pattern from the air.
+
+The 3D view shows the result. The minimap does not use this texture.
+
 ## Roads
 
 - **Draw road**: click points, Enter finishes. The ends snap to other roads.
@@ -292,6 +316,7 @@ For all sets:
 - **Factions and tickets** changes `Init.con`: factions, tickets, ticket loss and view distance. The chosen mode can have its own factions
   and tickets.
 - Factions have the names players see in PR, with the PR code in brackets. The codes differ from BF2: `us` is the Marine Corps, `usa` the Army.
+- Vehicles are shown as they look from outside (geom 1, LOD 0), with turrets, wheels, guns and rotors in place.
 - In mode files edited by hand, e.g. CO-OP, only what you change is modified. Unusual files are left alone and you are told so.
 - Flag names shown in the game have to be added to the PR localisation files.
 
@@ -367,7 +392,8 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - sky, water and wind: `Sky.con`, `Water.con`, `tmp.con`; sounds: `AmbientObjects.con`
 - minimap: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
 - `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, scales in `Heightdata.con` and `Terrain.con`
-- only the changed tiles in `Editor/Colormaps` and `Editor/Detailmaps`
+- only the changed tiles in `Editor/Colormaps` and `Editor/Detailmaps`; of the surroundings (`tx_s*.dds`) in `Editor/Colormaps` and `Editor/LowDetailmaps`
+- low detail texture: `lowdetailtexture.dds`, its size in `Terrain.con` and `Editor/GroundProperties.con`, its recipe in `Editor/bf2pme_low_detail.json`
 - roads: `Editor/Splines.con` and `Editor/Roads.con` (for BF2Editor), `Editor/bf2pme_road_heights.json` (points waiting for the terrain), `Roads/*_compiled.mesh` and `CompiledRoads.con` (for the game)
 - junctions: `Roads/junction_*_compiled.mesh`, `Junctions.con`, `Editor/bf2pme_junctions.json`
 - plants: `Overgrowth/Overgrowth.raw` and `.con`, `Undergrowth.raw` and `.cfg`, `Editor/bf2pme_plants.json`

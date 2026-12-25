@@ -19,9 +19,9 @@ from . import dds, edit
 from . import staticmesh as sm
 from .level import Backup, Level
 
-CACHE_VERSION = 4
+CACHE_VERSION = 5
 _RX = re.compile(rb"(?im)^[ \t]*(?:ObjectTemplate\.(create|activeSafe)[ \t]+(\w+)[ \t]+(\S+)|ObjectTemplate\.(geometry|addTemplate|"
-                 rb"setPosition|setRotation)[ \t]+(\S+)|GeometryTemplate\.create[ \t]+(\w+)[ \t]+(\S+))")
+                 rb"setPosition|setRotation|geometryPart)[ \t]+(\S+)|GeometryTemplate\.create[ \t]+(\w+)[ \t]+(\S+))")
 PLACEABLE = {"simpleobject", "bundle", "destroyableobject", "rotationalbundle", "effectbundle", "decal", "playercontrolobject"}
 
 
@@ -33,6 +33,7 @@ class Tpl:
     run: str                                    # ścieżka do polecenia run, np. /objects/staticobjects/...
     geometry: str = ""
     children: tuple = ()                        # (nazwa, (x, y, z), (yaw, pitch, roll))
+    part: int = 0                               # which moving part of the vehicle's mesh this is, 0: the hull
 
     @property
     def main(self) -> bool:
@@ -77,16 +78,18 @@ def _vec(s: str) -> tuple[float, float, float]:
 
 
 def _parse_con(data: bytes) -> list:
-    """[(nazwa, typ, geometria, dzieci)] ze szablonami w kolejności pliku."""
+    """[(nazwa, typ, geometria, dzieci, numer części)] ze szablonami w kolejności pliku."""
     out, cur = {}, None
     for a, kind, name, key, val, _, _ in _RX.findall(data):
         if a:
             k = name.decode("latin-1")
-            cur = out.setdefault(k.lower(), [k, kind.decode("latin-1").lower(), "", []])
+            cur = out.setdefault(k.lower(), [k, kind.decode("latin-1").lower(), "", [], 0])
         elif key and cur is not None:
             key, val = key.lower(), val.decode("latin-1").strip('"')
             if key == b"geometry":
                 cur[2] = val.lower()
+            elif key == b"geometrypart":
+                cur[4] = int(val) if val.isdigit() else 0
             elif key == b"addtemplate":
                 cur[3].append([val.lower(), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)])
             elif cur[3]:
@@ -160,11 +163,11 @@ class Library:
             new[path] = [[size, mt], items]
             run = prefix + path[n:].replace("\\", "/")
             stem = Path(path).stem.lower()
-            for name, kind, geo, kids in items:
+            for name, kind, geo, kids, part in items:
                 k = name.lower()
                 if k in self.templates and stem != k:
                     continue
-                self.templates[k] = Tpl(name, kind, path, run, geo, tuple((a, tuple(b), tuple(c)) for a, b, c in kids))
+                self.templates[k] = Tpl(name, kind, path, run, geo, tuple((a, tuple(b), tuple(c)) for a, b, c in kids), part)
         self.meshes.update(meshes)
         return new
 
@@ -243,6 +246,43 @@ class Library:
                 out += [(g, m @ q) for g, q in self.parts(c, depth + 1)]
         return out
 
+    def rig(self, name: str) -> list[tuple[str, np.ndarray, dict[int, np.ndarray], bool]]:
+        """A vehicle put together: [(mesh file, 4x4 matrix, {moving part: its matrix}, is a rotor)].
+        The turret, wheels and guns stand as when it spawns."""
+        t = self.templates.get(name)
+        f = t and self.meshes.get(t.geometry or name)
+        if not f:
+            return []
+        out, more = [(f, np.eye(4), {0: np.eye(4)}, False)], {}
+
+        def kids(t):                                    # rotors and guns are often added in the .tweak
+            if t.con not in more:
+                try:
+                    more[t.con] = {n.lower(): c for n, _, _, c, _ in _parse_con(Path(t.con).with_suffix(".tweak").read_bytes())}
+                except OSError:
+                    more[t.con] = {}
+            have = {c[0] for c in t.children}
+            return [*t.children, *(c for c in more[t.con].get(t.name.lower(), ()) if c[0] not in have)]
+
+        def walk(t, m, at, depth):
+            for c, p, r in kids(t) if depth < 10 else ():
+                k = self.templates.get(c)
+                if k is None:
+                    continue
+                q, own = m @ matrix(*p, *r), at
+                g = self.meshes.get(k.geometry) if k.geometry else None
+                if g and g != out[at][0]:
+                    if "/handheld/" in g.replace("\\", "/").lower():      # weapons the crew sees only from inside
+                        continue
+                    own = len(out)
+                    out.append((g, out[at][1] @ q, {0: np.eye(4)}, k.type == "rotor"))
+                    q = np.eye(4)
+                elif k.part:
+                    out[at][2].setdefault(k.part, q)
+                walk(k, q, own, depth + 1)
+        walk(t, np.eye(4), 0, 0)
+        return out
+
     def bounds(self, name: str) -> tuple[np.ndarray, np.ndarray] | None:
         """Pudełko obiektu w jego układzie."""
         if name not in self._bounds:
@@ -278,9 +318,18 @@ class Library:
         return out
 
 
+def outside(m: sm.StaticMesh) -> list:
+    """The model as others see it. In a .bundledmesh geom 0 is the view of the crew, geom 1 the view from outside and geom 2 the wreck.
+    A few objects have only an empty geom 1: these are drawn from geom 0."""
+    if m.writable or len(m.geoms) < 2 or not m.geoms[1]:
+        return m.geoms[0]
+    a, b = (sum(t.inum for t in g[0].materials) if g else 0 for g in m.geoms[:2])
+    return m.geoms[1] if b > a * 0.05 else m.geoms[0]
+
+
 def _head_bounds(f: str) -> tuple[np.ndarray, np.ndarray]:
     m = sm.load(f)
-    l = m.geoms[0][0]
+    l = outside(m)[0]
     return l.bmin, l.bmax
 
 
@@ -801,20 +850,23 @@ class Models:
     def load(self, name: str) -> list[list[tuple]]:
         """[szczegółowy, uproszczony]: listy (wierzchołki (n, 12), indeksy, (mapa, detal, brud), przezroczystość)."""
         lods = [[], []]
-        for f, M in self.lib.parts(name):
+        t = self.lib.templates.get(name)
+        car = t is not None and t.type == "playercontrolobject"
+        whole = self.lib.rig(name) if car else [(f, M, {}, False) for f, M in self.lib.parts(name)]
+        for f, M, rig, rotor in whole:
             try:
                 m = sm.load(f)
             except (OSError, ValueError):
                 continue
-            g = m.geoms[0]
+            g = m.geoms[0] if rotor else outside(m)      # geom 1 of a rotor is the blur of a spinning one
             p, nr = m.offset(0), m.offset(3)
             uv = [m.offset(5 + 256 * k) for k in range(4)]
             if p is None or not g:
                 continue
             part = None
             if f.lower().endswith(".bundledmesh"):
-                k = m.offset(2)                             # numer ruchomej części; bez animacji rysujemy tylko kadłub
-                part = m.vertices[:, k].copy().view(np.uint8).reshape(-1, 4)[:, 2] if k is not None else None
+                k = m.offset(2)                             # numer ruchomej części
+                part = m.vertices[:, k].copy().view(np.uint8).reshape(-1, 4)[:, 0] if k is not None else None
             for i, lod in enumerate((g[0], g[-1])):
                 for t in lod.materials:
                     if not t.inum:
@@ -823,15 +875,22 @@ class Models:
                     tech = t.technique.decode("latin-1").lower()
                     v = m.vertices[t.vstart:t.vstart + t.vnum]
                     idx = m.indices[t.istart:t.istart + t.inum].astype(np.uint32)
-                    if part is not None and len(np.unique(part)) > 1:
+                    own = part[t.vstart:t.vstart + t.vnum] if part is not None and len(np.unique(part)) > 1 else None
+                    if own is not None and car:             # parts the .con does not place stay hidden
                         tri = idx.reshape(-1, 3)
-                        idx = tri[(part[t.vstart:t.vstart + t.vnum][tri] == 0).all(1)].reshape(-1)
+                        idx = tri[np.isin(own[tri], list(rig)).all(1)].reshape(-1)
                     if not len(idx) or idx.max() >= len(v):
                         continue
                     V = np.zeros((len(v), 12), np.float32)
                     v = np.nan_to_num(v, posinf=0.0, neginf=0.0)      # część modeli PR ma zepsute normalne
                     V[:, :3] = v[:, p:p + 3] @ M[:3, :3].T + M[:3, 3]
                     V[:, 3:6] = v[:, nr:nr + 3] @ M[:3, :3].T if nr is not None else (0, 1, 0)
+                    for k in np.unique(own) if own is not None else ():
+                        if k and k in rig:
+                            s, q = own == k, M @ rig[k]
+                            V[s, :3] = v[s, p:p + 3] @ q[:3, :3].T + q[:3, 3]
+                            if nr is not None:
+                                V[s, 3:6] = v[s, nr:nr + 3] @ q[:3, :3].T
                     det, dirt = "detail" in tech.replace("ndetail", "") and len(maps) > 1, "dirt" in tech and len(maps) > 2
                     if uv[0] is not None:
                         V[:, 6:8] = v[:, uv[0]:uv[0] + 2]

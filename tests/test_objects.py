@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from conftest import MOD
 
-from bf2map import dds, edit, level, objects as O
+from bf2map import dds, edit, level, objects as O, staticmesh
 
 LEVELS = MOD / "levels"
 
@@ -194,6 +194,21 @@ def test_object_stands_on_its_anchor(tmp_path, lv):
     for n, hangs in (("cables_v2_1x_40-0m", 0), ("cable100m_powerline", 0), ("cablepole", 1)):
         lib.templates[n], lib._bounds[n] = O.Tpl(n, "simpleobject", str(tmp_path / "x.con"), ""), lib._bounds["wall"]
         assert len(O.check(lv, lib, [O.Obj(n, 0, 0, 0).moved(x=3, z=4, y=90)])) == hangs, n
+
+
+def test_vehicle_put_together(lib):
+    """Seen from outside, with the turret, wheels and gun where the .con and .tweak place them."""
+    tank = next(k for k in ("ru_tnk_t90", "us_tnk_m1a2") if k in lib.templates)
+    (f, _, rig, _), *guns = lib.rig(tank)
+    assert len(rig) > 15 and rig[0].tolist() == np.eye(4).tolist()
+    m = staticmesh.load(f)
+    assert len(m.geoms) == 3 and O.outside(m) is m.geoms[1]
+    V = np.concatenate([v[i] for v, i, *_ in O.Models(lib, lib.mod).load(tank)[0]])
+    lo, hi = V[:, :3].min(0), V[:, :3].max(0)
+    assert 5.5 < hi[2] - lo[2] < 13 and 1.8 < hi[1] - lo[1] < 5 and abs(lo[0] + hi[0]) < 1, (lo, hi)      # symmetrical, nothing sticks out
+    heli = "us_the_uh60"
+    if heli in lib.templates:
+        assert sum(r for *_, r in lib.rig(heli)) >= 2                            # both rotors, attached in the .tweak
 
 
 def test_clipboard(lv, tmp_path):

@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
-from . import archives, compiler, dds, digging, edit, fields, geo, grass, growth, junctions, level, osm, roads, updates
+from . import archives, around, compiler, dds, digging, edit, fields, geo, grass, growth, junctions, level, osm, roads, updates
 from .overgrowth_compile import Forest
 from .ui_game import GameTools
 from .ui_map import MapTools
@@ -34,6 +34,7 @@ from .ui_sky import SkyTools
 from .ui_plants import PlantThumbs, plant_key, plant_keys
 from .ui_preview import AreaPreview
 from .ui_roads import BIG, PictureBox, RoadBox, Thumbs
+from .ui_around import LowDetailDialog
 from .ui_gizmo import Gizmo
 from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPage, bold_keys, fit, group, icon
 from .ui_palette import Palette
@@ -81,12 +82,13 @@ TOOLS = [("raise", "Raise / lower", "Left button raises, with Ctrl lowers."),
 SECTIONS = {"Terrain": ("raise", "smooth", "flatten", "noise", "ramp", "cut", "trench", "crater"), "Ground": ("layer", "color"),
             "Roads": ("road", "roadedit", "junction"), "Fields": ("poly", "field"), "Plants": ("over", "under"),
             "Objects": (), "Moving": (), "Gameplay": (), "Sounds": (), "Finish": ()}
+FAR = ("raise", "smooth", "flatten", "noise", "layer", "color")      # brushes that also work in the surroundings
 ABOUT = {"Terrain": "heights, trenches, craters", "Ground": "ground detail and colour", "Roads": "roads and junctions", "Fields": "crops",
          "Plants": "trees and grass", "Objects": "buildings, fences, clutter", "Moving": "elevators, gates, buttons",
          "Gameplay": "flags, bases, vehicles, borders", "Sounds": "ambient sounds", "Finish": "sky, check, minimap, saving"}
 # dodatkowe słowa dla wyszukiwarki
-WORDS = {"raise": "up down hill sculpt", "smooth": "even soften", "flatten": "flat level plaza", "ramp": "ramp bank slope", "cut": "ditch bank",
-         "trench": "dugout", "crater": "shell hole explosion", "layer": "texture painting detail", "color": "tint colormap",
+WORDS = {"raise": "up down hill sculpt surroundings surrounding secondary", "smooth": "even soften", "flatten": "flat level plaza", "ramp": "ramp bank slope", "cut": "ditch bank",
+         "trench": "dugout", "crater": "shell hole explosion", "layer": "texture painting detail surroundings surrounding secondary", "color": "tint colormap",
          "road": "street path spline", "roadedit": "street points delete", "junction": "roundabout exit crossroads", "poly": "crop wheat corn",
          "field": "crop wheat corn clumps", "over": "forest bushes", "under": "bushes", "obj": "statics building house delete rotate",
          "objadd": "statics building house library model smoke fire effect", "objline": "fence wall poles hedge", "objbrush": "stones rubble trash", "objtrench": "trench bunker dugout", "objpoles": ("cable wire power electricity line pole "
@@ -434,8 +436,7 @@ def build_real(path, n, s, lat, lon, lo, hi, want_photo=True, want_cls=True, bri
         lv.color[:] = geo.grade(img, bri, 1.0, sat)
         far, _ = geo.photo(fr, -1.5 * w, -1.5 * w, 3 * w, 1536, progress)
         far = geo.grade(far, bri, 1.0, sat)
-        for i, (x, z) in enumerate(level.SEC_COLOR_ORDER):
-            lv.sec_color[i] = far[(z + 1) * 512:(z + 2) * 512, (x + 1) * 512:(x + 2) * 512]
+        lv.sec_color[:] = far
     lv.mark_all()
     lv.geo = lat, lon
     lv.dirty.add("geo")
@@ -856,8 +857,9 @@ class MainWindow(QMainWindow, Saving):
     def whole_map(self) -> dict[str, list]:
         """Polecenia działające na całej mapie, według działów. Są w panelu, w menu Mapa i w wyszukiwarce."""
         O, S, M, D = self.ext[0], self.ext[2], self.ext[3], self.ext[4]
-        return {"Terrain": [("Height range and water level…", self.heights), ("Smooth the whole map", self.smooth_all)],
-                "Ground": [("Apply an image as ground colour…", self.import_image)],
+        return {"Terrain": [("Height range and water level…", self.heights), ("Smooth the whole map", self.smooth_all),
+                            ("Smooth the surroundings", self.smooth_far), ("Fit the surroundings to the map edges", self.join_far)],
+                "Ground": [("Apply an image as ground colour…", self.import_image), ("Low detail texture (view from afar)…", self.low_detail)],
                 "Roads": [("Load roads from OpenStreetMap…", self.import_osm), ("Make missing junctions", self.all_junctions)],
                 "Fields": [("Merge fields into objects and save", self.export_fields)],
                 "Plants": [("Remove plants from roads and fields", self.clear_growth)],
@@ -1035,7 +1037,7 @@ class MainWindow(QMainWindow, Saving):
 
         box = self.brush_box = QGroupBox("Brush")
         f = QFormLayout(box)
-        self.radius = spin(20, 1, 400, 1, 1, " m")
+        self.radius = spin(20, 1, 1500, 1, 1, " m")
         self.strength = QSlider(Qt.Horizontal, minimum=1, maximum=100, value=35)
         self.hard = QSlider(Qt.Horizontal, minimum=0, maximum=95, value=30)
         self.radius.valueChanged.connect(self._brush)
@@ -1043,6 +1045,12 @@ class MainWindow(QMainWindow, Saving):
         f.addRow("Radius", self.radius)
         f.addRow("Strength", self.strength)
         f.addRow("Hardness", self.hard)
+        self.far_on = QCheckBox("Also beyond the edge of the map")
+        self.far_on.setToolTip("The same brush shapes and paints the surroundings. Their grid is coarser and the game draws them\n"
+                               "without detail textures, only with the low detail texture.")
+        self.far_on.setChecked(self.cfg.get("beyond_edge", True))
+        self.far_on.toggled.connect(self._far_changed)
+        f.addRow(self.far_on)
         lay.addWidget(box)
 
         self.stack = Pages()
@@ -1086,6 +1094,9 @@ class MainWindow(QMainWindow, Saving):
         self.on_layer_label = QLabel("detail")
         g.addWidget(self.on_layer_label, 2, 0), g.addWidget(self.on_layer, 2, 1, 1, 2)
         g.addWidget(self.everywhere, 3, 0, 1, 3)
+        self.far_all = QPushButton("Apply to the surroundings", clicked=self.paint_far)
+        self.far_all.setToolTip("Paints everything outside the map, or only the places that meet the conditions above")
+        g.addWidget(self.far_all, 4, 0, 1, 3)
         for q in (self.slope_on, self.height_on):
             q.toggled.connect(self._where_marked)
         self.on_layer.currentIndexChanged.connect(self._where_marked)
@@ -1102,6 +1113,12 @@ class MainWindow(QMainWindow, Saving):
         self.material = QComboBox()
         self.material.addItems(list(level.MATERIAL_NAMES))
         g.addRow("In-game surface", self.material)
+        self.low = QComboBox()
+        self.low.addItems(list(around.LOW_NAMES))
+        self.low.setToolTip("Which part of the low detail texture the layer uses from afar and in the surroundings")
+        g.addRow("Seen from afar", self.low)
+        self.low.activated.connect(lambda i: self._layer_edit(low=i))
+        g.addRow(QPushButton("Low detail texture…", clicked=self.low_detail))
         self.detail.currentTextChanged.connect(lambda n: self._layer_edit(detail=n))
         self.tiling.editingFinished.connect(lambda: self._layer_edit(tiling=self.tiling.value()))
         self.material.activated.connect(lambda _: self._layer_edit(material=self.material.currentText()))
@@ -1516,6 +1533,10 @@ class MainWindow(QMainWindow, Saving):
         self.where_box.setVisible(k in ("layer", "over", "under"))
         for w in (self.on_layer, self.on_layer_label):
             w.setVisible(k in ("over", "under"))
+        far = k in FAR
+        for w in (self.far_on, self.far_all):
+            w.setVisible(far if w is self.far_on else k == "layer")
+        self._far_changed()
         self._where_marked()
         if k in self.dig_rows:
             for row in self.dig_rows.values():
@@ -1546,13 +1567,14 @@ class MainWindow(QMainWindow, Saving):
             self.detail_view.setPixmap(pixmap(self._detail_image(l.detail_name), 120))
             self.tiling.setValue(self.lv.patch_m / max(l.top_tiling, 1))
             self.material.setCurrentIndex(self.material.findText(l.material, Qt.MatchFixedString))
+            self.low.setCurrentIndex(l.low_detail if l.low_detail in (1, 2) else 0)
             self._filling = False
             stem = Path(self.lv.layers[i].color_texture.replace("\\", "/")).stem.lower()
             for name in self.textures:
                 if name.lower() == stem:
                     self.tex.setCurrentText(name)
 
-    def _layer_edit(self, detail=None, tiling=None, material=None):
+    def _layer_edit(self, detail=None, tiling=None, material=None, low=None):
         i = self.layer_list.currentRow()
         if self._filling or not self.lv or not 0 <= i < 6:
             return
@@ -1560,7 +1582,7 @@ class MainWindow(QMainWindow, Saving):
             tiling = max(round(self.lv.patch_m / tiling), 1)
             if tiling == self.lv.layers[i].top_tiling:
                 return
-        self.lv.set_layer(i, detail, material, tiling)
+        self.lv.set_layer(i, detail, material, tiling, low)
         self._refresh_layers(i)
         self._title()
 
@@ -1583,9 +1605,57 @@ class MainWindow(QMainWindow, Saving):
         self.view.set_details([self._detail_image(l.detail_name) for l in lv.layers],
                               [l.top_tiling for l in lv.layers],
                               [(*l.side_tiling, float(l.plane_map > 0)) for l in lv.layers])
+        self.view.low_types = [l.low_detail for l in lv.layers]
         self._road_layer_default()
         mats = [l.material.lower() for l in lv.layers]
         self.dig_layer.setCurrentIndex(next((mats.index(m) for m in ("dirt", "mud", "sand") if m in mats), 2))
+
+    def _far_changed(self, *_):
+        ok = self.lv is not None and around.side(self.lv) > 0
+        self.far_on.setEnabled(ok), self.far_all.setEnabled(ok)
+        self.view.far = ok and self.tool in FAR and self.far_on.isChecked()
+        if self.sender() is self.far_on:
+            self.cfg["beyond_edge"] = self.far_on.isChecked()
+            self._save_cfg()
+        self.view.update()
+
+    def _far_mask(self):
+        """The same conditions as _mask(), measured on the coarser grid outside the map."""
+        s = tuple(v.value() for v in self.slope) if self.slope_on.isChecked() else None
+        h = tuple(v.value() for v in self.hband) if self.height_on.isChecked() else None
+        return edit.terrain_mask(self.lv, s, h, lambda x, z: around.ground_at(self.lv, x, z), around.step(self.lv)) if s or h else None
+
+    def _far_stroke(self, fn, text):
+        """A command for the whole surroundings, with undo."""
+        if not self.lv:
+            return
+        if not around.side(self.lv):
+            self.statusBar().showMessage("This map has no surroundings")
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        st = edit.Stroke(self.lv)
+        r = fn(st)
+        QApplication.restoreOverrideCursor()
+        if st.before:
+            self.history.push(st)
+            for name in {k[0] for k in st.before}:
+                self.view.invalidate(name, 0, 1536, 0, 1536)
+        self._title()
+        self.statusBar().showMessage(text.format(r))
+
+    def paint_far(self):
+        self._far_stroke(lambda st: around.paint_everywhere(st, self._far_mask(), *self._paint_with()), "Painted {0}% of the surroundings")
+
+    def smooth_far(self):
+        self._far_stroke(around.smooth, "Smoothed the surroundings")
+
+    def join_far(self):
+        if self.lv:
+            self._far_stroke(lambda st: around.follow_edges(st, self.lv.world / 4), "The surroundings now meet the edges of the map")
+
+    def low_detail(self):
+        if self.lv:
+            LowDetailDialog(self).exec()
 
     def _mask(self):
         s = tuple(v.value() for v in self.slope) if self.slope_on.isChecked() else None
@@ -1762,6 +1832,8 @@ class MainWindow(QMainWindow, Saving):
         self.fields_dirty = self.road_lag = self.field_lag = False
         self.view.set_level(lv)
         self._refresh_layers()
+        self.view.set_low(around.low_texture(lv, self.mod.parent.parent), around.tiling(lv))
+        self._far_changed()
         self.roads = [] if new else roads.load_state(lv)
         self.growth = growth.load(lv)
         self.grass.set_level(lv)
@@ -1900,7 +1972,10 @@ class MainWindow(QMainWindow, Saving):
 
     # ---- malowanie ----
     def _hover(self, p):
-        if p and self.lv:
+        if p and self.lv and max(map(abs, p)) > self.lv.half:
+            self.pos.setText("x {0:.1f}   z {1:.1f}   height {2:.2f} m   surroundings, grid {3:g} m   from afar: {4}".format(
+                p[0], p[1], float(around.ground_at(self.lv, *p)), around.step(self.lv), around.LOW_NAMES[around.type_at(self.lv, *p)].split(" (")[0].lower()))
+        elif p and self.lv:
             i = np.rint((np.array(p) + self.lv.half) / self.lv.scale).astype(int)
             self.pos.setText("x {0:.1f}   z {1:.1f}   height {2:.2f} m   vertex {3}, {4}   detail: {5}".format(p[0], p[1], float(self.lv.height_at(*p)), i[0], i[1], self._detail_at(*p)))
             if self.poly:
@@ -1953,6 +2028,14 @@ class MainWindow(QMainWindow, Saving):
         if self.tool in ("over", "under") and not self.invert and self._mat() is None:
             self.statusBar().showMessage("First add a plant set or select one from the list")
             return
+        if self.tool in ("layer", "color") and self.invert and max(abs(x), abs(z)) > self.lv.half:
+            c, kinds = self.lv.sec_color[around.at(self.lv, x, z)], [l.low_detail for l in self.lv.layers]
+            t = around.type_at(self.lv, x, z)
+            if self.tool == "layer" and t in kinds and kinds[self.layer_list.currentRow()] != t:
+                self.layer_list.setCurrentRow(kinds.index(t))
+            if self.tool == "color" or self._paint_with()[2]:
+                self._set_tint(c)
+            return
         if self.tool == "layer" and self.invert:
             self.layer_list.setCurrentRow(int(self.lv.weights[self._px(x, z)].argmax()))
             if self._paint_with()[2]:
@@ -1968,7 +2051,7 @@ class MainWindow(QMainWindow, Saving):
         if self.tool == "field" and not self._need_field():
             return
         self.stroke = edit.Stroke(self.lv)
-        self.target, self.ramp_a, self.last_dab = float(self.lv.height_at(x, z)), (x, z), (x, z)
+        self.target, self.ramp_a, self.last_dab = float(around.ground_at(self.lv, x, z)), (x, z), (x, z)
         if self.tool == "field":
             self.before = self._snapshot()
         if self.tool == "cut":
@@ -2012,10 +2095,14 @@ class MainWindow(QMainWindow, Saving):
         st = self.stroke
         r, s, h = self.radius.value(), self.strength.value() / 100, self.hard.value() / 100
         k = self.tool
+        far = self.view.far and around.reaches(self.lv, x, z, r)
         if k in ("raise", "smooth", "flatten", "noise"):
             mode = "lower" if k == "raise" and self.invert else k
             power = s * {"raise": max(r * 0.6, 6), "smooth": 14, "flatten": 14, "noise": 12}[k]
-            self._inv("height", edit.sculpt(st, mode, x, z, r, power, h, self.target, dt, int(time.time() * 20)))
+            seed = int(time.time() * 20)
+            self._inv("height", edit.sculpt(st, mode, x, z, r, power, h, self.target, dt, seed))
+            if far:
+                self._inv("sec_height", around.sculpt(st, mode, x, z, r, power, h, self.target, dt, seed))
         elif k == "cut":
             self._inv("height", digging.carve(st, self.base, x, z, r, self.cut_depth.value(), self.invert))
         elif k == "crater":
@@ -2037,8 +2124,13 @@ class MainWindow(QMainWindow, Saving):
         elif k == "layer":
             rect = edit.paint(st, x, z, r, min(s * dt * 20, 1), h, *self._paint_with(), mask=self._mask())
             self._inv("weights", rect), self._inv("color", rect)
+            if far:
+                rect = around.paint(st, x, z, r, min(s * dt * 20, 1), h, *self._paint_with(), mask=self._far_mask())
+                self._inv("sec_low", rect), self._inv("sec_color", rect)
         elif k == "color":
             self._inv("color", edit.paint(st, x, z, r, min(s * dt * 12, 1), h, tint=self.tint))
+            if far:
+                self._inv("sec_color", around.paint(st, x, z, r, min(s * dt * 12, 1), h, tint=self.tint))
         elif k == "field":
             f = self._field()
             if fields.paint(f, self.crops[f.crop], x, z, r, self.invert, self.lv.half):
@@ -2087,7 +2179,7 @@ class MainWindow(QMainWindow, Saving):
         if st is None:
             return
         for name, *rect in st.apply(undo):
-            if name in ("height", "color", "weights", "over", "under"):
+            if name in ("height", "color", "weights", "over", "under", "sec_height", "sec_color", "sec_low"):
                 self.view.invalidate(name, *rect)
         if any(k[0] == "over" for k in st.before):
             self._trees()

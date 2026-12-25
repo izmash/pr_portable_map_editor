@@ -138,15 +138,20 @@ def tile_textures(lv: Level, name: str) -> dict[str, bytes | None]:
     return out
 
 
+def light(lv: Level) -> tuple[np.ndarray, np.ndarray]:
+    """Colours of the sun and the shade on the ground."""
+    sky = _read(lv.path / "Sky.con")
+    return tuple(np.float32(_vec(sky, k, d)) for k, d in (("terrain.sunColor", (.97, .81, .57)), ("terrain.GIColor", (.63, .7, .75))))
+
+
 def around(lv: Level, i: int) -> dict[str, bytes | None]:
     """Compiled files of tile i of the surroundings. The game does not light them, so the light is painted in."""
     E, name, out = lv.path / "Editor", f"tx_s{i}", {}
     color = _source(E / "Colormaps", name, [0, 1, 2])
     if color is not None:
-        sky = _read(lv.path / "Sky.con")
-        sun, shade = (np.float32(_vec(sky, k, d)) for k, d in (("terrain.sunColor", (.97, .81, .57)), ("terrain.GIColor", (.63, .7, .75))))
-        light = _source(E / "Lightmaps", name, [0, 1, 2])
-        lit = shade + sun if light is None else light[..., 2:3] / 255 * shade + light[..., 1:2] / 255 * sun
+        sun, shade = light(lv)
+        baked = _source(E / "Lightmaps", name, [0, 1, 2])
+        lit = shade + sun if baked is None else baked[..., 2:3] / 255 * shade + baked[..., 1:2] / 255 * sun
         out[f"Colormaps/{name}.dds"] = dds.dxt1_mips(np.clip(np.rot90(color * lit, TURNS[i]), 0, 255), 10)
     low = _source(E / "LowDetailmaps", name, [0, 1, 2])
     if low is not None:

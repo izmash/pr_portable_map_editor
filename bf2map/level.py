@@ -90,7 +90,13 @@ class Level:
     layers: list[Layer]
     secondary: dict[str, np.ndarray]
     sec_height_max: float
-    sec_color: np.ndarray | None = None   # (8, 512, 512, 3), tylko gdy pobrano nowe
+    sec_color: np.ndarray | None = None         # the surroundings as one 3 × 3 picture with the map in the middle, see around.py
+    sec_low: np.ndarray | None = None           # which part of the low detail texture lies there
+    sec_height: np.ndarray | None = None        # heights of all eight tiles together, made when needed
+    sec_bound: bool = False                     # secondary holds windows of sec_height
+    low_texture: np.ndarray | None = None       # new low detail texture, its recipe and size, until saved
+    low_recipe: dict | None = None
+    far_tiling: tuple | None = None
     sea_level: float = -10000.0
     geo: tuple[float, float] | None = None     # środek mapy w prawdziwym świecie (szer., dł.)
     over: np.ndarray | None = None              # numery materiałów overgrowth i undergrowth (bf2map/growth.py)
@@ -98,7 +104,7 @@ class Level:
     even: bool = False                          # rośliny bez pustych miejsc: grass.density() i overgrowth_compile.even()
     dirty: set[str] = field(default_factory=set)
     dirty_tiles: dict[str, set[tuple[int, int]]] = field(
-        default_factory=lambda: {"color": set(), "weights": set()})
+        default_factory=lambda: {"color": set(), "weights": set(), "sec_color": set(), "sec_low": set()})
     warnings: list[str] = field(default_factory=list)
 
     # ---- geometria ----
@@ -133,32 +139,42 @@ class Level:
                 + (h[i + 1, j] * (1 - fu) + h[i + 1, j + 1] * fu) * fv)
 
     def mark_px(self, kind: str, r0: int, r1: int, c0: int, c1: int) -> None:
-        t = self.tile_px
+        far = kind.startswith("sec_")
+        t = 512 if far else self.tile_px
         for r in range(r0 // t, (max(r1, r0 + 1) - 1) // t + 1):
             for c in range(c0 // t, (max(c1, c0 + 1) - 1) // t + 1):
-                self.dirty_tiles[kind].add((r, c))
+                if not far or (r, c) != (1, 1):             # the middle is the map itself
+                    self.dirty_tiles[kind].add((r, c))
 
     def mark_all(self) -> None:
         self.dirty |= {"height", "mat", "secondary"}
         for k in self.dirty_tiles:
-            self.mark_px(k, 0, self.color.shape[0], 0, self.color.shape[0])
+            n = 1536 if k.startswith("sec_") else self.color.shape[0]
+            self.mark_px(k, 0, n, 0, n)
 
     @property
     def modified(self) -> bool:
-        return bool(self.dirty) or any(self.dirty_tiles.values())
+        return bool(self.dirty) or any(self.dirty_tiles.values()) or self.low_changed
+
+    @property
+    def low_changed(self) -> bool:
+        return self.low_texture is not None or self.far_tiling is not None
 
     @property
     def patch_m(self) -> float:
         """Bok kafla terenu w metrach. Powtórzenia tekstury detalu liczą się na jeden kafel."""
         return self.world / self.tiles
 
-    def set_layer(self, i: int, detail: str | None = None, material: str | None = None, tiling: int | None = None):
+    def set_layer(self, i: int, detail: str | None = None, material: str | None = None, tiling: int | None = None,
+                  low: int | None = None):
         """Zmienia teksturę detalu, materiał fizyczny albo gęstość warstwy na całej mapie."""
         l = self.layers[i] = replace(self.layers[i])
         if detail:
             l.detail_texture = _T + "detail\\" + detail + ".dds"
         if tiling:
             l.top_tiling = int(tiling)
+        if low is not None:
+            l.low_detail = low
         if material and material != l.material:
             l.material = material
             k = self.color.shape[0] / (self.n - 1)
@@ -183,6 +199,8 @@ class Level:
         """Liniowo przeskalowuje teren (z otoczeniem) do podanego zakresu metrów."""
         if not 0 <= new_min < new_max:
             raise ValueError("Required: 0 ≤ minimum < maximum")
+        from . import around
+        around.split(self)
         lo, hi = float(self.height.min()), float(self.height.max())
         k = (new_max - new_min) / (hi - lo) if hi > lo else 0.0
         self.height[:] = (self.height - lo) * k + new_min
@@ -287,6 +305,8 @@ def load(path: str | Path) -> Level:
                color, weights, tiles, layers, secondary, sys_ * 256,
                sea_level=_num(hd, r"setSeaWaterLevel\s+(-?[\d.eE+]+)", float, -10000.0),
                warnings=warnings)
+    from . import around
+    around.load(lv)
     if mat.size != n * n:
         lv.update_materials()
     f = state_file(path, GEO_FILE)
@@ -432,7 +452,7 @@ def _save_ground(lv: Level, bk: Backup) -> None:
         if t:
             for i, l in enumerate(lv.layers):
                 for key, val in (("DetailTexture", f'"{l.detail_texture}"'), ("Material", l.material),
-                                 ("TopTiling", str(l.top_tiling))):
+                                 ("TopTiling", str(l.top_tiling)), ("LowDetailType", str(l.low_detail))):
                     t = _sub(t, rf"(GroundProperties\.Set{key}[ \t]+{i}[ \t]+)[^\r\n]+", val)
         else:
             from .newlevel import _ground
@@ -450,15 +470,9 @@ def _save_ground(lv: Level, bk: Backup) -> None:
         for half in (0, 1):
             f = p / "Editor" / "Detailmaps" / f"tx{c:02d}x{r:02d}_{half + 1}.dds"
             dds.write32(bk.keep(f), w[..., half * 3:half * 3 + 3][..., _CH], 0)
-    if lv.sec_color is not None:
-        low = np.zeros((512, 512, 3), np.uint8)
-        low[..., 0] = 255       # czerwony: otoczenie z delikatną fakturą (typ 1)
-        for i, img in enumerate(lv.sec_color):
-            dds.write32(bk.keep(p / "Editor" / "Colormaps" / f"tx_s{i}.dds"), img)
-            f = p / "Editor" / "LowDetailmaps" / f"tx_s{i}.dds"
-            if not f.exists():
-                dds.write32(f, low, 0)
-        lv.sec_color = None
+    from . import around
+    around.save(lv, bk)
+    around.save_low(lv, bk)
 
 
 # ---------------------------------------------------------------- nowa mapa
@@ -478,8 +492,10 @@ def blank(path: str | Path, n: int, scale: float, base: float = 20.0, height_max
     lv = Level(path, n, scale, height_max, np.full((n, n), base, np.float32),
                np.full((n, n), 5, np.uint8), color, weights, tiles, list(DEFAULT_LAYERS),
                {k: np.full((SEC_N, SEC_N), base, np.float32) for k in SECONDARY}, height_max)
-    lv.sec_color = np.empty((8, 512, 512, 3), np.uint8)
+    lv.sec_color = np.empty((1536, 1536, 3), np.uint8)
     lv.sec_color[:] = DEFAULT_LAYERS[1].color
+    lv.sec_low = np.empty_like(lv.sec_color)
+    lv.sec_low[:] = 255, 0, 0                   # slightly bumpy, like most ground
     lv.mark_all()
     return lv
 
@@ -488,6 +504,7 @@ def fill_ground(lv: Level, layer: int, texture: np.ndarray | None = None) -> Non
     """Jedna warstwa detalu na całej mapie. texture: powtarzana tekstura koloru, bez niej jednolita barwa warstwy."""
     lv.weights[:] = 0
     lv.weights[..., layer] = 255
+    lv.sec_low[:] = {1: (255, 0, 0), 2: (0, 0, 255)}.get(lv.layers[layer].low_detail, (0, 0, 0))
     n = lv.color.shape[0]
     if texture is None:
         lv.color[:] = lv.sec_color[:] = lv.layers[layer].color
@@ -500,6 +517,8 @@ def fill_ground(lv: Level, layer: int, texture: np.ndarray | None = None) -> Non
 
 def extend_secondary(lv: Level) -> None:
     """Otoczenie z przedłużonych krawędzi mapy (gdy nie ma danych rzeczywistych)."""
+    from . import around
+    around.split(lv)
     idx = np.linspace(0, lv.n - 1, SEC_N).round().astype(int)
     e = lv.height[np.ix_(idx, idx)]
     for k, (dx, dz) in SECONDARY.items():

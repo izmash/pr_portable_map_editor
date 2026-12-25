@@ -14,8 +14,8 @@ from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
-from . import dds, effects, objects as ob, walk
-from .level import SEC_COLOR_ORDER, SECONDARY, Level
+from . import around, dds, effects, objects as ob, walk
+from .level import SECONDARY, Level
 
 LAYER_COLORS = np.array([[150, 150, 160], [80, 160, 60], [220, 180, 90], [60, 60, 70], [190, 110, 90],
                          [110, 70, 40]], np.float32)
@@ -37,6 +37,7 @@ uniform sampler2D w1, w2; uniform sampler2DArray dmap; uniform int has_detail; u
 uniform float tiling[6]; uniform vec3 side[6];
 uniform sampler2D gmap; uniform int growth; uniform vec3 pal[16];
 uniform vec3 sun_dir, sun_col, sky_col, fog_col, fog;
+uniform sampler2D smap, ltex; uniform int low_on, far_brush; uniform vec3 far_tile; uniform float low_type[6];
 uniform vec3 brush; uniform float hard; uniform int show_brush, grid, primary; uniform vec2 hrange; uniform vec3 eye;
 vec3 detail(vec2 p, vec3 N){
   vec3 a = texture(w1, p).rgb, b = texture(w2, p).rgb; float w[6] = float[6](a.r, a.g, a.b, b.r, b.g, b.b);
@@ -52,6 +53,14 @@ vec3 detail(vec2 p, vec3 N){
   }
   return sum * 2.0;                                  // jak w TerrainShader_Hi.fxh: kolor * detal * 2
 }
+// what is left of the detail from afar and all there is in the surroundings, as in TerrainShader_Shared.fxh.
+// part: how much of type 1 (flat ground) and 2 (rock). The game multiplies in linear light, hence the power.
+float low(vec2 part, vec3 N){
+  vec3 q = vec3(wp.x + half_size, wp.y, wp.z + half_size) / patch_m, k = smoothstep(vec3(0), vec3(1), abs(N)); k /= k.x + k.y + k.z;
+  vec3 y = texture(ltex, q.xz * far_tile.z).rgb;
+  float rock = y.r * k.y + texture(ltex, q.zy * far_tile.xy).g * k.x + texture(ltex, q.xy * far_tile.xy).g * k.z;
+  return pow(mix(1.0, y.b * 2.0, smoothstep(0.0, 1.0, part.x)) * mix(1.0, rock * 2.0, part.y), 0.4545);
+}
 float H(vec2 uv){ return texture(hmap, uv).r; }
 void main(){
   float n = float(textureSize(hmap, 0).x);
@@ -61,8 +70,20 @@ void main(){
   vec3 light = 0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0);
   vec3 c = texture(cmap, p).rgb;
   float dist = length(wp - eye);
-  if (primary == 0) c *= 0.8;
-  else if (mode == 0) { if (has_detail == 1) c *= mix(detail(p, N), vec3(1), smoothstep(250.0, 900.0, dist)); }
+  if (primary == 0 && mode < 2) {
+    vec2 s = texture(smap, p).rb;
+    if (mode == 1) c = mix(vec3(.25, .27, .3) * (1.0 - min(s.x + s.y, 1.0)) + vec3(.31, .63, .24) * s.x + vec3(.59, .59, .63) * s.y, c, 0.15);
+    else c *= low_on == 1 ? low(s, N) : 0.8;
+  } else if (mode == 0) {
+    float far = smoothstep(250.0, 900.0, dist);
+    vec3 f = vec3(1);
+    if (low_on == 1 && far > 0.0) {
+      vec3 a = texture(w1, p).rgb, b = texture(w2, p).rgb; float w[6] = float[6](a.r, a.g, a.b, b.r, b.g, b.b); vec2 s = vec2(0);
+      for (int i = 0; i < 6; i++) { if (low_type[i] == 1.0) s.x += w[i]; else if (low_type[i] == 2.0) s.y += w[i]; }
+      f = vec3(low(min(s, 1.0), N));
+    }
+    if (has_detail == 1) c *= mix(detail(p, N), f, far);
+  }
   else if (mode == 1) c = mix(texture(lmap, p).rgb, c, 0.15);
   else if (mode == 2) {
     float t = clamp((wp.y - hrange.x) / max(hrange.y - hrange.x, 0.01), 0.0, 1.0);
@@ -81,7 +102,11 @@ void main(){
     vec2 b = g / 128.0; vec2 k = abs(fract(b - 0.5) - 0.5) / fwidth(b);
     c = mix(c, vec3(1.0, 0.85, 0.2), 0.5 * (1.0 - min(min(k.x, k.y), 1.0)));
   }
-  if (primary == 1 && show_brush == 1) {
+  if (primary == 0 && far_brush == 1 && grid == 1) {
+    vec2 g = (wp.xz + half_size) / step_m, w = fwidth(g), e = abs(fract(g - 0.5) - 0.5) / w;
+    c = mix(c, vec3(0), 0.3 * (1.0 - min(min(e.x, e.y), 1.0)) * clamp(1.0 - max(w.x, w.y) * 3.0, 0.0, 1.0));
+  }
+  if ((primary == 1 || far_brush == 1) && show_brush == 1) {
     float r = distance(wp.xz, brush.xy), px = fwidth(r) * 1.5;
     c = mix(c, vec3(1), 0.9 * (1.0 - smoothstep(0.0, px, abs(r - brush.z))));
     c = mix(c, vec3(1), 0.4 * (1.0 - smoothstep(0.0, px, abs(r - brush.z * hard))));
@@ -393,6 +418,8 @@ class View3D(QOpenGLWidget):
         self.labels: list[tuple] = []                                # (punkt, tekst, kolor)
         self.band = None                                             # ramka zaznaczania: dwa punkty ekranu
         self.gizmo = None                                            # uchwyty zaznaczonych obiektów (ui_gizmo.Gizmo)
+        self.far = False                                             # the brush reaches the surroundings
+        self._low, self._low_dirty, self.low_on, self.low_types = None, False, True, [0.0] * 6      # low detail texture and its size
         self.sky_clicks = False                                      # klik ponad horyzontem też coś znaczy
         self.env = {"sun_dir": (0.45, 0.65, -0.61), "sun": (0.91, 0.85, 0.72), "sky": (0.97, 0.93, 0.84),
                     "fog_color": (0.73, 0.80, 0.81), "fog": (100.0, 750.0), "fog_on": False, "water": (0.2, 0.32, 0.35)}
@@ -937,6 +964,11 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     _details_dirty = False
 
+    def set_low(self, img: np.ndarray | None, tiling=((2.0, 2.0), 16.0)) -> None:
+        """Low detail texture (n, n, 3) and its repeats on a terrain tile: on slopes, on flat ground."""
+        self._low, self._low_dirty = (img, (*map(float, tiling[0]), float(tiling[1]))), True
+        self.update()
+
     def set_roads(self, data: dict[str, tuple]) -> None:
         """data: nazwa -> (szablon, priorytet, trójkąty z roads.preview, zaznaczenie)."""
         self._road_data = data
@@ -1090,7 +1122,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._fx_buf, self._fx_tex, self._fx_names, self._fx_dirty = c.buffer(reserve=68 * 4096, dynamic=True), None, [], True
         self._fx_vao = c.vertex_array(self.pprog, [(self._fx_buf, effects.FORMAT, *({"mix": "mix_", "flat": "flat_"}.get(n, n) for n in effects.NAMES))])
         self._grass, self._grass_eye = {}, None
-        self.dtex = self.gtex = None
+        self.dtex = self.gtex = self.ltex = None
         self._trees = {}
         g = np.arange(129 * 129, dtype=np.uint32).reshape(129, 129)
         a, b, d, e = g[:-1, :-1], g[:-1, 1:], g[1:, :-1], g[1:, 1:]
@@ -1107,7 +1139,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def _upload_all(self) -> None:
         c, lv = self.ctx, self.lv
-        for t in [*self.tex.values(), *(x for s in self.sec for x in s[:2])]:
+        for t in [*self.tex.values(), *(x for s in self.sec for x in s[:3])]:
             t.release()
         self.tex, self.sec = {}, []
         n, k = lv.n, lv.color.shape[0]
@@ -1132,10 +1164,10 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         mean = lv.color[::16, ::16].reshape(-1, 3).mean(0).astype(np.uint8)
         for key, pos in SECONDARY.items():
             a = lv.secondary.get(key)
-            if a is None or a.shape[0] != 257:
+            if a is None or (a.shape[0] - 1) % 128:
                 continue
-            col = lv.sec_color[SEC_COLOR_ORDER.index(pos)] if lv.sec_color is not None else np.tile(mean, (2, 2, 1))
-            self.sec.append((height(a), rgb(col), pos))
+            box = np.s_[(pos[1] + 1) * 512:(pos[1] + 2) * 512, (pos[0] + 1) * 512:(pos[0] + 2) * 512]
+            self.sec.append((height(a), *(rgb(q[box] if q is not None else np.tile(mean, (2, 2, 1))) for q in (lv.sec_color, lv.sec_low)), pos, a.shape[0] - 1))
         self._pending.clear()
         self._reload = False
 
@@ -1145,7 +1177,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 self._growth_dirty = True
             if name == "under":
                 self._grass_eye = None
-            if name == "height":
+            if name.startswith("sec_"):
+                self._upload_far(name, r0, r1, c0, c1)
+            elif name == "height":
                 a = np.ascontiguousarray(self.lv.height[r0:r1, c0:c1])
                 self.tex["height"].write(a.tobytes(), viewport=(c0, r0, c1 - c0, r1 - r0), alignment=4)
             elif name == "color":
@@ -1161,6 +1195,29 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                     a = np.ascontiguousarray(self.lv.weights[r0:r1, c0:c1, i * 3:i * 3 + 3])
                     self.tex[t].write(a.tobytes(), viewport=(c0, r0, c1 - c0, r1 - r0), alignment=1)
         self._pending.clear()
+
+    def _upload_far(self, name: str, r0: int, r1: int, c0: int, c1: int) -> None:
+        """Changed tiles of the surroundings."""
+        for tex in self.sec:
+            (x, z), k = tex[3], tex[4] if name == "sec_height" else 512
+            r, c = (z + 1) * k, (x + 1) * k
+            n = k + (name == "sec_height")
+            if r0 < r + n and r1 > r and c0 < c + n and c1 > c:
+                a = np.ascontiguousarray(getattr(self.lv, name)[r:r + n, c:c + n])
+                t = tex[("sec_height", "sec_color", "sec_low").index(name)]
+                t.write(a.tobytes(), alignment=4 if name == "sec_height" else 1)
+                if name != "sec_height":
+                    t.build_mipmaps()
+
+    def _upload_low(self) -> None:
+        if self.ltex:
+            self.ltex.release()
+        self.ltex, self._low_dirty = None, False
+        if self._low[0] is not None:
+            a = np.ascontiguousarray(self._low[0])
+            self.ltex = t = self.ctx.texture((a.shape[1], a.shape[0]), 3, a.tobytes(), alignment=1)
+            t.build_mipmaps()
+            t.filter, t.anisotropy = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR), 8.0
 
     def _upload_clumps(self) -> None:
         for name, d in self._clump_data.items():
@@ -1305,6 +1362,13 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.dtex:
             self.dtex.use(5)
             u("tiling", self._details[1]), u("side", self._details[2])
+        if self._low_dirty:
+            self._upload_low()
+        u("ltex", 7), u("smap", 8), u("low_on", int(self.low_on and self.ltex is not None)), u("low_type", [float(v) for v in self.low_types])
+        u("far_brush", int(self.far))
+        if self.ltex:
+            self.ltex.use(7)
+            u("far_tile", self._low[1])
         if self._growth_dirty:
             if self.gtex:
                 self.gtex.release()
@@ -1320,11 +1384,11 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         t = (lv.n - 1) // 128
         u("step_m", lv.scale), u("tiles", t), u("origin", (0.0, 0.0)), u("primary", 1), u("drop", 0.0)
         self.patch.render(moderngl.TRIANGLES, instances=t * t)
-        u("primary", 0), u("tiles", 2), u("step_m", lv.world / 256), u("drop", 0.3)
-        for h, col, (x, z) in self.sec:
-            h.use(0), col.use(1)
-            u("origin", (x * lv.world, z * lv.world))
-            self.patch.render(moderngl.TRIANGLES, instances=4)
+        u("primary", 0), u("drop", 0.3)
+        for h, col, part, (x, z), k in self.sec:
+            h.use(0), col.use(1), part.use(8)
+            u("origin", (x * lv.world, z * lv.world)), u("tiles", k // 128), u("step_m", lv.world / k)
+            self.patch.render(moderngl.TRIANGLES, instances=(k // 128) ** 2)
         self.tex["height"].use(0)
         self._draw_roads(mvp)
         self.tex["height"].use(0)
@@ -1368,7 +1432,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             return None
         lv, c = self.lv, self.ctx
         keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "objects_on", "_tree_data",
-                                              "_tree_range", "_ghost", "_extra")}
+                                              "_tree_range", "_ghost", "_extra", "low_on", "far")}
         H = lv.half
         M = np.array([[1 / H, 0, 0, 0], [0, 0, 1 / H, 0], [0, -1 / 5000, 0, 0], [0, 0, 0, 1]], float)
         self.makeCurrent()
@@ -1379,6 +1443,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self.env = {**self.env, **(light or {}), "fog_on": False}
             self.grid, self.mode, self.brush_visible, self.growth, self._growth_dirty = False, 0, False, None, True
             self.objects_on, self._ghost, self._extra, self._tree_range = objects, none, none, 1e9
+            self.low_on = self.far = False                     # the minimap keeps the plain colour of the ground
             if not trees:
                 self._tree_data = {}
             self.eye = np.array([0.0, 60.0, 0.0])
@@ -1425,7 +1490,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.ctx is None or self.lv is None:
             return None
         c = self.ctx
-        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on")}
+        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on", "far")}
+        self.far = False
         self.makeCurrent()
         old = c.detect_framebuffer(self.defaultFramebufferObject())
         out, none = [], (np.zeros((0, 6)), np.zeros(0, int), [])
@@ -1590,8 +1656,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         d /= np.linalg.norm(d)
         s = np.geomspace(1, 20000, 1500)
         q = self.eye + s[:, None] * d
-        inside = np.abs(q[:, [0, 2]]).max(1) <= lv.half
-        below = inside & (q[:, 1] <= lv.height_at(q[:, 0], q[:, 2]))
+        height = (lambda x, z: around.ground_at(lv, x, z)) if self.far else lv.height_at
+        inside = np.abs(q[:, [0, 2]]).max(1) <= lv.half * (3 if self.far else 1)
+        below = inside & (q[:, 1] <= height(q[:, 0], q[:, 2]))
         if not below.any():
             return None
         i = int(below.argmax())
@@ -1599,7 +1666,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         for _ in range(18):
             m = (lo + hi) / 2
             p = self.eye + m * d
-            lo, hi = (lo, m) if p[1] <= lv.height_at(p[0], p[2]) else (m, hi)
+            lo, hi = (lo, m) if p[1] <= height(p[0], p[2]) else (m, hi)
         p = self.eye + hi * d
         return float(p[0]), float(p[2])
 
