@@ -1,6 +1,23 @@
 {
  "historia": [
   {
+   "wersja": "2.4.0",
+   "pl": [
+    "Rzeźbienie i malowanie otoczenia: pędzle terenu i podłoża działają teraz także za krawędzią mapy. Całe otoczenie można wygładzić, dopasować do krawędzi mapy albo pomalować według zboczy i wysokości.",
+    "Tekstura low detail: okno w dziale Ground, które składa lowdetailtexture.dds z tekstur detalu. Gra pokazuje ją z daleka i w całym otoczeniu. Każda warstwa podłoża ma nowe ustawienie Seen from afar: gładka, lekko nierówna albo skalista.",
+    "Widok 3D pokazuje otoczenie w prawdziwych kolorach i z teksturą low detail.",
+    "Pojazdy wyglądają poprawnie: widziane z zewnątrz, z wieżami, kołami, karabinami i śmigłami na swoich miejscach.",
+    "Nie sprawdzono tego jeszcze w grze, więc najpierw wypróbuj na kopii mapy."
+   ],
+   "en": [
+    "Sculpt and paint the surroundings: the terrain and ground brushes now work across the edge of the map. Whole surroundings can be smoothed, fitted to the map edges or painted by slope and height.",
+    "Low detail texture: a window in Ground that puts lowdetailtexture.dds together from detail textures. The game shows it from afar and everywhere in the surroundings. Every ground layer has a new setting, Seen from afar: smooth, slightly bumpy or rocky.",
+    "The 3D view draws the surroundings in their real colours and with the low detail texture.",
+    "Vehicles look right: seen from outside, with turrets, wheels, guns and rotors in place.",
+    "Not tested in the game yet, so try it on a copy of your map first."
+   ]
+  },
+  {
    "wersja": "2.3.0",
    "pl": [
     "Naprawione: scalone pola wyglądały w grze jak pełne, błyszczące ściany. Teraz są przezroczyste i równo oświetlone. Otwórz mapę i zapisz ją jeszcze raz (Ctrl+S) przy wyłączonej grze.",

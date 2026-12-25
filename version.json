@@ -1,6 +1,16 @@
 {
  "history": [
   {
+   "version": "2.4.0",
+   "changes": [
+    "Sculpt and paint the surroundings: the terrain and ground brushes now work across the edge of the map. Whole surroundings can be smoothed, fitted to the map edges or painted by slope and height.",
+    "Low detail texture: a window in Ground that puts lowdetailtexture.dds together from detail textures. The game shows it from afar and everywhere in the surroundings. Every ground layer has a new setting, Seen from afar: smooth, slightly bumpy or rocky.",
+    "The 3D view draws the surroundings in their real colours and with the low detail texture.",
+    "Vehicles look right: seen from outside, with turrets, wheels, guns and rotors in place.",
+    "Not tested in the game yet, so try it on a copy of your map first."
+   ]
+  },
+  {
    "version": "2.3.0",
    "changes": [
     "Fixed: merged fields were solid, shiny walls in the game. They are now see-through and evenly lit. Open your map and save it again (Ctrl+S) with the game closed.",
