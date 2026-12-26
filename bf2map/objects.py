@@ -123,6 +123,14 @@ def _scan(root: Path, stop=lambda: False) -> tuple[list, dict[str, str]]:
     return cons, meshes
 
 
+# Models with the origin in the middle, whose files do not say which point stands on the ground. The heights of the origin come from
+# how these objects stand on the maps of PR.
+MIDDLE = {"fencenew": 1.54, "fence_wide": 1.54, "fence_corr_destroyable": 1.3, "fence_wire_destroyable": 1.5, "fence_wood_nondestroyable": .55,
+          "fence_wood_destroyable": .55, "jersey_barrier_1": .61, "jersey_barrier_2": .61, "jersey_barrier_plain": .61, "jersey_barrier_striped": .61,
+          "conc_barrier_dest": .47, "wirefence_3m": 1.25, "hesco_low_nowire_20m": .7, "sleeper_wall_6m": .65,
+          **{f"hesco_l_{k}{n}m": 1.6 for k in ("", "nowire_") for n in ("05", "10", "20", "50")}}
+
+
 class Library:
     """Szablony obiektów moda i mapy. Pierwsze czytanie trwa kilkanaście sekund, potem działa pamięć podręczna."""
 
@@ -302,7 +310,7 @@ class Library:
         name = name.lower()
         if name not in self._anchors:
             t = self.templates.get(name)
-            self._anchors[name] = float(anchor(t.con, name)[1]) if t else 0.0
+            self._anchors[name] = (float(anchor(t.con, name)[1]) if t else 0.0) or -MIDDLE.get(name, 0.0)
         return self._anchors[name]
 
     def placeable(self) -> list[Tpl]:
@@ -511,6 +519,25 @@ def place(lv: Level, name: str, x: float, z: float, yaw: float = 0.0, lift: floa
         a = angles(rotation(*a) @ rotation(0, *bank))
     o = Obj(name, 0, 0, 0).moved(x=x, z=z, yaw=(a[0] + 180) % 360 - 180, pitch=a[1], roll=a[2])
     return o.moved(y=rest(lv, o, base) + lift)
+
+
+def replaced(lv: Level, lib: Library, objs: list[Obj], names: list[str], high: bool = True, middle: bool = False, turn: bool = False, rng=None) -> list[Obj]:
+    """Other models in the places of the given objects, a random one of names each. high: the same height above the ground, middle: the
+    middles of the models match instead of their origins, turn: random rotation."""
+    rng, out = rng or np.random.default_rng(), []
+    for o in objs:
+        n = names[int(rng.integers(len(names)))]
+        q = replace(o, name=n, src=-1)
+        if turn:
+            q = q.moved(yaw=float(rng.uniform(-180, 180)))
+        a, b = lib.bounds(o.name.lower()), lib.bounds(n.lower())
+        if middle and a is not None and b is not None:
+            d = rotation(o.yaw, o.pitch, o.roll) @ ((a[0] + a[1]) / 2) - rotation(q.yaw, q.pitch, q.roll) @ ((b[0] + b[1]) / 2)
+            q = q.moved(x=q.x + d[0], z=q.z + d[2])
+        if high:
+            q = q.moved(y=rest(lv, q, lib.base(n)) + o.y - rest(lv, o, lib.base(o.name)))
+        out.append(q)
+    return out
 
 
 def along(lv: Level, lib: Library, name: str, pts, spacing: float = 0.0, slope: bool = True, flip: bool = False,

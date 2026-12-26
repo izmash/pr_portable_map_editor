@@ -5,6 +5,7 @@ backups/
 settings.json
 cache/
 groups/
+/brushes/
 .update/
 
 # names used up to version 1.5, the program renames them itself

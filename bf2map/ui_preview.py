@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 
@@ -29,22 +29,33 @@ class AreaPreview(QWidget):
         self.img: dict[bool, QImage] = {}                   # klucz: czy z otoczeniem
         self.range: dict[bool, tuple[float, float]] = {}
         self.text = ""
+        self.fit, self.got, self.waits = (1.0, 0.0), (1.0, 0.0), False       # scale and rotation: wanted, those of the picture
+
+    def set_fit(self, scale: float, turn: float):
+        """The old picture is moved into place until the new one comes."""
+        self.fit = scale, turn
+        self.update()
+
+    def busy(self, on: bool):
+        self.waits = on
+        self.update()
 
     def set_world(self, w: float):
         self.world = w
         self.clear()
 
     def clear(self, text: str | None = None):
-        self.img, self.range = {}, {}
+        self.img, self.range, self.waits = {}, {}, False
         if text is not None:
             self.text = text
         self.update()
 
-    def show_data(self, near: np.ndarray, far: np.ndarray, h_near, h_far):
+    def show_data(self, near: np.ndarray, far: np.ndarray, h_near, h_far, fit=(1.0, 0.0)):
         """Obrazy mają wiersz 0 na południu, wysokości są w metrach n.p.m."""
         for k, a in ((False, near), (True, far)):
             a = np.ascontiguousarray(a[::-1])
             self.img[k] = QImage(a.tobytes(), a.shape[1], a.shape[0], a.shape[1] * 3, QImage.Format_RGB888).copy()
+        self.fit, self.got, self.waits = fit, fit, False
         self.range = {False: (float(h_near.min()), float(h_near.max())), True: (float(h_far.min()), float(h_far.max()))}
         self.update()
 
@@ -68,7 +79,9 @@ class AreaPreview(QWidget):
 
     def _info(self, name: str, w: float, far: bool) -> list[str]:
         out = [f"{name}: {w:.0f} × {w:.0f} m"]
-        if far in self.range:
+        if self.fit[0] != 1:
+            out.append(f"in reality {w * self.fit[0]:.0f} m")
+        if far in self.range and self.fit == self.got:
             lo, hi = self.range[far]
             out += ["{0:.0f}–{1:.0f} m a.s.l.".format(lo, hi), "difference {0:.0f} m".format(hi - lo)]
         return out
@@ -84,7 +97,19 @@ class AreaPreview(QWidget):
         inner = QRectF(self.at(-w / 2, w / 2), self.at(w / 2, -w / 2))
         p.fillRect(box, QColor("#20262a"))
         if self.far in self.img:
-            p.drawImage(box, self.img[self.far])
+            if self.fit == self.got:
+                p.drawImage(box, self.img[self.far])
+            else:
+                p.save()
+                p.setClipRect(box)
+                p.translate(box.center())
+                p.rotate(self.got[1] - self.fit[1])
+                for far in (True, False):               # the picture of the surroundings under the sharper one of the map
+                    q = box.width() * (3 if far else 1) / (3 if self.far else 1) * self.got[0] / self.fit[0]
+                    p.drawImage(QRectF(-q / 2, -q / 2, q, q), self.img[far])
+                p.restore()
+            if self.waits:
+                self._label(p, QPointF(box.left(), box.bottom() - 34), ["Downloading…"], WHITE)
         elif self.text:
             p.setPen(GREY)
             p.drawText(inner if self.far else box, Qt.AlignCenter | Qt.TextWordWrap, self.text)
@@ -102,7 +127,21 @@ class AreaPreview(QWidget):
         p.drawRect(inner)
         self._label(p, inner.topLeft(), self._info("Primary" if self.far else "Primary (playable area)", w, False), YELLOW)
         self._rulers(p, w, W)
+        self._north(p, box)
         p.end()
+
+    def _north(self, p: QPainter, box: QRectF):
+        p.save()
+        p.translate(box.right() - 30, box.top() + 30)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(16, 20, 24, 200))
+        p.drawEllipse(QPointF(0, 0), 22, 22)
+        p.rotate(-self.fit[1])
+        p.setBrush(WHITE)
+        p.drawPolygon(QPolygonF([QPointF(0, -9), QPointF(5.5, 10), QPointF(0, 6), QPointF(-5.5, 10)]))
+        p.setPen(WHITE)
+        p.drawText(QRectF(-8, -22, 16, 13), Qt.AlignCenter, "N")
+        p.restore()
 
     def _rulers(self, p: QPainter, w: float, W: float):
         """Współrzędne jak w grze i w pasku stanu: 0 na środku mapy. Odcinek primary jest żółty."""
@@ -125,4 +164,4 @@ class AreaPreview(QWidget):
             p.drawText(QPointF(min(max(x - tw / 2, 2), self.width() - tw - 1), y0 + 13 + m.ascent()), s)
             p.drawText(QPointF(x0 - 13 - tw, min(max(y + m.ascent() / 2 - 1, m.ascent()), y0)), s)
         p.setPen(GREY)
-        p.drawText(QRectF(x0, y0 + 27, self.side, 16), Qt.AlignCenter, "metres from the map centre, north at the top")
+        p.drawText(QRectF(x0, y0 + 27, self.side, 16), Qt.AlignCenter, "metres of the map from its centre" + (", north at the top" if self.fit[1] == 0 else ""))

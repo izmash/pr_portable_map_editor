@@ -115,8 +115,8 @@ def write_dxt1(path: str | Path, rgb: np.ndarray) -> None:
     Path(path).write_bytes(head + data)
 
 
-def write32(path: str | Path, rgb: np.ndarray, alpha: int = 255) -> None:
-    """Zapisuje RGB jako X8R8G8B8 bez mipmap, tak jak robi to BF2Editor."""
+def bytes32(rgb: np.ndarray, alpha: int = 255) -> bytes:
+    """RGB as X8R8G8B8 without mipmaps, as BF2Editor writes its sources."""
     h, w = rgb.shape[:2]
     head = struct.pack("<4s7I44x", b"DDS ", 124, 0x1007, h, w, 0, 0, 0)
     head += struct.pack("<8I", 32, 0x41, 0, 32, 0xFF0000, 0xFF00, 0xFF, 0xFF000000)
@@ -125,8 +125,12 @@ def write32(path: str | Path, rgb: np.ndarray, alpha: int = 255) -> None:
     out = np.empty((h, w, 4), np.uint8)
     out[..., :3] = rgb[..., ::-1]
     out[..., 3] = alpha
+    return head + out.tobytes()
+
+
+def write32(path: str | Path, rgb: np.ndarray, alpha: int = 255) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_bytes(head + out.tobytes())
+    Path(path).write_bytes(bytes32(rgb, alpha))
 
 
 def head(w: int, h: int, code: bytes, mips: int, size: int) -> bytes:

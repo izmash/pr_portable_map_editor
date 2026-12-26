@@ -96,11 +96,11 @@ def reaches(lv: Level, x: float, z: float, radius: float) -> bool:
     return max(abs(x), abs(z)) + radius >= lv.half and side(lv) > 0
 
 
-def sculpt(st: edit.Stroke, mode, x, z, radius, strength, hardness, target=0.0, dt=1 / 60, seed=0):
+def sculpt(st: edit.Stroke, mode, x, z, radius, strength, hardness, target=0.0, dt=1 / 60, seed=0, tip=None):
     """Like edit.sculpt, outside the map."""
     lv = st.lv
     a = bind(lv)
-    rect = edit.shape(st, "sec_height", a, step(lv), 1.5 * lv.world, mode, x, z, radius, strength, hardness, target, dt, seed)
+    rect = edit.shape(st, "sec_height", a, step(lv), 1.5 * lv.world, mode, x, z, radius, strength, hardness, target, dt, seed, tip)
     if rect:
         join(lv, *rect)
         lv.dirty.add("secondary")
@@ -212,16 +212,16 @@ def _apply(st: edit.Stroke, r0, r1, c0, c1, a, layer=None, texture=None, tint=No
         lv.mark_px("sec_color", r0, r1, c0, c1)
 
 
-def paint(st: edit.Stroke, x, z, radius, strength, hardness, layer=None, texture=None, tint=None, mask=None):
+def paint(st: edit.Stroke, x, z, radius, strength, hardness, layer=None, texture=None, tint=None, mask=None, tip=None):
     """Like edit.paint, outside the map. A detail layer leaves its low detail type here."""
     lv = st.lv
     s, half = lv.world / PX, 1.5 * lv.world
-    w = edit._window(3 * PX, s, half, x, z, radius, True)
+    w = edit._window(3 * PX, s, half, x, z, edit._reach(radius, tip), True)
     if w is None:
         return None
     r0, r1, c0, c1, d = w
     X, Z = (np.arange(c0, c1) + 0.5) * s - half, (np.arange(r0, r1) + 0.5) * s - half
-    a = edit.falloff(d, radius, hardness) * float(np.clip(strength, 0, 1)) * _outside(lv, X, Z)
+    a = edit._weight(w, s, half, x, z, radius, hardness, True, tip) * float(np.clip(strength, 0, 1)) * _outside(lv, X, Z)
     if mask is not None:
         a = a * mask(X, Z)
     if not a.any():

@@ -222,15 +222,15 @@ def _threshold(n: int) -> np.ndarray:
     return _THR[n]
 
 
-def paint(st: edit.Stroke, kind: str, x, z, radius, value: int, hardness=1.0, mask=None, block=None):
+def paint(st: edit.Stroke, kind: str, x, z, radius, value: int, hardness=1.0, mask=None, block=None, tip=None):
     """Wpisuje numer materiału w obrębie pędzla. mask: funkcja (X, Z) -> 0..1, block: siatka miejsc zakazanych."""
     lv, a = st.lv, getattr(st.lv, kind)
     n, step = grid(a, lv)
-    w = edit._window(n, step, lv.half, x, z, radius, False)
+    w = edit._window(n, step, lv.half, x, z, edit._reach(radius, tip), False)
     if w is None:
         return None
     r0, r1, c0, c1, d = w
-    f = edit.falloff(d, radius, hardness) if hardness < 0.95 else (d <= radius).astype(np.float32)
+    f = edit._weight(w, step, lv.half, x, z, radius, hardness, False, tip) if hardness < 0.95 or tip else (d <= radius).astype(np.float32)
     if mask is not None and value:
         f = f * mask(np.arange(c0, c1) * step - lv.half, np.arange(r0, r1) * step - lv.half)
     on = f >= _threshold(n)[r0:r1, c0:c1]

@@ -19,6 +19,8 @@ from . import edit, effects, geo, growth, objects as ob, osm, snap
 from .ext import Ext
 from .ui_gizmo import COLOR, MOVE, ROT, TURN, Gizmo, ValuesDialog
 from .ui_layers import ObjectLayers
+from .ui_place import PlaceFit
+from .ui_replace import ReplaceDialog
 from .ui_shell import Fold
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +78,7 @@ class ObjectTools(ObjectLayers, Ext):
 
     def __init__(self, win):
         self.lib, self.objs, self.sel = None, [], set()
+        self.own, self.placing = None, False            # a pivot put by hand: (ids, place in the first of them); waiting for the click
         self._init_layers()
         self.pose, self.kind, self.names = np.zeros((0, 6)), np.zeros(0, int), []
         self.pts, self.yaw, self.mv, self.band0, self.groups = [], 0.0, None, None, {}
@@ -129,13 +132,13 @@ class ObjectTools(ObjectLayers, Ext):
                 ("Save as group…", self.save_group, "To insert it with one click"),
                 ("Paste position only", lambda: self.paste_pose(turn=False), "The rotation stays the same"),
                 ("Paste rotation only", lambda: self.paste_pose(move=False), "The position stays the same"),
+                ("Replace… (Ctrl+H)", self.replace_dialog, "Swaps the selected objects, or all of a kind, for others"),
                 ("Exact values…", self.values, "Double-clicking the object opens the same window"),
                 ("Straighten", self.upright, "Removes pitch and roll"),
-                ("Replace with library object", self.swap, "Swaps it for the object chosen in “Place object”"),
                 ("Pick for placing", self.pick_up, "Selects the same object in the library"),
                 ("Level terrain under it", self.level_under, "Raises or lowers the ground to the height of the object"))):
             p = QPushButton(t, toolTip=tip, clicked=lambda _=0, fn=fn: fn())
-            (g if i < 10 else g2).addWidget(p, i // 2, i % 2)
+            (g if i < 11 else g2).addWidget(p, i // 2, i % 2)
         f.addRow(g)
         f.addRow(Fold(self.win, "More for the selected", more))
         lay.addWidget(b)
@@ -393,6 +396,11 @@ class ObjectTools(ObjectLayers, Ext):
             q.toggled.connect(self._gizmo_set)
         self.step.currentIndexChanged.connect(self._gizmo_set)
         self.turn.valueChanged.connect(self._gizmo_set)
+        self.b_pivot = QToolButton(text="Own pivot (Ctrl+5)", checkable=True, objectName="tool", clicked=lambda: self.pivot_button())
+        self.b_pivot.setToolTip("A temporary pivot: click any place, e.g. a corner of a house or a hinge, and the selected objects\n"
+                                "move and rotate around it until you select something else")
+        self.b_pivot.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        g.addWidget(self.b_pivot, 4, 0, 1, 2)
         self._gizmo_rows()
         return w
 
@@ -419,10 +427,13 @@ class ObjectTools(ObjectLayers, Ext):
             return
         if not self.active:
             self.win._select_tool("obj")
-        elif i < 3 and self.tool != "obj":
+        elif i in (1, 2, 5) and self.tool != "obj":
             self.win._select_tool("obj")
         if i < 3:
             self.set_mode((MOVE, TURN)[i - 1])
+            return
+        if i == 5:
+            self.pivot_button()
             return
         q = (self.snap_grid, self.snap_obj)[i - 3]
         q.toggle()
@@ -434,6 +445,10 @@ class ObjectTools(ObjectLayers, Ext):
 
     def _gizmo(self):
         """Ustawia uchwyty na środku zaznaczenia."""
+        if self.own is not None and self.sel and self.own[0] != self.sel and not self.giz:
+            self.own = None                                 # it was only for the objects selected then
+        self.placing = self.placing and self.tool == "obj" and bool(self.sel)
+        self._pivot_state()
         if self.tool != "obj" or not self.sel or self.lv is None:
             self.view.gizmo = None
             self.view.overlay.update()
@@ -445,7 +460,9 @@ class ObjectTools(ObjectLayers, Ext):
         g.mode = next(k for k, b in self.b_mode.items() if b.isChecked())
         g.local = self.local.isChecked()
         if not (self.giz and g.mode == TURN):               # podczas obracania środek nie ucieka
-            g.pivot = A[0, :3].copy() if len(s) == 1 else np.array([(A[:, 0].min() + A[:, 0].max()) / 2, A[:, 1].mean(), (A[:, 2].min() + A[:, 2].max()) / 2])
+            own = self.pivot()
+            g.own = own is not None
+            g.pivot = own if own is not None else A[0, :3].copy() if len(s) == 1 else np.array([(A[:, 0].min() + A[:, 0].max()) / 2, A[:, 1].mean(), (A[:, 2].min() + A[:, 2].max()) / 2])
         g.euler = tuple(A[0, 3:6]) if len(s) == 1 else (0.0, 0.0, 0.0)
         self.view.gizmo = g
         self.view.update()
@@ -457,16 +474,25 @@ class ObjectTools(ObjectLayers, Ext):
             self.pose[i] = (*o.pos, o.yaw, o.pitch, o.roll)
         self._tint()
 
+    def _pivot_of(self, start):
+        """The pivot put by hand, as it lay in the state start."""
+        if self.own is None or self.own[0] != self.sel:
+            return None
+        o = start[min(self.sel)]
+        return np.array(o.pos) + ob.rotation(o.yaw, o.pitch, o.roll) @ self.own[1]
+
     def shifted(self, start, move, yaw=0.0, turn=None) -> dict:
         """Zaznaczone obiekty ze stanu start przesunięte i obrócone wokół wspólnego środka. turn: macierz zamiast yaw."""
         s = sorted(self.sel)
         P = np.array([start[i].pos for i in s])
         c = np.array([(P[:, 0].min() + P[:, 0].max()) / 2, P[:, 1].mean(), (P[:, 2].min() + P[:, 2].max()) / 2])
+        own = self._pivot_of(start)
+        c = c if own is None else own
         R, out = ob.rotation(yaw, 0, 0) if turn is None else turn, {}
         for i, p in zip(s, P):
             o = start[i]
             q = c + R @ (p - c) + move
-            if turn is None and self.follow.isChecked():
+            if turn is None and self.follow.isChecked() and own is None:
                 q[1] += float(self.lv.height_at(q[0], q[2]) - self.lv.height_at(p[0], p[2]))
             if turn is None and not (o.pitch or o.roll):
                 a = (o.yaw + yaw + 180) % 360 - 180, 0.0, 0.0
@@ -551,12 +577,18 @@ class ObjectTools(ObjectLayers, Ext):
                 new[i] = start[i].moved(x=q[0], y=q[1], z=q[2])
             g.text = (f"{d @ axis:+.2f} m" if axis is not None else f"{d[0]:+.2f}, {d[2]:+.2f} m")
         else:
-            a, k, one = g.angle(self._cursor()), ROT[g.held], start[s[0]] if len(s) == 1 else None
+            a, k, one = g.angle(self._cursor()), ROT[g.held], start[s[0]] if len(s) == 1 and self.pivot() is None else None
             a = self._step(a, getattr(one, k) if one else 0.0)
             if one:
                 v = (getattr(one, k) + a + 180) % 360 - 180
                 new = {s[0]: one.moved(**{k: v})}
                 g.text = f"{v:.1f}°  ({a:+.1f}°)"
+            elif len(s) == 1 and k != "yaw":                # around a pivot put by hand, on the axis of the ring that is held
+                n, u = g.n * math.radians(a), np.eye(3)
+                K = np.array([[0, -n[2], n[1]], [n[2], 0, -n[0]], [-n[1], n[0], 0]])
+                t = max(abs(math.radians(a)), 1e-9)
+                new = self.shifted(start, 0, turn=u + math.sin(t) / t * K + (1 - math.cos(t)) / t ** 2 * K @ K)
+                g.text = f"{a:+.1f}°"
             else:
                 new = self.shifted(start, 0, a) if k == "yaw" else self.shifted(start, 0, turn=ob.rotation(0, *((a, 0) if k == "pitch" else (0, a))))
                 g.text = f"{a:+.1f}°"
@@ -653,6 +685,12 @@ class ObjectTools(ObjectLayers, Ext):
             self.change(lambda o: o.moved(**{k: v}))
 
     def rotate(self, deg):
+        if self.pivot() is not None:
+            before = self.state()
+            self.put(self.shifted(before, 0, deg))
+            self.push(before)
+            self.refresh()
+            return
         s = sorted(self.sel)
         A = self.pose[s]
         c = (A[:, [0, 2]].min(0) + A[:, [0, 2]].max(0)) / 2
@@ -777,10 +815,67 @@ class ObjectTools(ObjectLayers, Ext):
         self.sel = {i for i, o in enumerate(self.objs) if o.name.lower() in n}
         self._tint()
 
-    def swap(self):
-        n = self.name()
-        if n:
-            self.change(lambda o: ob.replace(o, name=n, src=-1))
+    def replace_dialog(self):
+        if self.lv is None or self.lib is None or self.giz or self.mv or self.busy:
+            return
+        if self.tool != "obj":
+            self.win._select_tool("obj")
+        if not self.objs:
+            self.say("There are no objects on this map yet")
+            return
+        ReplaceDialog(self).exec()
+        self.view.setFocus()
+
+    # ---- a pivot put by hand ----
+    def pivot(self):
+        """Its place in the world, or None. It is kept in the first of the objects, so it follows them, also when undoing."""
+        if self.own is None or self.own[0] != self.sel:
+            return None
+        o = self.objs[min(self.sel)]
+        return np.array(o.pos) + ob.rotation(o.yaw, o.pitch, o.roll) @ self.own[1]
+
+    def set_pivot(self, p):
+        """p: a place in the world, None: back to the middle of the selection."""
+        self.placing = False
+        if p is None or not self.sel:
+            self.own = None
+        else:
+            o = self.objs[min(self.sel)]
+            self.own = set(self.sel), ob.rotation(o.yaw, o.pitch, o.roll).T @ (np.asarray(p, float) - o.pos)
+        self._gizmo()
+
+    def pivot_button(self):
+        """Ctrl+5: the next click puts the pivot. Pressed again: back to the middle."""
+        if self.placing or self.pivot() is not None:
+            self.set_pivot(None)
+            self.say("The arrows are back in the middle of the selection")
+        elif not self.sel:
+            self.say("First select an object")
+        else:
+            self.placing = True
+            self.say("Click where the pivot should be. Near a corner of an object it snaps to it. Esc cancels.")
+        self._pivot_state()
+
+    def _pivot_state(self):
+        on = self.placing or self.pivot() is not None
+        self.b_pivot.setChecked(on)
+        self.b_pivot.setText("Click the new pivot…" if self.placing else "Own pivot: back to the middle" if on else "Own pivot (Ctrl+5)")
+
+    def pivot_at(self, pos):
+        """The corner of a model near the cursor, else the point of the object or of the ground under it."""
+        h = self.view.hit(pos)
+        if h is None:
+            p = self.view.pick(pos)
+            return None if p is None else self.ground(*p)
+        T = self.view._kinds[self.names[self.kind[h[0]]]][3]
+        if T:
+            P = np.concatenate(T).reshape(-1, 3) @ ob.rotation(*self.pose[h[0], 3:6]).T + self.pose[h[0], :3]
+            S, ok = self.view.screen(P)
+            d, eye = np.hypot(S[:, 0] - pos.x(), S[:, 1] - pos.y()), self.view.eye
+            d[~ok | (np.linalg.norm(P - eye, axis=1) > np.linalg.norm(h[1] - eye) + 0.4)] = 1e9       # not those behind the wall
+            if d.min() < 14:
+                return P[d.argmin()]
+        return h[1]
 
     def pick_up(self):
         if self.sel and self.lib:
@@ -893,6 +988,12 @@ class ObjectTools(ObjectLayers, Ext):
         if self.lib is None:
             self.say("The object library is still loading")
             return
+        if t == "obj" and self.placing:
+            p = self.pivot_at(self._cursor())
+            if p is not None:
+                self.set_pivot(p)
+                self.say("The selected objects now move and rotate around this point. Ctrl+5 brings the arrows back to the middle.")
+            return
         if t == "obj":
             k = self.gizmo.find(self._cursor()) if self.view.gizmo and not shift else None
             if k:
@@ -901,6 +1002,7 @@ class ObjectTools(ObjectLayers, Ext):
                     before, n = self.state(), len(self.objs)
                     self.objs = self.objs + [ob.replace(self.objs[i], src=-1, where=None) for i in s]
                     self.sel = set(range(n, len(self.objs)))
+                    self.own = self.own and (set(self.sel), self.own[1])
                     self.refresh()
                     s = sorted(self.sel)
                 else:
@@ -1165,6 +1267,9 @@ class ObjectTools(ObjectLayers, Ext):
                 self.yaw = (self.yaw + d + 180) % 360 - 180
                 self._ghost()
             return True
+        if self.tool == "obj" and k == Qt.Key_Escape and self.placing:
+            self.pivot_button()
+            return True
         if self.tool == "objline" and k in (Qt.Key_Return, Qt.Key_Enter):
             self.finish()
         elif self.tool == "objline" and k == Qt.Key_Backspace:
@@ -1320,6 +1425,7 @@ class BuildingsDialog(QDialog):
         if self.lv.geo:
             self.coords.setText("{:.6f}, {:.6f}".format(*self.lv.geo))
         f.addRow("Map centre", self.coords)
+        self.fit = PlaceFit(f, self.lv.geo_fit)
         self.get = QPushButton("Download outlines", clicked=self.download)
         self.get.setAutoDefault(False)
         f.addRow("", self.get)
@@ -1331,8 +1437,8 @@ class BuildingsDialog(QDialog):
         self.style.setCurrentIndex(max(i, 0))
         self.style.currentIndexChanged.connect(self._style)
         f.addRow("Buildings as on map", self.style)
-        self.info = QLabel("" if self.lv.geo else ("This map has no saved location. Enter the centre of the real place. Map "
-                                                   "north must be true north and the scale 1:1."), wordWrap=True)
+        self.info = QLabel("" if self.lv.geo else ("This map has no saved location. Enter the centre of the real place, "
+                                                   "and the scale and rotation if the map is not 1:1 with north at the top."), wordWrap=True)
         self.pal = QListWidget()
         self.pal.itemChanged.connect(lambda *_: self.redraw())
         left.addWidget(QLabel("Untick the buildings you do not want:"))
@@ -1379,7 +1485,7 @@ class BuildingsDialog(QDialog):
             self.info.setText(str(e))
             return
         self.get.setEnabled(False)
-        fr, half = geo.Frame(*self.geo), self.lv.half
+        fr, half = geo.Frame(*self.geo, *self.fit.value()), self.lv.half
         self.worker = Worker(lambda pr: osm.outlines(osm.fetch(fr, half, pr, "building"), fr, half), self)
         self.worker.progress.connect(self.info.setText)
         self.worker.done.connect(self.ready)
@@ -1427,8 +1533,8 @@ class BuildingsDialog(QDialog):
 
     def apply(self):
         t, lv, st = self.t, self.lv, edit.Stroke(self.lv)
-        if self.geo != lv.geo:
-            lv.geo = self.geo
+        if (self.geo, self.fit.value()) != (lv.geo, lv.geo_fit):
+            lv.geo, lv.geo_fit = self.geo, self.fit.value()
             lv.dirty.add("geo")
         QApplication.setOverrideCursor(Qt.WaitCursor)
         if self.flat.isChecked():

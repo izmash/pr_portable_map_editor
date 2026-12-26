@@ -94,29 +94,43 @@ def _window(n, step, half, x, z, radius, centers):
     return r0, r1, c0, c1, np.hypot(X[None] - x, Z[:, None] - z)
 
 
+def _weight(w, step, half, x, z, radius, hardness, centers, tip) -> np.ndarray:
+    """How strongly the brush works in the window w: round, or with the shape tip (brushes.Tip)."""
+    r0, r1, c0, c1, d = w
+    if tip is None:
+        return falloff(d, radius, hardness)
+    off = 0.5 if centers else 0.0
+    X, Z = (np.arange(c0, c1) + off) * step - half, (np.arange(r0, r1) + off) * step - half
+    return tip.weight(X[None] - x, Z[:, None] - z, radius, step)
+
+
+def _reach(radius, tip) -> float:
+    return radius if tip is None else radius * 1.415       # the corners of a turned picture
+
+
 def _blur(a: np.ndarray) -> np.ndarray:
     p = np.pad(a, 1, mode="edge")
     p = (p[:-2] + 2 * p[1:-1] + p[2:]) / 4
     return (p[:, :-2] + 2 * p[:, 1:-1] + p[:, 2:]) / 4
 
 
-def sculpt(st: Stroke, mode: str, x, z, radius, strength, hardness, target=0.0, dt=1 / 60, seed=0):
+def sculpt(st: Stroke, mode: str, x, z, radius, strength, hardness, target=0.0, dt=1 / 60, seed=0, tip=None):
     """mode: raise, lower, smooth, flatten, noise. Siła w m/s dla raise/lower/noise."""
     lv = st.lv
-    rect = shape(st, "height", lv.height, lv.scale, lv.half, mode, x, z, radius, strength, hardness, target, dt, seed)
+    rect = shape(st, "height", lv.height, lv.scale, lv.half, mode, x, z, radius, strength, hardness, target, dt, seed, tip)
     if rect:
         lv.dirty.add("height")
     return rect
 
 
-def shape(st: Stroke, name: str, a: np.ndarray, step: float, half: float, mode: str, x, z, radius, strength, hardness, target, dt, seed):
+def shape(st: Stroke, name: str, a: np.ndarray, step: float, half: float, mode: str, x, z, radius, strength, hardness, target, dt, seed, tip=None):
     """The sculpting brush on any height grid. name: the field of the level that holds the grid a."""
-    w = _window(a.shape[0], step, half, x, z, radius, False)
+    w = _window(a.shape[0], step, half, x, z, _reach(radius, tip), False)
     if w is None:
         return None
     r0, r1, c0, c1, d = w
     st.touch(name, r0, r1, c0, c1)
-    f = falloff(d, radius, hardness)
+    f = _weight(w, step, half, x, z, radius, hardness, False, tip)
     h = a[r0:r1, c0:c1]
     if mode in ("raise", "lower"):
         h += f * (strength * dt * (1 if mode == "raise" else -1))
@@ -175,15 +189,15 @@ def _blend_weights(w: np.ndarray, layer: int, a: np.ndarray) -> None:
     w[:] = new
 
 
-def paint(st: Stroke, x, z, radius, strength, hardness, layer=None, texture=None, tint=None, mask=None):
+def paint(st: Stroke, x, z, radius, strength, hardness, layer=None, texture=None, tint=None, mask=None, tip=None):
     """Maluje warstwę (detailmap) i/albo kolor. mask: dodatkowa funkcja (X, Z) -> 0..1."""
     lv = st.lv
     n = lv.color.shape[0]
-    w = _window(n, lv.px, lv.half, x, z, radius, True)
+    w = _window(n, lv.px, lv.half, x, z, _reach(radius, tip), True)
     if w is None:
         return None
     r0, r1, c0, c1, d = w
-    a = falloff(d, radius, hardness) * float(np.clip(strength, 0, 1))
+    a = _weight(w, lv.px, lv.half, x, z, radius, hardness, True, tip) * float(np.clip(strength, 0, 1))
     if mask is not None:
         a = a * mask((np.arange(c0, c1) + 0.5) * lv.px - lv.half, (np.arange(r0, r1) + 0.5) * lv.px - lv.half)
     apply_alpha(st, r0, r1, c0, c1, a, layer, texture, tint)

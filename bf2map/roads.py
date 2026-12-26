@@ -511,6 +511,43 @@ def paint_under(st: edit.Stroke, r: Road, t: Template, layer=None, texture=None,
 
 
 # ---------------------------------------------------------------- wskazywanie
+def without(r: Road, i: int) -> Road:
+    """The road without one of its points. The last two stay."""
+    if len(r.pts) < 3 or not 0 <= i < len(r.pts):
+        return r
+    return r.with_pts(r.pts[:i] + r.pts[i + 1:], r.high[:i] + r.high[i + 1:])
+
+
+def thin(r: Road, tol: float = 0.4) -> Road:
+    """Takes away the points the road can do without: it moves by at most tol metres. Points with a height of their own stay."""
+    if not r.usable:
+        return r
+    P, s, at = _curve(r.ctrl, 0.5)
+    where, now = list(np.asarray(at)[:len(r.pts)]), r
+
+    def moves(q: Road, i: int) -> float:                # how far the road goes from where it was, near the point taken away
+        C = np.array(without(q, i).ctrl)
+        a, b = max(i - 2, 0), min(i + 2, len(C) - 3)    # the pieces of the curve that change
+        new = _curve(C[a:b + 3], 0.5)[0]
+        first, last = where[max(i - 3, 0)], where[min(i + 3, len(where) - 1)]
+        old = P[first:last + 1]
+        d = np.hypot(new[:, None, 0] - old[None, :, 0], new[:, None, 1] - old[None, :, 1])
+        return float(max(d.min(1).max(), d[:, where[i] - first].min()))
+
+    while len(now.pts) > 2:
+        cost = [(moves(now, i), i) for i in range(1, len(now.pts) - 1) if not now.high or now.high[i] is None]
+        gone = []
+        for c, i in sorted(cost):                       # far enough apart, so that they do not add up
+            if c <= tol and all(abs(i - j) > 3 for j in gone):
+                gone.append(i)
+        if not gone:
+            break
+        for i in sorted(gone, reverse=True):
+            now = without(now, i)
+            del where[i]
+    return now
+
+
 def nearest(r: Road, x: float, z: float) -> tuple[float, tuple[float, float], int]:
     """Odległość od osi drogi, najbliższy punkt osi i odcinek (numer punktu przed nim)."""
     if not r.usable:

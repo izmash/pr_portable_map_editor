@@ -19,7 +19,7 @@ from .ui_shell import amber
 LIGHT = [("terrain.sunColor", "Sun on terrain"), ("terrain.GIColor", "Shade on terrain"),
          ("Lightmanager.staticSunColor", "Sun on buildings"), ("Lightmanager.staticSkyColor", "Shade on buildings"),
          ("Lightmanager.sunColor", "Sun on soldiers and vehicles"), ("Lightmanager.ambientcolor", "Shade on soldiers and vehicles"),
-         ("Lightmanager.treeSunColor", "Sun on trees"), ("Lightmanager.treeAmbientColor", "Shade on trees")]
+         ("Lightmanager.treeSunColor", "Sun on trees"), ("Lightmanager.treeAmbientColor", "Shade on trees"), ("Lightmanager.singlePointColor", "Baked lamps on objects")]
 
 
 class SkyThumbs:

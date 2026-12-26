@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QPoint, QPointF, QProcess, QSize, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPainter, QPalette,
+from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QIcon, QImage, QKeyEvent, QKeySequence, QPainter, QPalette,
                            QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
-from . import archives, around, compiler, dds, digging, edit, fields, geo, grass, growth, junctions, level, osm, roads, updates
+from . import archives, around, compiler, dds, digging, edit, fields, geo, grass, growth, junctions, keys, level, osm, roads, updates
 from .overgrowth_compile import Forest
 from .ui_game import GameTools
 from .ui_map import MapTools
@@ -32,9 +32,12 @@ from .ui_mech import MechTools
 from .ui_objects import ObjectTools
 from .ui_sky import SkyTools
 from .ui_plants import PlantThumbs, plant_key, plant_keys
+from .ui_place import PlaceFit, Sources
 from .ui_preview import AreaPreview
 from .ui_roads import BIG, PictureBox, RoadBox, Thumbs
 from .ui_around import LowDetailDialog
+from .ui_keys import KeysDialog
+from .ui_brush import SHAPED, BrushShape
 from .ui_gizmo import Gizmo
 from .ui_shell import FinishTools, Fold, NoWheel, Pages, Search, StartPage, amber, bold_keys, fit, group, icon, style
 from .ui_palette import Palette
@@ -42,6 +45,7 @@ from .ui_save import Saving
 from .ui_sound import SoundTools
 from .ui_trench import TrenchTools
 from .ui_lines import LineTools
+from .ui_fences import FenceTools
 from .view3d import View3D
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,7 +75,7 @@ TOOLS = [("raise", "Raise / lower", "Left button raises, with Ctrl lowers."),
          ("road", "Draw road", ("Click point after point. Double-click or Enter finishes, Backspace removes a point, Esc "
                                       "cancels.")),
          ("roadedit", "Edit road", ("Click a road to select it, then a point and move it with the arrows, also up and down. The terrain changes only when "
-                                           "you press Enter. Ctrl + click on the road adds a point, on a point removes it. Delete removes the road.")),
+                                           "you press Enter. Ctrl + click on the road adds a point, on a point removes it. Delete removes the selected point or, when none is selected, the road.")),
          ("junction", "Junction", "Click where roads meet. Click an existing junction to change it. Delete removes it."),
          ("field", "Paint field with clumps", "Adds clumps to the selected field, with Ctrl removes them."),
          ("poly", "Outline field", "Click the corners, double-click or Enter fills the field. Esc cancels."),
@@ -88,10 +92,10 @@ ABOUT = {"Terrain": "heights, trenches, craters", "Ground": "ground detail and c
          "Gameplay": "flags, bases, vehicles, borders", "Sounds": "ambient sounds", "Finish": "sky, check, minimap, saving"}
 # dodatkowe słowa dla wyszukiwarki
 WORDS = {"raise": "up down hill sculpt surroundings surrounding secondary", "smooth": "even soften", "flatten": "flat level plaza", "ramp": "ramp bank slope", "cut": "ditch bank",
-         "trench": "dugout", "crater": "shell hole explosion", "layer": "texture painting detail surroundings surrounding secondary", "color": "tint colormap",
+         "trench": "dugout", "crater": "shell hole explosion", "layer": "brush abr photoshop alpha stamp texture painting detail surroundings surrounding secondary", "color": "tint colormap",
          "road": "street path spline", "roadedit": "street points delete", "junction": "roundabout exit crossroads", "poly": "crop wheat corn",
-         "field": "crop wheat corn clumps", "over": "forest bushes", "under": "bushes", "obj": "statics building house delete rotate",
-         "objadd": "statics building house library model smoke fire effect", "objline": "fence wall poles hedge", "objbrush": "stones rubble trash", "objtrench": "trench bunker dugout", "objpoles": ("cable wire power electricity line pole "
+         "field": "crop wheat corn clumps", "over": "forest bushes", "under": "bushes", "obj": "statics building house delete rotate gizmo pivot replace swap",
+         "objadd": "statics building house library model smoke fire effect", "objfence": "wall barrier hesco gate broken wooden wire village randomise", "objline": "fence wall poles hedge", "objbrush": "stones rubble trash", "objtrench": "trench bunker dugout", "objpoles": ("cable wire power electricity line pole "
                                                                                                                                                                                                                               "pylon"), "objpipes": "pipe pipes gas oil bend elbow valve",
          "objgroup": "farm set prefab", "gp": "flag vehicle spawn delete", "gpflag": "aas insurgency cp cap base main", "gpcar": "tank crate truck",
          "gpspawn": "spawn respawn", "gparea": "combat area no entry dome", "snd": "ambient", "sndadd": "ambient forest river", "mech": "elevator lift gate",
@@ -253,6 +257,9 @@ class LocationDialog(QDialog):
             self.coords = QLineEdit(placeholderText="52.2297, 21.0122 or a Google Maps link")
             self.coords.setMinimumWidth(300)
             f.addRow("Map centre", self.coords)
+            self.fit = PlaceFit(f)
+            self.sources = Sources(f, parent.cfg)
+            self.sources.placed.connect(lambda c: self.coords.text().strip() or self.coords.setText("{:.6f}, {:.6f}".format(*c)))
         self.size = QComboBox()
         for t, *_ in SIZES:
             self.size.addItem(t)
@@ -262,6 +269,13 @@ class LocationDialog(QDialog):
         self.auto.setChecked(not from_file)
         self.auto.setVisible(not from_file)
         f.addRow("", self.auto)
+        if not from_file:
+            self.slopes = QCheckBox("Scale the heights like the map", checked=True)
+            self.slopes.setToolTip("Hills keep their shape. Without it a map with a scale of 1:2 has slopes twice as steep as in reality.")
+            self.slopes.setEnabled(False)
+            on = lambda *_: self.slopes.setEnabled(self.auto.isChecked() and self.fit.scale.value() != 1)
+            self.auto.toggled.connect(on), self.fit.changed.connect(on)
+            f.addRow("", self.slopes)
         self.hmin = spin(20, 0, 5000, 1, 1, " m")
         self.hmax = spin(80, 1, 8000, 1, 1, " m")
         f.addRow("Lowest point", self.hmin)
@@ -292,9 +306,12 @@ class LocationDialog(QDialog):
             side.addWidget(self.far)
             side.addStretch(1)
             self.size.currentIndexChanged.connect(self._resized)
+            self.later = QTimer(self, singleShot=True, interval=900)        # waits for further clicks before it downloads again
+            self.later.timeout.connect(lambda: self.shown and self.pv.isEnabled() and self._preview())
+            self.fit.changed.connect(self._fitted), self.sources.changed.connect(lambda: self.later.start(200))
             self._resized()
-            note = QLabel(("Poland: 1 m terrain and orthophoto from Geoportal.\nRest of the world: approx. 10–30 m, Sentinel-2 "
-                           "imagery."))
+            note = QLabel(("Poland: 1 m terrain and orthophoto from Geoportal. USA, Spain, France, Switzerland, the Netherlands and Czechia: "
+                           "sharp imagery of those countries. Rest of the world: approx. 10–30 m, Sentinel-2 imagery."), wordWrap=True)
             note.setObjectName("hint")
             f.addRow("", note)
         f.addRow(buttons(self, "Create map"))
@@ -304,40 +321,53 @@ class LocationDialog(QDialog):
         if p:
             self.file.setText(p)
 
+    def _key(self):
+        return self.coords.text(), self.size.currentIndex(), self.fit.value(), self.sources.key()
+
+    def _fitted(self):
+        _, n, s = SIZES[self.size.currentIndex()]
+        self.fit.tell((n - 1) * s)
+        self.preview.set_fit(*self.fit.value())
+        self.later.start()
+
     def _resized(self, *_):
         _, n, s = SIZES[self.size.currentIndex()]
         self.preview.set_world((n - 1) * s)
+        self.fit.tell((n - 1) * s)
         if self.shown and self.pv.isEnabled():
             self._preview()
 
     def _preview(self):
         try:
             lat, lon = geo.parse_coords(self.coords.text())
+            ground, pic = self.sources.get()
         except ValueError as e:
             self.preview.clear(str(e))
             return
         _, n, s = SIZES[self.size.currentIndex()]
         w = (n - 1) * s
         self.pv.setEnabled(False)
-        self.preview.clear("Downloading preview…")
-        key = self.coords.text(), self.size.currentIndex()
+        fit, key = self.fit.value(), self._key()
+        if not self.shown or self.shown[:2] != key[:2]:
+            self.preview.clear("Downloading preview…")
+        self.preview.busy(True)
 
         def job(progress):
-            fr = geo.Frame(lat, lon)
+            fr = geo.Frame(lat, lon, *fit)
             with ThreadPoolExecutor(3) as ex:           # serwery odpowiadają wolno, więc wszystko naraz
-                h = ex.submit(geo.elevation, fr, -1.5 * w, -1.5 * w, 3 * w, 289, progress, False)
-                far = ex.submit(geo.photo, fr, -1.5 * w, -1.5 * w, 3 * w, 512, progress)
-                near = ex.submit(geo.photo, fr, -w / 2, -w / 2, w, 512, progress)
+                h = ex.submit(geo.elevation, fr, -1.5 * w, -1.5 * w, 3 * w, 289, progress, False, ground)
+                far = ex.submit(geo.photo, fr, -1.5 * w, -1.5 * w, 3 * w, 512, progress, pic)
+                near = ex.submit(geo.photo, fr, -w / 2, -w / 2, w, 512, progress, pic, True)
                 return near.result(), far.result()[0], h.result()[0]
 
         def ok(res):
             (img, src), far, h = res
             self.pv.setEnabled(True)
-            if key[1] != self.size.currentIndex():      # rozmiar zmieniony w trakcie pobierania
+            if key != self._key():                      # something changed while it was downloading
                 self._preview()
                 return
             self.shown, near = key, h[96:193, 96:193]
-            self.preview.show_data(img, far, near, h)
+            self.preview.show_data(img, far, near, h, fit)
             self.preview.setToolTip(src)
             self.setWindowTitle("{0}. Terrain approx. {1:.0f}–{2:.0f} m a.s.l.".format(src, near.min(), near.max()))
 
@@ -362,6 +392,7 @@ class LocationDialog(QDialog):
                     raise ValueError("Choose a heightmap file.")
             else:
                 geo.parse_coords(self.coords.text())
+                self.sources.get()
             if not self.auto.isChecked() and self.hmax.value() <= self.hmin.value():
                 raise ValueError("The highest point must be above the lowest one.")
         except ValueError as e:
@@ -395,20 +426,23 @@ class LocationDialog(QDialog):
             return run
         lat, lon = geo.parse_coords(self.coords.text())
         auto, want_photo, want_cls = self.auto.isChecked(), self.photo.isChecked(), self.classify.isChecked()
-        bri, sat = self.bri.value(), self.sat.value()
+        bri, sat, fit, own = self.bri.value(), self.sat.value(), self.fit.value(), self.sources.get()
+        steep = 1 / fit[0] if self.slopes.isChecked() else 1.0
+        self.sources.remember()
 
         def run(progress):
-            return build_real(path, n, s, lat, lon, lo, None if auto else hi, want_photo, want_cls, bri, sat, progress)
+            return build_real(path, n, s, lat, lon, lo, None if auto else hi, want_photo, want_cls, bri, sat, progress, fit, own, steep)
         return run
 
 
 def build_real(path, n, s, lat, lon, lo, hi, want_photo=True, want_cls=True, bri=0.85, sat=0.9,
-               progress=lambda t: None):
-    """Składa mapę z danych geograficznych. hi=None zachowuje prawdziwe przewyższenia."""
-    lv, fr, w = level.blank(path, n, s), geo.Frame(lat, lon), (n - 1) * s
-    h, src = geo.elevation(fr, -w / 2, -w / 2, w, n, progress)
+               progress=lambda t: None, fit=(1.0, 0.0), own=(None, None), steep=1.0):
+    """Makes a map from geographic data. hi=None keeps the real height differences, multiplied by steep.
+    fit: scale and rotation as in geo.Frame, own: (terrain, imagery) of the user, see georaster.py."""
+    lv, fr, w = level.blank(path, n, s), geo.Frame(lat, lon, *fit), (n - 1) * s
+    h, src = geo.elevation(fr, -w / 2, -w / 2, w, n, progress, own=own[0])
     m = level.SEC_N
-    big, _ = geo.elevation(fr, -1.5 * w, -1.5 * w, 3 * w, 3 * (m - 1) + 1, progress, detailed=False)
+    big, _ = geo.elevation(fr, -1.5 * w, -1.5 * w, 3 * w, 3 * (m - 1) + 1, progress, False, own[0])
     idx = np.linspace(0, n - 1, m).round().astype(int)
     coarse = h[np.ix_(idx, idx)]
     mid = big[m - 1:2 * m - 1, m - 1:2 * m - 1]
@@ -423,22 +457,22 @@ def build_real(path, n, s, lat, lon, lo, hi, want_photo=True, want_cls=True, bri
     for k, (x, z) in level.SECONDARY.items():
         a, b = (z + 1) * (m - 1), (x + 1) * (m - 1)
         lv.secondary[k] = big[a:a + m, b:b + m].copy()
-    lv.remap_heights(lo, lo + max(float(h.max() - h.min()), 1.0) if hi is None else hi)
+    lv.remap_heights(lo, lo + max(float(h.max() - h.min()) * steep, 1.0) if hi is None else hi)
     note = src
     if want_photo:
         c = lv.color.shape[0]
-        img, psrc = geo.photo(fr, -w / 2, -w / 2, w, c, progress)
+        img, psrc = geo.photo(fr, -w / 2, -w / 2, w, c, progress, own[1], True)
         note += ", " + psrc
         if want_cls:
             progress("Detecting ground types")
             lv.weights[:] = geo.classify(img, lv.height, lv.scale)
             lv.update_materials()
         lv.color[:] = geo.grade(img, bri, 1.0, sat)
-        far, _ = geo.photo(fr, -1.5 * w, -1.5 * w, 3 * w, 1536, progress)
+        far, _ = geo.photo(fr, -1.5 * w, -1.5 * w, 3 * w, 1536, progress, own[1])
         far = geo.grade(far, bri, 1.0, sat)
         lv.sec_color[:] = far
     lv.mark_all()
-    lv.geo = lat, lon
+    lv.geo, lv.geo_fit = (lat, lon), tuple(map(float, fit))
     lv.dirty.add("geo")
     return lv, note
 
@@ -463,11 +497,12 @@ class OsmDialog(QDialog):
         if self.lv.geo:
             self.coords.setText("{:.6f}, {:.6f}".format(*self.lv.geo))
         f.addRow("Map centre", self.coords)
+        self.fit = PlaceFit(f, self.lv.geo_fit)
         self.get = QPushButton("Download roads", clicked=self.download)
         f.addRow("", self.get)
         self.info = QLabel(wordWrap=True)
-        self.info.setText("" if self.lv.geo else ("This map has no saved location. Enter the centre of the real place. Map "
-                                                  "north must be true north and the scale 1:1."))
+        self.info.setText("" if self.lv.geo else ("This map has no saved location. Enter the centre of the real place, "
+                                                  "and the scale and rotation if the map is not 1:1 with north at the top."))
         f.addRow(self.info)
         g = QGridLayout()
         left.addLayout(g)
@@ -525,7 +560,7 @@ class OsmDialog(QDialog):
             return
         self.get.setEnabled(False)
         self.info.setText("Downloading roads…")
-        fr, half = geo.Frame(*self.geo), self.lv.half
+        fr, half = geo.Frame(*self.geo, *self.fit.value()), self.lv.half
         self.worker = Worker(lambda pr: osm.build(osm.fetch(fr, half, pr), fr, half), self)
         self.worker.progress.connect(self.info.setText)
         self.worker.done.connect(self.ready)
@@ -815,6 +850,7 @@ class MainWindow(QMainWindow, Saving):
         self.roads: list[roads.Road] = []
         self.road_disk: dict[str, roads.Road] = {}
         self.road_pts, self.held, self._ribbons, self._filling = [], None, {}, False
+        self._pt_road = None
         self.road_pt, self.road_giz, self.road_drag = None, None, None      # numer wybranego punktu drogi, jego uchwyty i trwające przeciąganie
         self.h_saved = None
         self.junctions: list[junctions.Junction] = []
@@ -831,7 +867,8 @@ class MainWindow(QMainWindow, Saving):
         self.view.road_loader = self._road_images
         self.ext, self.owner = [], {}
         self.setCentralWidget(self.view)
-        self.ext = [ObjectTools(self), GameTools(self), SkyTools(self), MapTools(self), SoundTools(self), MechTools(self), TrenchTools(self), LineTools(self)]
+        self.binds, self.bound = keys.held(), {}
+        self.ext = [ObjectTools(self), GameTools(self), SkyTools(self), MapTools(self), SoundTools(self), MechTools(self), TrenchTools(self), LineTools(self), FenceTools(self)]
         self.ext.append(FinishTools(self))
         self.owner = {t[0]: e for e in self.ext for t in e.TOOLS}
         self._build_menu()
@@ -845,6 +882,8 @@ class MainWindow(QMainWindow, Saving):
             "poly": self._finish_poly, "road": self._finish_road, "trench": self._finish_trench}.get(self.tool, lambda: None)())
         v.resize_brush.connect(lambda k: self.tool in self.owner and self.owner[self.tool].wheel(k)
                                or self.radius.setValue(self.radius.value() * k))
+        v.set_pace(float(self.cfg.get("pace", 1)))
+        v.paced.connect(lambda k: self.cfg.update(pace=round(k, 3)))
         self._load_mod()
         self.wheel = NoWheel(self)
         self.wheel.cover(self.dock)
@@ -865,7 +904,7 @@ class MainWindow(QMainWindow, Saving):
                 "Roads": [("Load roads from OpenStreetMap…", self.import_osm), ("Make missing junctions", self.all_junctions)],
                 "Fields": [("Merge fields into objects and save", self.export_fields)],
                 "Plants": [("Remove plants from roads and fields", self.clear_growth)],
-                "Objects": [("Place buildings from OpenStreetMap…", O.osm_buildings)],
+                "Objects": [("Place buildings from OpenStreetMap…", O.osm_buildings), ("Replace objects…", O.replace_dialog)],
                 "Sounds": [("Place sounds automatically…", D.auto)],
                 "Finish": [("Sky, sun, fog and water…", S.open), ("Check map…", O.check), ("Profiler…", self.ext[-1].profile), ("Reflections…", self.ext[-1].reflections), ("Lightmaps…", self.ext[-1].lightmaps), ("Minimap…", M.open),
                            ("Pack map for the game…", self.ext[-1].pack)]}
@@ -880,9 +919,7 @@ class MainWindow(QMainWindow, Saving):
                 a.setCheckable(True)
                 a.setChecked(on)
                 a.toggled.connect(fn)
-            if key:
-                a.setShortcut(QKeySequence(key))
-                a.setToolTip(f"{text.rstrip('…')} ({key})")
+            self._bind(f"{menu.title()}/{text.rstrip('…')}", f"{menu.title()}: {text.rstrip('…')}", key or "", a)
             if pic:
                 a.setIcon(icon(pic))
                 a.setProperty("pic", pic)
@@ -909,12 +946,12 @@ class MainWindow(QMainWindow, Saving):
         self.a_undo = act(m, "Undo", lambda: self._undo(True), "Ctrl+Z", "cofnij")
         self.a_redo = act(m, "Redo", lambda: self._undo(False), "Ctrl+Y", "ponow")
         m = self.m_map = self.menuBar().addMenu("Map")
-        keys = {"Profiler…": ("Ctrl+P",), "Check map…": ("Ctrl+K", "sprawdz"), "Minimap…": ("Ctrl+M", "minimapa")}
+        short = {"Replace objects…": ("Ctrl+H",), "Profiler…": ("Ctrl+P",), "Check map…": ("Ctrl+K", "sprawdz"), "Minimap…": ("Ctrl+M", "minimapa")}
         self.a_whole = {}
         for sec, A in self.whole_map().items():
             m.addSection(sec)
             for t, fn in A:
-                self.a_whole[t] = act(m, t, fn, *keys.get(t, ()))
+                self.a_whole[t] = act(m, t, fn, *short.get(t, ()))
         m = self.menuBar().addMenu("View")
         g, modes = QActionGroup(self), []
         for k, (i, t) in enumerate(((0, "Colour and detail"), (4, "Colour alone"), (1, "Detail layers"),
@@ -954,6 +991,7 @@ class MainWindow(QMainWindow, Saving):
         self.view.walking.connect(self.a_walk.setChecked)
         m = self.menuBar().addMenu("Help")
         act(m, "Controls and shortcuts", self.help, "F12")
+        act(m, "Change keys…", self.edit_keys)
         act(m, "Create desktop shortcut", self.shortcut)
         m.addSeparator()
         act(m, "Check for updates…", self.check_updates)
@@ -1022,8 +1060,8 @@ class MainWindow(QMainWindow, Saving):
         for i, n in enumerate(self.sections):
             a = QAction(icon(n), n, self, checkable=True)
             a.setProperty("pic", n)
-            a.setShortcut(QKeySequence(str((i + 1) % 10)))
-            a.setToolTip("{0}: {1} (key {2})".format(n, ABOUT.get(n, ''), (i + 1) % 10))
+            a.setToolTip(f"{n}: {ABOUT.get(n, '')}")
+            self._bind(f"Section/{n}", f"Section {n}", str((i + 1) % 10), a)
             a.triggered.connect(lambda _=0, n=n: self._select_tool(self.last_tool.get(n, self.sections[n][0])))
             grp.addAction(a)
             rail.addAction(a)
@@ -1059,6 +1097,9 @@ class MainWindow(QMainWindow, Saving):
         self.hard.valueChanged.connect(self._brush)
         f.addRow("Radius", self.radius)
         f.addRow("Strength", self.strength)
+        self.shape = None                                   # shape_changed() is called while it is being made
+        self.shape = BrushShape(self)
+        f.addRow(self.shape)
         f.addRow("Hardness", self.hard)
         self.far_on = QCheckBox("Also beyond the edge of the map")
         self.far_on.setToolTip("The same brush shapes and paints the surroundings. Their grid is coarser and the game draws them\n"
@@ -1256,6 +1297,12 @@ class MainWindow(QMainWindow, Saving):
         r = QHBoxLayout()
         r.addWidget(self.b_ground), r.addWidget(self.b_slope)
         q.addRow(r)
+        self.b_delpt = QPushButton("Remove this point (Del)", clicked=self.road_del_point)
+        self.b_thin = QPushButton("Fewer points", clicked=self.road_thin)
+        self.b_thin.setToolTip("Takes away the points this road can do without. Its shape changes by less than half a metre")
+        r = QHBoxLayout()
+        r.addWidget(self.b_delpt), r.addWidget(self.b_thin)
+        q.addRow(r)
         f.addRow(self.pt_box)
         self.b_fit = QPushButton("Fit the terrain to this road (Enter)", clicked=self.road_terrain)
         self.b_fit.setToolTip("Raises or lowers the ground to the road, and paints it and removes plants, as set in “Junctions and ground under the road”")
@@ -1410,9 +1457,46 @@ class MainWindow(QMainWindow, Saving):
         self.bar.addWidget(self.search)
         for t in ("Check map…", "Minimap…"):
             self.bar.addAction(self.a_whole[t])
-        for i in range(1, 5):
-            QShortcut(QKeySequence(f"Ctrl+{i}"), self, lambda i=i: self.ext[0].shortcut(i))
-        QShortcut(QKeySequence("Ctrl+F"), self, lambda: (self.search.setFocus(), self.search.selectAll()))
+        for i in range(1, 6):
+            self._bind(f"Objects/{i}", "Objects: " + ("move", "rotate", "snap to grid", "snap to objects", "own pivot")[i - 1], f"Ctrl+{i}",
+                       QShortcut(QKeySequence(), self, lambda i=i: self.ext[0].shortcut(i)))
+        self._bind("Search", "Search for a tool", "Ctrl+F", QShortcut(QKeySequence(), self, lambda: (self.search.setFocus(), self.search.selectAll())))
+        for n, v in self.sections.items():
+            for k in v:
+                self._bind(f"Tool/{k}", f"{n}: {self.tips[k][1]}", "", QShortcut(QKeySequence(), self, lambda k=k: self.lv and self._select_tool(k)), self.tool_btns[k])
+        self._set_keys(self.cfg.get("keys"))
+
+    # ---- keys ----
+    def _bind(self, id, text, key, target, show=None):
+        """target: an action or a shortcut that gets the key. show: a button that tells the key in its tooltip."""
+        self.binds.append(keys.Bind(id, keys.APP, text, key))
+        q = show or target
+        self.bound[id] = [target, q, None]
+
+    def _set_keys(self, saved):
+        keys.restore(self.binds, saved)
+        for b in self.binds:
+            if b.id in self.bound:
+                t, q, tip = self.bound[b.id]
+                s = QKeySequence.fromString(b.key, QKeySequence.PortableText)
+                t.setShortcut(s) if isinstance(t, QAction) else t.setKey(s)
+                if hasattr(q, "setToolTip"):
+                    if tip is None:                         # some are set after the action is made
+                        tip = self.bound[b.id][2] = q.toolTip()
+                    q.setToolTip(tip + (f" ({b.key})" if b.key else ""))
+        self.view.keymap = keys.Map(self.binds)
+        self.view._keys.clear()
+
+    def key_of(self, id: str) -> str:
+        return next((b.key for b in self.binds if b.id == id), "") or "no key"
+
+    def edit_keys(self):
+        d = KeysDialog(self, self.binds)
+        if d.exec():
+            self.cfg["keys"] = keys.changed(d.binds)
+            self._set_keys(self.cfg["keys"])
+            self._save_cfg()
+            self.statusBar().showMessage("Keys saved")
 
     def _go(self, fn):
         """Polecenie z wyszukiwarki. Klawiatura wraca do widoku mapy."""
@@ -1563,7 +1647,7 @@ class MainWindow(QMainWindow, Saving):
                                    if not new else self.stack.indexOf(new.page))
         paints = k in ("raise", "smooth", "flatten", "noise", "layer", "color")
         self.brush_box.layout().setRowVisible(self.strength, paints)
-        self.brush_box.layout().setRowVisible(self.hard, paints or k in ("ramp", "over", "under"))
+        self.shape.show_for(k)
         for q in (self.road_list, self.pt_box, self.b_fit, self.b_delroad):
             self.road_form.setRowVisible(q, k == "roadedit")
         self.field_form.setRowVisible(self.margin, k == "poly")
@@ -1588,6 +1672,12 @@ class MainWindow(QMainWindow, Saving):
         if new:
             new.select(k)
         self.view.update()
+
+    def shape_changed(self):
+        """Hardness is only for the round brush."""
+        if self.shape is not None:
+            k = self.tool
+            self.brush_box.layout().setRowVisible(self.hard, k == "ramp" or k in SHAPED and self.shape.shape() is None)
 
     def _brush(self, *_):
         self.view.brush_radius, self.view.brush_hard = self.radius.value(), self.hard.value() / 100
@@ -2043,6 +2133,7 @@ class MainWindow(QMainWindow, Saving):
             if hasattr(x, "stop"):
                 x.stop()
         self.ext[4].ambient.stop()
+        self._save_cfg()                                    # the flying speed, the brush and the like
         e.accept()
 
     # ---- malowanie ----
@@ -2141,8 +2232,10 @@ class MainWindow(QMainWindow, Saving):
 
     def _dab_now(self, x, z):
         """Narzędzia, które działają już od samego kliknięcia."""
-        if self.tool in ("cut", "crater", "over", "under"):
+        if self.tool in ("cut", "crater", "over", "under") or self.shape.stamps():
             self._dab(x, z, 1 / 60)
+        if self.shape.stamps():
+            self.shape.next()
 
     def _drag(self, x, z, dt):
         if self.tool in self.owner:
@@ -2157,6 +2250,17 @@ class MainWindow(QMainWindow, Saving):
             return
         if self.stroke is None:
             return
+        way = x - self.last_dab[0], z - self.last_dab[1]
+        if self.shape.stamps():
+            for p in self.shape.places(self.last_dab, (x, z), self.radius.value()):
+                if self.shape.turning.currentData() == "along":
+                    self.shape.next(way)
+                self._dab(*p, dt)
+                self.shape.next(way)
+                self.last_dab = p
+            return
+        if self.shape.shape() and self.shape.turning.currentData() == "along" and np.hypot(*way) > self.radius.value() * .02:
+            self.shape.next(way)
         if self.tool in ("layer", "color", "field", "cut", "over", "under"):          # szybki ruch myszy nie zostawia dziur
             a, b = np.array(self.last_dab), np.array([x, z])
             n = min(max(int(np.ceil(np.hypot(*(b - a)) / (self.radius.value() * 0.35))), 1), 60)
@@ -2170,14 +2274,17 @@ class MainWindow(QMainWindow, Saving):
         st = self.stroke
         r, s, h = self.radius.value(), self.strength.value() / 100, self.hard.value() / 100
         k = self.tool
-        far = self.view.far and around.reaches(self.lv, x, z, r)
+        tip, one = self.shape.tip(), self.shape.stamps()
+        far = self.view.far and around.reaches(self.lv, x, z, edit._reach(r, tip))
+        if one:                                             # a whole imprint at once, not a part for every frame
+            dt = {"smooth": 1 / 14, "flatten": 1 / 14, "layer": 1 / 20, "color": 1 / 12}.get(k, .25)
         if k in ("raise", "smooth", "flatten", "noise"):
             mode = "lower" if k == "raise" and self.invert else k
             power = s * {"raise": max(r * 0.6, 6), "smooth": 14, "flatten": 14, "noise": 12}[k]
             seed = int(time.time() * 20)
-            self._inv("height", edit.sculpt(st, mode, x, z, r, power, h, self.target, dt, seed))
+            self._inv("height", edit.sculpt(st, mode, x, z, r, power, h, self.target, dt, seed, tip))
             if far:
-                self._inv("sec_height", around.sculpt(st, mode, x, z, r, power, h, self.target, dt, seed))
+                self._inv("sec_height", around.sculpt(st, mode, x, z, r, power, h, self.target, dt, seed, tip))
         elif k == "cut":
             self._inv("height", digging.carve(st, self.base, x, z, r, self.cut_depth.value(), self.invert))
         elif k == "crater":
@@ -2191,21 +2298,21 @@ class MainWindow(QMainWindow, Saving):
                                    growth.clear_line(st, [(cx - .1, cz), (cx + .1, cz)], cr * 1.2)])
         elif k in ("over", "under"):
             m = self._mat()
-            self._inv(k, growth.paint(st, k, x, z, r, 0 if self.invert else m.id, h, self._mask(), self._blocked(k)))
+            self._inv(k, growth.paint(st, k, x, z, r, 0 if self.invert else m.id, h, self._mask(), self._blocked(k), tip))
             if k == "over":
                 self._trees()
         elif k == "ramp":
             self.view.lines = [(self._drape([self.ramp_a, (x, z)]), (1, .8, .2, 1), False)]
         elif k == "layer":
-            rect = edit.paint(st, x, z, r, min(s * dt * 20, 1), h, *self._paint_with(), mask=self._mask())
+            rect = edit.paint(st, x, z, r, min(s * dt * 20, 1), h, *self._paint_with(), mask=self._mask(), tip=tip)
             self._inv("weights", rect), self._inv("color", rect)
             if far:
-                rect = around.paint(st, x, z, r, min(s * dt * 20, 1), h, *self._paint_with(), mask=self._far_mask())
+                rect = around.paint(st, x, z, r, min(s * dt * 20, 1), h, *self._paint_with(), mask=self._far_mask(), tip=tip)
                 self._inv("sec_low", rect), self._inv("sec_color", rect)
         elif k == "color":
-            self._inv("color", edit.paint(st, x, z, r, min(s * dt * 12, 1), h, tint=self.tint))
+            self._inv("color", edit.paint(st, x, z, r, min(s * dt * 12, 1), h, tint=self.tint, tip=tip))
             if far:
-                self._inv("sec_color", around.paint(st, x, z, r, min(s * dt * 12, 1), h, tint=self.tint))
+                self._inv("sec_color", around.paint(st, x, z, r, min(s * dt * 12, 1), h, tint=self.tint, tip=tip))
         elif k == "field":
             f = self._field()
             if fields.paint(f, self.crops[f.crop], x, z, r, self.invert, self.lv.half):
@@ -2380,6 +2487,8 @@ class MainWindow(QMainWindow, Saving):
 
     def _road_selected(self, *_):
         r = self._road()
+        if (r.name if r else None) != self._pt_road:        # a point belongs to the road it was chosen on
+            self._pt_road, self.road_pt = r.name if r else None, None
         if r and self.tool == "roadedit":
             self._filling = True
             self.road_type.setCurrentIndex(self.road_type.findData(r.template.lower()))
@@ -2501,8 +2610,8 @@ class MainWindow(QMainWindow, Saving):
         dlg = OsmDialog(self, auto or self.lv.geo is not None)
         if not dlg.exec():
             return
-        if dlg.geo != self.lv.geo:
-            self.lv.geo = dlg.geo
+        if (dlg.geo, dlg.fit.value()) != (self.lv.geo, self.lv.geo_fit):
+            self.lv.geo, self.lv.geo_fit = dlg.geo, dlg.fit.value()
             self.lv.dirty.add("geo")
         before = list(self.roads)
 
@@ -2565,6 +2674,8 @@ class MainWindow(QMainWindow, Saving):
         on = r is not None and r.usable and i is not None and i < len(r.pts)
         for w in (self.pt_high, self.b_ground):
             w.setEnabled(on)
+        self.b_delpt.setEnabled(on and len(r.pts) > 2)
+        self.b_thin.setEnabled(r is not None and len(r.pts) > 2)
         self.b_slope.setEnabled(r is not None and r.usable)
         t = "Click a point of the road, then pull its arrows or type a height."
         if on:
@@ -2641,6 +2752,25 @@ class MainWindow(QMainWindow, Saving):
             g.text = f"{q[1]:.1f} m, {d:+.1f} m from the ground" if m["k"] == "y" else f"x {q[0]:.1f}   z {q[2]:.1f}"
             self.view.update()
 
+    def road_del_point(self):
+        r, i = self._road() if self.lv else None, self.road_pt
+        if r is None or i is None or len(r.pts) < 3:
+            return
+        before, self.road_pt = list(self.roads), None
+        self._replace_road(r, roads.without(r, i))
+        self._road_push(before)
+
+    def road_thin(self):
+        r = self._road() if self.lv else None
+        if r is None or not r.usable:
+            return
+        before, self.road_pt, new = list(self.roads), None, roads.thin(r)
+        n = len(r.pts) - len(new.pts)
+        if n:
+            self._replace_road(r, new)
+            self._road_push(before)
+        self.statusBar().showMessage(f"Points taken away: {n}, left: {len(new.pts)}. The road keeps its shape." if n else "This road needs all its points.")
+
     def del_road(self):
         r = self._road() if self.lv else None
         if r:
@@ -2657,10 +2787,8 @@ class MainWindow(QMainWindow, Saving):
             d = [np.hypot(p[0] - x, p[1] - z) for p in r.pts]
             i = int(np.argmin(d))
             if self.invert and d[i] <= reach:
-                if len(r.pts) > 2:
-                    self.road_pt = None
-                    self._replace_road(r, r.with_pts(r.pts[:i] + r.pts[i + 1:], r.high[:i] + r.high[i + 1:]))
-                    self._road_push(before)
+                self.road_pt = i
+                self.road_del_point()
                 return
             dist, p, seg = roads.nearest(r, x, z)
             if self.invert:
@@ -3223,6 +3351,9 @@ class MainWindow(QMainWindow, Saving):
             self.save()
 
     def keyPressEvent(self, e):
+        k = self.view.keymap(e.key())
+        if k != e.key():                                    # the tools know only the default keys
+            e = QKeyEvent(e.type(), int(k), e.modifiers(), e.text(), e.isAutoRepeat(), e.count())
         done = e.key() in (Qt.Key_Return, Qt.Key_Enter)
         if self.tool in self.owner and self.lv:
             if not self.owner[self.tool].key(e):
@@ -3244,8 +3375,11 @@ class MainWindow(QMainWindow, Saving):
             self._draw_roads(self.view.cursor3d if self.road_pts else None)
         elif self.tool == "roadedit" and done:
             self.road_terrain()
-        elif self.tool == "roadedit" and e.key() == Qt.Key_Delete:
-            self.del_road()
+        elif self.tool == "roadedit" and e.key() in (Qt.Key_Delete, Qt.Key_Backspace):
+            if self.road_pt is not None:
+                self.road_del_point()
+            elif e.key() == Qt.Key_Delete:
+                self.del_road()
         elif self.tool in ("road", "roadedit") and e.key() == Qt.Key_Escape:
             self.road_pts, self.road_pt = [], None
             self._draw_roads()
@@ -3313,13 +3447,14 @@ class MainWindow(QMainWindow, Saving):
 
     def help(self):
         QMessageBox.information(self, "Controls", (
-            ("The sections on the left follow the order of work on a map. Keys 1–9 and 0 switch sections, Ctrl+F searches for a "
-             "tool\n\nRight button + mouse: rotate the camera\nMiddle button: pan\nWheel: zoom\nW A S D, Q E: fly the camera\nShift + "
+            ("Every key below except Esc, Enter, Backspace, Delete and copying can be changed in Help > Change keys. These are the default ones.\n\n"
+             "The sections on the left follow the order of work on a map. Keys 1–9 and 0 switch sections, Ctrl+F searches for a "
+             "tool\n\nRight button + mouse: rotate the camera\nMiddle button: pan\nW A S D, Q E: fly the camera\nWheel: how fast it flies\nShift + "
              "wheel: brush size\nLeft button: use the tool\nCtrl + left: reverse action (lower, build a bank, remove clumps or "
              "plants, pick a colour or detail)\nRoads and trenches: Enter finishes, Backspace removes a point, Ctrl + click adds "
-             "or removes a point, Delete removes the road\nJunction: click creates or selects, Delete removes\nObjects, gameplay, "
+             "or removes a point, Delete removes the selected point or, without one, the road\nJunction: click creates or selects, Delete removes\nObjects, gameplay, "
              "sounds: click selects, dragging moves, Delete removes, comma and period rotate\nObjects: Ctrl+1 move, Ctrl+2 "
-             "rotate, Ctrl+3 snap to grid, Ctrl+4 to objects, double-click for exact values\nObjects: Ctrl+C and Ctrl+V copy and "
+             "rotate, Ctrl+3 snap to grid, Ctrl+4 to objects, Ctrl+5 own pivot, Ctrl+H replace, double-click for exact values\nObjects: Ctrl+C and Ctrl+V copy and "
              "paste, Ctrl+Shift+C and Ctrl+Shift+V the position with rotation, Ctrl while rotating jumps by 45°\nPlacing an "
              "object: the middle button rotates, clicking it changes the axis\nCtrl+K: check map, Ctrl+M: minimap\nMoving: “Make "
              "movable” and click an object, then “Add button”, Space shows the movement\nF1–F5: view modes, F6: trees, F7: "

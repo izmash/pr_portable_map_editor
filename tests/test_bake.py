@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from bf2map import bake, dds
+from bf2map import bake, dds, level
 from bf2map.level import Backup
 
 
@@ -181,6 +181,64 @@ def test_process_ends_with_the_editor(tmp_path):
     assert p.poll() is None
     p.stdin.close()
     assert p.wait(10) == 1 and not (tmp_path / "job").exists()
+
+
+def test_lamps(tmp_path):
+    """A lamp lights what faces it, less with the square of the distance, not behind a wall. The channel is red."""
+    from bf2map import lamps
+    con = "ObjectTemplate.create Bundle post\r\nObjectTemplate.addTemplate bulb\r\nObjectTemplate.setPosition 0/3/0\r\nObjectTemplate.create LightSource bulb\r\n"
+    (tmp_path / "post.con").write_text(con), (tmp_path / "post.tweak").write_text("ObjectTemplate.activeSafe LightSource bulb\nObjectTemplate.attenuationRange1 4\nObjectTemplate.attenuationRange2 5\nObjectTemplate.color 1/1/0.5\n")
+
+    class Lib:
+        templates = {"post": bake.ob.Tpl("post", "bundle", str(tmp_path / "post.con"), "")}
+    L = lamps.Finder(Lib()).lamps([bake.ob.Obj("post", 10.0, 7.0, 5.0, yaw=90)])
+    assert len(L) == 1 and np.allclose(L[0].at, (10, 10, 5)) and L[0].source.reach == (4, 5) and L[0].source.glow() == (2.0, 10.0)
+    floor, far, wall = at("floor", 0.0, 0.0, (4, 1, 4)), at("far", 30.0, 0.0, (4, 1, 4)), at("wall", 2.6, 0.0, (.2, 9, 8))
+    hid = at("hid", 6.0, 0.0, (4, 1, 4))
+
+    def red(things, name, at_=(0.0, 15.0, 0.0)):
+        lv = ground()
+        b = bake.Baker(lv, (0, 1, 0), None, bake.Options(size=64, sun_rays=1, sky_rays=8, around=False))
+        b.lamps = [lamps.Lamp(at_, lamps.Source((4, 5)))]
+        r = b.run(things)
+        s, x, y = next(p for k, p in zip(r.keys, r.at) if k.startswith(name + "="))
+        w, h = r.sizes[0]
+        return r.atlases[s][y:y + h, x:x + w, 0].astype(float), r
+    a, r = red([floor, far, wall, hid], "floor")
+    assert 200 > a.max() > 30 and (a < 1).any()                       # 4 m under the lamp: 255 / 4, sides away from it stay dark
+    assert red([floor, far, wall, hid], "far")[0].max() < 1 and red([hid], "hid")[0].max() > 8 and red([wall, hid], "hid")[0].max() < 2
+    assert r.ground[..., 0].max() == 0
+
+
+def test_depth_under_an_object_of_water():
+    t = at("pool", 0.5, 0.5, (20, 2, 20))                             # its top lies 2 m above the ground
+    l = t.model.geoms[0][0]
+    l.water = ((0, len(l.face[3])),)
+    r = make(ground(), [t], clear=4.0, around=False)
+    s, x, y = r.at[0]
+    w, h = r.sizes[0]
+    assert abs(int(r.atlases[s][y:y + h, x:x + w, 0].max()) - 128) <= 3
+
+
+def test_surroundings(tmp_path):
+    from bf2map import around
+    lv = ground()
+    n = 33
+    lv.secondary = {k: np.full((n, n), 10.0, np.float32) for k in level.SECONDARY}
+    lv.sec_height = None
+    lv.secondary["R1"][:, 12:16] = 60                                 # a ridge east of the map, the sun low in the west
+    r = make(lv, [], sun=(-1, 1, 0))
+    m = r.around[bake.AROUND + 256]                                   # a row through the middle, from west to east
+    k = bake.AROUND
+    assert m.shape == (3 * k, 3) and m[k:2 * k].max() == 0 and abs(int(m[200, 1]) - 180) <= 2
+    e = lambda x: 2 * k + int(x / lv.world * k)
+    ridge = lv.world / 32 * 15
+    assert m[e(ridge + lv.world / 32 + 25), 1] < 10 and m[e(lv.world - 5), 1] > 170
+    F = r.files()
+    assert sum(f.startswith("Editor/Lightmaps/tx_s") for f in F) == 8 and len(F["Editor/Lightmaps/tx_s0.dds"]) == 128 + k * k * 4
+    bake.write(tmp_path / "M", Backup(tmp_path / "b", tmp_path / "M"), F)
+    got = bake.read(tmp_path / "M").around
+    assert np.abs(got[k + 256, :k].astype(int) - m[:k, 1:]).max() <= 1 and around.side(lv) == n
 
 
 def test_directions():

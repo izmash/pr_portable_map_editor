@@ -29,7 +29,7 @@ INFO = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/version.json"
 ZIP = f"https://github.com/{REPO}/archive/refs/heads/{BRANCH}.zip"
 WORK = ".update"
 # rzeczy użytkownika: nigdy nie są ruszane, nawet gdyby były w pobranej paczce
-KEEP = {".venv", ".git", "settings.json", "backups", "groups", "cache", WORK}
+KEEP = {".venv", ".git", "settings.json", "backups", "groups", "brushes", "cache", WORK}
 OLD_NAMES = {"ustawienia.json": "settings.json", "kopie_zapasowe": "backups", "grupy": "groups", "pamiec": "cache"}
 MAX_ZIP, MAX_FILES = 60 << 20, 200 << 20
 

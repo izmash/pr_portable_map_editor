@@ -112,6 +112,7 @@ def env(sky: str, water: str) -> dict:
     return {"sun_dir": tuple(-q for q in d), "sun": c(sky, "terrain.sunColor", (.91, .85, .72)),
             "sky": c(sky, "terrain.GIColor", (.97, .93, .84)), "osun": c(sky, "Lightmanager.staticSunColor", (.86, .82, .75)),
             "osky": c(sky, "Lightmanager.staticSkyColor", (.66, .62, .58)),
+            "lamp": c(sky, "Lightmanager.singlePointColor", (0, 0, 0)),
             "tree_sun": c(sky, "Lightmanager.treeSunColor", (1.0, .94, .80)), "tree_amb": c(sky, "Lightmanager.treeAmbientColor", (.90, .90, .80)),
             "fog_color": c(sky, "Renderer.fogColor", (186, 204, 206), 255), "fog": (f[0], max(f[1], f[0] + 1)), "fog_on": True,
             "water": c(water, "renderer.waterColor", (.31, .27, .18))}

@@ -269,3 +269,19 @@ def test_heights_are_saved(tmp_path):
     assert b.changed
     roads.export(lv, [b], {T5.name.lower(): T5}, bk)
     assert roads.load_state(lv)[0].high == ()
+
+
+def test_points_can_be_taken_away():
+    """Points along a straight piece and a gentle bend go, the shape stays, and those with a height of their own stay too."""
+    t = np.linspace(0, 1, 60)
+    P = [(float(x), float(z)) for x, z in zip(400 * t, 60 * np.sin(t * 5) * t)]
+    r = roads.new_road("a", "dirtroad", P).with_high(30, 25.0)
+    q = roads.thin(r, .4)
+    old, new = roads.curve(r.ctrl, .25)[0], roads.curve(q.ctrl, .25)[0]
+    far = np.hypot(new[:, None, 0] - old[None, :, 0], new[:, None, 1] - old[None, :, 1]).min(1).max()
+    assert 5 < len(q.pts) < 25 and far < .5 and q.pts[0] == r.pts[0] and q.pts[-1] == r.pts[-1]
+    assert [h for h in q.high if h is not None] == [25.0] and q.pts[q.high.index(25.0)] == r.pts[30]
+    corner = roads.new_road("b", "dirtroad", [(0, 0), (50, 0), (50, 50)])
+    assert roads.thin(corner).pts == corner.pts and roads.without(corner, 1).pts == ((0, 0), (50, 50))
+    two = roads.without(corner, 1)
+    assert roads.without(two, 0) is two and roads.thin(two) == two

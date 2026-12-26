@@ -7,7 +7,7 @@ import time
 import numpy as np
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout
 
-from . import bake, objects as ob
+from . import bake, compiler, lamps, objects as ob
 from . import sky as sk
 from .level import Backup
 
@@ -26,9 +26,13 @@ class BakeDialog(QDialog):
                               "nothing in the map changes until you save them."), wordWrap=True))
         f, c = QFormLayout(), win.cfg.get("bake", {})
         lay.addLayout(f)
-        self.ground, self.objects, self.trees = QCheckBox("Terrain"), QCheckBox("Objects, packed into atlases"), QCheckBox("Trees from overgrowth throw shadows")
-        for w, k in ((self.ground, "terrain"), (self.objects, "objects"), (self.trees, "trees")):
-            w.setChecked(c.get(k, True) is not False)
+        self.ground, self.around, self.objects = QCheckBox("Terrain"), QCheckBox("Surroundings of the map"), QCheckBox("Objects, packed into atlases")
+        self.lamps, self.lamp_ground, self.trees = QCheckBox("Lamps"), QCheckBox("Lamps light the ground too"), QCheckBox("Trees from overgrowth throw shadows")
+        self.around.setToolTip("The game does not light the surroundings, so saving paints the shadows into their colours, as BF2Editor does")
+        self.lamps.setToolTip("Objects with a light source, e.g. houselight_big, baselight or those in staticobjects/pr/lightsources")
+        self.lamp_ground.setToolTip("The game has no separate light of lamps on the ground, so it takes the colour of the sky\nand shines in every mode, also by day")
+        for w, k, d in ((self.ground, "terrain", True), (self.around, "around", True), (self.objects, "objects", True), (self.lamps, "lamps", True), (self.lamp_ground, "lamp_ground", False), (self.trees, "trees", True)):
+            w.setChecked(bool(c.get(k, d)))
             f.addRow(w)
         self.quality, self.size, self.shrink = QComboBox(), QComboBox(), QComboBox()
         self.quality.addItems(list(QUALITY))
@@ -46,15 +50,20 @@ class BakeDialog(QDialog):
         self.power.setToolTip("1 is what BF2Editor makes. Up to 2 for a very sunny map. Make a map darker with the colours of the sun instead")
         self.clear.setToolTip("Depth at which the bottom is no longer seen")
         self.soft.setToolTip("The bigger the sun, the softer the edges of shadows")
+        self.lamp_power = spin(c.get("lamp_power", 1), .1, 20, .5, 1)
+        self.lamp_power.setToolTip("1 is close to the lamps of Kozelsk. Fools Road has about 14")
+        self.ground.toggled.connect(self.around.setEnabled), self.around.setEnabled(self.ground.isChecked())
+        for w in (self.lamp_ground, self.lamp_power):
+            self.lamps.toggled.connect(w.setEnabled), w.setEnabled(self.lamps.isChecked())
         f.addRow("Quality", self.quality)
         f.addRow("One tile of terrain", self.size)
         f.addRow("Size for objects", self.shrink)
         f.addRow("Light in closed places", self.ambient)
         f.addRow("Size of the sun", self.soft)
         f.addRow("Strength of the sun", self.power)
+        f.addRow("Strength of lamps", self.lamp_power)
         f.addRow("Water is clear down to", self.clear)
-        self.info = QLabel(("Lamps inside buildings are not baked. If the map has such light from BF2Editor or Blender, saving replaces it. "
-                            "The old files go to the backups."), wordWrap=True, objectName="hint")
+        self.info = QLabel(self._lamps() + "Saving replaces the old lightmaps, which go to the backups.", wordWrap=True, objectName="hint")
         self.info.setMinimumWidth(400)
         lay.addWidget(self.info)
         self.bar = QProgressBar(textVisible=False)
@@ -69,10 +78,22 @@ class BakeDialog(QDialog):
         for b in (self.b_bake, self.b_save, self.b_close):
             row.addWidget(b)
 
+    def _lamps(self) -> str:
+        """How many lamps the map has and whether the game will show their light."""
+        O = self.O
+        if O.lib is None:
+            return ""
+        n = len(lamps.Finder(O.lib).lamps([*O.objs, *O.away]))
+        if not n:
+            return "This map has no lamps. Place for example houselight_big to get one: a lamp post alone gives no light. "
+        dark = not any(self.win.view.env.get("lamp", (0,)))
+        return f"Lamps on this map: {n}. " + ("Their light will not show, because its colour is black: set “Baked lamps on objects” in the sky window. " if dark else "")
+
     def options(self) -> bake.Options:
         sun, sky = QUALITY[self.quality.currentText()]
         return bake.Options(self.ground.isChecked(), self.objects.isChecked(), self.size.currentData(), self.shrink.currentData(), ambient=self.ambient.value() / 100,
-                            softness=self.soft.value(), strength=self.power.value(), clear=self.clear.value(), trees=self.trees.isChecked(),
+                            softness=self.soft.value(), strength=self.power.value(), clear=self.clear.value(), trees=self.trees.isChecked(), around=self.around.isChecked(),
+                            lamps=self.lamps.isChecked(), lamp_ground=self.lamps.isChecked() and self.lamp_ground.isChecked(), lamp_power=self.lamp_power.value(),
                             sun_rays=sun if self.soft.value() else 1, sky_rays=sky)
 
     def bake(self):
@@ -87,7 +108,8 @@ class BakeDialog(QDialog):
         if not (o.terrain or o.objects):
             self.info.setText("Choose terrain, objects or both.")
             return
-        win.cfg["bake"] = {"terrain": o.terrain, "objects": o.objects, "trees": o.trees, "quality": self.quality.currentText(), "size": o.size,
+        win.cfg["bake"] = {"terrain": o.terrain, "objects": o.objects, "trees": o.trees, "around": o.around, "lamps": o.lamps, "lamp_ground": self.lamp_ground.isChecked(),
+                           "lamp_power": o.lamp_power, "quality": self.quality.currentText(), "size": o.size,
                            "shrink": o.shrink, "ambient": self.ambient.value(), "softness": o.softness, "strength": o.strength, "clear": o.clear}
         win._save_cfg()
         sun = sk.env(*self.S.t[:2])["sun_dir"] if self.S.t[0] else win.view.sun()
@@ -112,7 +134,7 @@ class BakeDialog(QDialog):
     def finished_(self):
         self.worker = None
         self.bar.hide(), self.b_bake.setText("Bake"), self.b_bake.setEnabled(True)
-        if self.info.text().startswith(("Starting", "Reading", "Placing", "Baking: ", "Stopping")):
+        if self.info.text().startswith(("Starting", "Reading", "Placing", "Baking", "Stopping")):
             self.info.setText("Stopped. The files of the map were not changed.")
         self.b_save.setEnabled(self.result is not None)
 
@@ -137,7 +159,12 @@ class BakeDialog(QDialog):
         from . import app
 
         def job(say):
-            return bake.write(lv.path, Backup(app.BACKUPS, lv.path), r.files(say))
+            bk = Backup(app.BACKUPS, lv.path)
+            n = bake.write(lv.path, bk, r.files(say))
+            if r.around is not None:                    # the game gets the surroundings only as colours with the light painted in
+                say("Painting the light into the surroundings")
+                compiler.textures(lv, bk, [f"tx_s{i}" for i in range(8)])
+            return n
 
         def ok(n):
             self.result = None

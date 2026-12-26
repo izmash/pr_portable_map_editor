@@ -3,7 +3,7 @@
 What the channels mean was read from the game's shaders and measured on maps baked by BF2Editor:
   green  the sun. Terrain: the cosine of the angle to the sun, 0 in the shadow. Objects: 0-1 how much of the sun is seen
   blue   the light of the sky: how much of it is seen from there, never darker than the ambient light
-  red    terrain: depth of the water, full at 3 m by default. Objects: lamps, which this program does not bake
+  red    terrain and objects of water: depth of the water, full at 3 m by default. Other objects: lamps (lamps.py)
 
 The way: from many directions the graphics card draws pictures of depth of a piece of the map, and every point of every lightmap asks each of
 them if anything stands in the way. The sun is a few directions close together, the sky about a hundred spread over the hemisphere.
@@ -31,8 +31,10 @@ from pathlib import Path
 import numpy as np
 
 from . import dds, objects as ob, staticmesh as sm
+from .level import SEC_COLOR_ORDER
 
 ATLAS, REGION, CELL, PAGE = 2048, 256.0, 128.0, 2048
+AROUND = 512                                            # pixels of one tile of the surroundings
 AREAS = ((2056, 1024), (1024, 512), (256, 256), (32, 128), (16, 64), (8, 32), (4, 16), (0, 8))        # m² of the surface -> size without .samples
 
 
@@ -47,6 +49,10 @@ class Options:
     softness: float = 2.0                               # width of the sun in degrees
     strength: float = 1.0                               # of the sun: 1 as BF2Editor, up to 2 for a glaring day
     clear: float = 3.0                                  # metres of water after which the bottom is not seen
+    lamps: bool = True
+    lamp_power: float = 1.0
+    lamp_ground: bool = False                           # lamps light the ground too, in the channel of the sky
+    around: bool = True                                 # the surroundings of the map
     trees: bool = True                                  # overgrowth throws shadows
     sun_rays: int = 16
     sky_rays: int = 96
@@ -60,6 +66,7 @@ class Lod:
     face: tuple | None = None                           # (positions, normals, lightmap uv, indices)
     size: tuple[int, int] = (0, 0)
     area: float = 0.0                                   # m² of the surface
+    water: tuple = ()                                   # [(first, end)] of the indices that are a water surface
 
     def small(self, o: "Options", k: int) -> tuple[int, int]:
         """The size after the savings the options ask for; k: which version for further away."""
@@ -130,7 +137,7 @@ class Model:
     @staticmethod
     def _lod(m, lod, f, models, lit, q) -> Lod:
         p, n, u = m.offset(0), m.offset(3), [m.offset(5 + 256 * k) for k in range(2)]
-        solid, cut, face, at, af = [], [], [], 0, 0
+        solid, cut, face, water, at, af, ai = [], [], [], [], 0, 0, 0
         for t in lod.materials:
             idx = m.indices[t.istart:t.istart + t.inum].astype(np.uint32)
             v = np.nan_to_num(m.vertices[t.vstart:t.vstart + t.vnum], posinf=0.0, neginf=0.0)
@@ -140,7 +147,10 @@ class Model:
             leaf = tech == "base" and "/vegitation/" in f.as_posix().lower()
             detail = "detail" in tech.replace("ndetail", "") and len(maps) > 1
             P = v[:, p:p + 3]
-            if (leaf or t.alphamode) and maps:
+            wet = bool(maps) and "watertemp" in maps[0].lower()          # the game draws it with the shader of water
+            if wet:
+                water.append((ai, ai + len(idx)))
+            elif (leaf or t.alphamode) and maps:
                 k = 1 if detail and not leaf and u[1] is not None else 0
                 img = models.image(maps[k])
                 if img is not None and img.shape[2] == 4 and img[..., 3].min() < 200:
@@ -155,9 +165,9 @@ class Model:
                 at += len(P)
             if lit and n is not None:
                 face.append((P, v[:, n:n + 3], v[:, q:q + 2], idx + af))
-                af += len(P)
+                af, ai = af + len(P), ai + len(idx)
         J = lambda L, k: np.concatenate([q[k] for q in L])
-        return Lod((J(solid, 0), J(solid, 1)) if solid else None, cut, tuple(J(face, k) for k in range(4)) if face else None)
+        return Lod((J(solid, 0), J(solid, 1)) if solid else None, cut, tuple(J(face, k) for k in range(4)) if face else None, water=tuple(water) if face else ())
 
 
 @dataclass
@@ -244,6 +254,26 @@ void main(){
   vec2 w = corner + gl_FragCoord.xy * pixel; float h = H(w), s = scale * 0.5; bool wet = h < sea;
   N = vec4(wet ? vec3(0, 1, 0) : normalize(vec3(H(w - vec2(s, 0)) - H(w + vec2(s, 0)), 2.0 * s, H(w - vec2(0, s)) - H(w + vec2(0, s)))), wet ? min((sea - h) / clear, 1.0) : 0.0);
   P = vec4(w.x, max(h, sea) + 0.03, w.y, 1);
+}"""
+_WFS = """#version 330
+uniform sampler2D hmap; uniform float half_size, scale, clear; in vec3 p; out vec4 f;
+void main(){
+  int n = textureSize(hmap, 0).x; vec2 g = clamp((p.xz + half_size) / scale, 0.0, float(n - 1)); ivec2 i = min(ivec2(g), ivec2(n - 2)); vec2 k = g - vec2(i);
+  float h = mix(mix(texelFetch(hmap, i, 0).r, texelFetch(hmap, i + ivec2(1, 0), 0).r, k.x), mix(texelFetch(hmap, i + ivec2(0, 1), 0).r, texelFetch(hmap, i + ivec2(1, 1), 0).r, k.x), k.y);
+  f = vec4(clamp((p.y - h) / clear, 0.0, 1.0), 1, 0, 1);
+}"""
+_KFS = """#version 330
+uniform sampler2D P, N; uniform sampler2DShadow D; uniform mat4 m; uniform vec3 at, way; uniform vec2 reach; uniform vec3 cone; uniform float px, power, part; out vec4 f;
+void main(){
+  ivec2 i = ivec2(gl_FragCoord.xy); vec4 p = texelFetch(P, i, 0); if (p.w == 0.0) discard;
+  vec3 v = at - p.xyz; float d = length(v); if (d >= reach.y || d < 1e-3) discard; v /= d;
+  vec3 n = texelFetch(N, i, 0).xyz; float k = dot(n, v); if (k <= 0.0) discard;
+  vec4 c = m * p; if (c.w <= 0.0 || abs(c.x) > c.w || abs(c.y) > c.w) discard;
+  float s = px * d, t = min(sqrt(1.0 - k * k) / max(k, 0.05), 4.0);
+  vec4 q = m * vec4(p.xyz + n * (0.02 + s) + v * (0.02 + s * t), 1);
+  float w = d / reach.y, a = min(reach.x * reach.x * power / (d * d), 1.0) * (1.0 - w * w * w * w) * (1.0 - w * w * w * w);
+  if (cone.z > 0.5) a *= smoothstep(cone.y, cone.x, dot(-v, way));
+  f = vec4(texture(D, vec3((q.xy / q.w * 0.5 + 0.5) * part, q.z / q.w * 0.5 + 0.5)) * k * a, 0, 0, 0);
 }"""
 _FVS = "#version 330\nvoid main(){ gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }"
 _LFS = """#version 330
@@ -367,10 +397,12 @@ class Scene:
         return vao, first, np.array(mid), np.array(rad)
 
     def draw(self, m: np.ndarray, r, u, c, wide: float, high: float) -> None:
+        d = self.mid - c
+        self.render(m, (np.abs(d @ r) < wide + self.rad) & (np.abs(d @ u) < high + self.rad))
+
+    def render(self, m: np.ndarray, near: np.ndarray) -> None:
         import moderngl
         b, data = self.b, m.T.astype("f4").tobytes()
-        d = self.mid - c
-        near = (np.abs(d @ r) < wide + self.rad) & (np.abs(d @ u) < high + self.rad)
         for p in (b.flat, b.cutp, b.manyp):
             p["m"].write(data)
         at = len(self.cells)
@@ -414,6 +446,13 @@ class Baker:
         self.gfb = c.framebuffer([self.P, self.N])
         self.L = c.texture((PAGE, PAGE), 2, dtype="f4")
         self.lfb = c.framebuffer([self.L])
+        self.R = c.texture((PAGE, PAGE), 1, dtype="f4")                                  # light of lamps
+        self.rfb = c.framebuffer([self.R])
+        self.kprog, self.wprog = c.program(vertex_shader=_FVS, fragment_shader=_KFS), c.program(vertex_shader=_GVS, fragment_shader=_WFS)
+        self.kquad = c.vertex_array(self.kprog, [])
+        self.wet = c.texture((PAGE, PAGE), 2, dtype="f1")
+        self.wfb = c.framebuffer([self.wet])
+        self.lamps, self.cubes = [], {}
         self.layers: dict[str, int] = {"": 0}
         self.tex, self.uploaded = None, 0
         self.images: dict[str, np.ndarray] = {}
@@ -522,6 +561,58 @@ class Baker:
         a[..., 1] /= max(float(sky[:, 1].sum()), 1e-6) if len(sky) else 1
         return np.clip(a, 0, 1)
 
+    def glow(self, S: Scene, lo, hi, used=(PAGE, PAGE), only: str = "") -> np.ndarray | None:
+        """(height, width): light of the lamps on the page that lies in P and N, or None when none reaches it."""
+        import moderngl
+        c, K, lo, hi = self.ctx, self.kprog, np.asarray(lo, float), np.asarray(hi, float)
+        far = lambda q: q.source.glow(self.opt.lamp_power)
+        L = [q for q in self.lamps if q.only in ("", only) and np.linalg.norm(np.clip(q.at, lo, hi) - q.at) < far(q)[1]]
+        if not L:
+            return None
+        self.rfb.use()
+        self.rfb.clear()
+        K["P"].value, K["N"].value, K["D"].value, K["px"].value = 0, 1, 2, 2 / 1024
+        for q in L:
+            if self.stop():
+                raise InterruptedError
+            at, (r1, r2) = np.array(q.at), far(q)
+            K["at"].value, K["reach"].value, K["power"].value, K["way"].value = q.at, (r1, r2), q.source.power, q.way
+            K["cone"].value = (*(math.cos(math.radians(a)) for a in q.source.cone), 1.0) if q.source.cone else (0.0, 0.0, 0.0)
+            near = np.linalg.norm(S.mid - at, axis=1) < r2 + S.rad
+            n, f = .12, r2 + .5
+            for axis in range(3):
+                for sign in (1.0, -1.0):
+                    d, u = np.zeros(3), np.zeros(3)
+                    d[axis], u[(axis + 1) % 3] = sign, 1.0
+                    r = np.cross(u, d)
+                    M = np.zeros((4, 4))
+                    M[0, :3], M[1, :3], M[2, :3], M[3, :3] = r, u, d * (f + n) / (f - n), d
+                    M[:3, 3] = -M[:3, :3] @ at
+                    M[2, 3] -= 2 * f * n / (f - n)
+                    M[3, 3] = -float(d @ at)
+                    self.dfb.use()
+                    self.dfb.viewport = self.dfb.scissor = 0, 0, 1024, 1024
+                    self.dfb.clear(depth=1.0)
+                    c.enable(moderngl.DEPTH_TEST)
+                    c.disable(moderngl.CULL_FACE | moderngl.BLEND)
+                    if self.tex:
+                        self.tex.use(0)
+                    S.render(M, near)
+                    self.dfb.scissor = None
+                    self.dfb.viewport = 0, 0, *self.dfb.size
+                    c.disable(moderngl.DEPTH_TEST)
+                    c.enable(moderngl.BLEND)
+                    c.blend_func = moderngl.ONE, moderngl.ONE
+                    self.rfb.use()
+                    self.rfb.scissor = 0, 0, *used
+                    self.P.use(0), self.N.use(1), self.depth.use(2)
+                    K["m"].write(M.T.astype("f4").tobytes())
+                    K["part"].value = 1024 / self.depth.width
+                    self.kquad.render(moderngl.TRIANGLES, vertices=3)
+                    self.rfb.scissor = None
+        c.disable(moderngl.BLEND)
+        return np.clip(np.frombuffer(self.rfb.read((0, 0, *used), components=1, dtype="f2"), np.float16).reshape(used[1], used[0]).astype(np.float32), 0, 1)
+
     def forest(self, data: dict[str, np.ndarray], meshes) -> list:
         """Overgrowth for the scene. data: model -> rows of x, z, angle, as in the 3D view."""
         out = []
@@ -578,6 +669,8 @@ class Baker:
                 q = (min(max(int((p[2] + lv.half) // side), 0), n - 1), min(max(int((p[0] + lv.half) // side), 0), n - 1))
                 G["wrecks" if g else ("mode", t.only) if t.only else q if t.model.radius <= 30 else (q, no + i)].append((no + i, t, g))
             no += len(jobs[k])
+            if k == 0 and o.around and o.terrain and len(lv.secondary) == 8:
+                self._surroundings(S, res, sun, sky)
             for r in range(n):
                 for c in range(n):
                     self.say(f"Baking: {100 * done // max(total, 1)} %" + ("" if k == 0 else f", versions for further away ({k} of {len(lods) - 1})"))
@@ -601,12 +694,11 @@ class Baker:
                     near[(q[0],) if key == "wrecks" or q[1].model.radius > 30 else (int(q[1].M[0, 3] // side), int(q[1].M[2, 3] // side))].append(q)
                 for q in near.values():
                     self.say(f"Baking: {100 * done // max(total, 1)} %, " + ("wrecks" if key == "wrecks" else "objects of single modes"))
-                    self._pieces(S, res, k, q, sun, sky)
+                    self._pieces(S, res, k, q, sun, sky, "" if key == "wrecks" else key[1])
                 S.release()
         return res
 
     def _ground_piece(self, S, res, r, c, n, side, sun, sky):
-        import moderngl
         lv, o = self.lv, self.opt
         px = res.ground.shape[0]
         per = px // n
@@ -615,28 +707,49 @@ class Baker:
                 k = min(per, PAGE)
                 e = lv.world / px
                 x, z = -lv.half + (c * per + b) * e, -lv.half + (r * per + a) * e
-                T = self.tprog
-                T["hmap"].value, T["corner"].value, T["pixel"].value, T["half_size"].value, T["scale"].value, T["sea"].value = 0, (x, z), e, lv.half, lv.scale, lv.sea_level
-                T["clear"].value = max(o.clear, .1)
-                self.hmap.use(0)
-                self.gfb.use()
-                self.gfb.clear()
-                self.ctx.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE | moderngl.BLEND)
-                self.gfb.scissor = 0, 0, k, k
-                self.tquad.render(moderngl.TRIANGLES, vertices=3)
-                self.gfb.scissor = None
-                y = np.frombuffer(self.gfb.read((0, 0, k, k), components=4, dtype="f4"), np.float32)[1::4]
-                N = np.frombuffer(self.gfb.read((0, 0, k, k), components=4, attachment=1, dtype="f2"), np.float16).reshape(k, k, 4).astype(np.float32)
-                L = self.light(S, (x, y.min(), z), (x + k * e, y.max() + .1, z + k * e), sun, sky, used=(k, k), soft=False)
-                out = np.stack([N[..., 3], L[..., 0] * np.clip(N[..., :3] @ self.sun.astype(np.float32) * o.strength, 0, 1), o.ambient + (1 - o.ambient) * L[..., 1]], -1)
-                res.ground[r * per + a:r * per + a + k, c * per + b:c * per + b + k] = np.rint(out * 255)
+                res.ground[r * per + a:r * per + a + k, c * per + b:c * per + b + k] = self._lit_ground(S, self.hmap, lv.half, lv.scale, x, z, e, k, sun, sky, o.lamp_ground)
 
-    def _pieces(self, S, res, lod, L, sun, sky):
+    def _lit_ground(self, S, hmap, half, scale, x, z, e, k, sun, sky, lamps=False, parts=2) -> np.ndarray:
+        """A square of k x k pixels, e metres each, with its south-west corner at (x, z)."""
+        import moderngl
+        lv, o, T = self.lv, self.opt, self.tprog
+        T["hmap"].value, T["corner"].value, T["pixel"].value, T["half_size"].value, T["scale"].value, T["sea"].value = 0, (x, z), e, half, scale, lv.sea_level
+        T["clear"].value = max(o.clear, .1)
+        hmap.use(0)
+        self.gfb.use()
+        self.gfb.clear()
+        self.ctx.disable(moderngl.DEPTH_TEST | moderngl.CULL_FACE | moderngl.BLEND)
+        self.gfb.scissor = 0, 0, k, k
+        self.tquad.render(moderngl.TRIANGLES, vertices=3)
+        self.gfb.scissor = None
+        y = np.frombuffer(self.gfb.read((0, 0, k, k), components=4, dtype="f4"), np.float32)[1::4]
+        N = np.frombuffer(self.gfb.read((0, 0, k, k), components=4, attachment=1, dtype="f2"), np.float16).reshape(k, k, 4).astype(np.float32)
+        lo, hi = (x, y.min(), z), (x + k * e, y.max() + .1, z + k * e)
+        L = self.light(S, lo, hi, sun, sky, parts, used=(k, k), soft=False)
+        if lamps and (g := self.glow(S, lo, hi, (k, k))) is not None:
+            L[..., 1] = np.minimum(L[..., 1] + g, 1)
+        return np.rint(np.stack([N[..., 3], L[..., 0] * np.clip(N[..., :3] @ self.sun.astype(np.float32) * o.strength, 0, 1), o.ambient + (1 - o.ambient) * L[..., 1]], -1) * 255)
+
+    def _surroundings(self, S, res, sun, sky):
+        from . import around
+        import moderngl
+        lv = self.lv
+        h = np.ascontiguousarray(around.heights(lv), np.float32)
+        hmap = self.ctx.texture((h.shape[1], h.shape[0]), 1, h.tobytes(), dtype="f4")
+        hmap.filter = moderngl.NEAREST, moderngl.NEAREST
+        res.around, k = np.zeros((3 * AROUND, 3 * AROUND, 3), np.uint8), AROUND
+        for i, (x, z) in enumerate(SEC_COLOR_ORDER):
+            self.say(f"Baking the surroundings: tile {i + 1} of 8")
+            res.around[(z + 1) * k:(z + 2) * k, (x + 1) * k:(x + 2) * k] = self._lit_ground(
+                S, hmap, 1.5 * lv.world, around.step(lv), x * lv.world - lv.half, z * lv.world - lv.half, lv.world / k, k, sun, sky, parts=4)
+        hmap.release()
+
+    def _pieces(self, S, res, lod, L, sun, sky, only=""):
         """Objects of one square, as many on a page as fit."""
         L = sorted(L, key=lambda q: (-res.sizes[q[0]][1], -res.sizes[q[0]][0]))
         at, pages = pack([res.sizes[i] for i, _, _ in L])
         for page in range(pages):
-            V, I, n, lo, hi = [], [], 0, np.full(3, 1e9), np.full(3, -1e9)
+            V, I, W, n, m, lo, hi = [], [], [], 0, 0, np.full(3, 1e9), np.full(3, -1e9)
             here = [(q, at[j]) for j, q in enumerate(L) if at[j][0] == page]
             for (i, t, g), (_, x, y) in here:
                 p, nr, uv, idx = t.model.geoms[g][lod].face
@@ -644,21 +757,28 @@ class Baker:
                 p = p @ t.M[:, :3].T + t.M[:, 3]
                 uv = uv - np.floor(uv.min(0)) if (uv.min() < -1e-3 or uv.max() > 1.001) else uv
                 V.append(np.column_stack([p, nr @ t.M[:, :3].T, (uv * (w, h) + (x, y)) / PAGE])), I.append(idx + n)
+                W += [(a + m, b + m) for a, b in t.model.geoms[g][lod].water]
+                m += len(idx)
                 n, lo, hi = n + len(p), np.minimum(lo, p.min(0)), np.maximum(hi, p.max(0))
-            self._surface(np.concatenate(V), np.concatenate(I), [(q[0], a) for q, a in here], res)
+            wet = self._surface(np.concatenate(V), np.concatenate(I), W)
             used = max(x + res.sizes[i][0] for (i, _, _), (_, x, _) in here), max(y + res.sizes[i][1] for (i, _, _), (_, _, y) in here)
             used = tuple(-(-u // 8) * 8 for u in used)
             a = self.light(S, lo, hi, sun, sky, 2 if float(np.ptp([lo[[0, 2]], hi[[0, 2]]], 0).max()) > 60 else 1, used)
             on = np.frombuffer(self.gfb.read((0, 0, *used), components=4, attachment=1, dtype="f1"), np.uint8).reshape(used[1], used[0], 4)[..., 3] > 0
-            a, on = pad(a, on)
+            red = self.glow(S, lo, hi, used, only)
+            red = np.zeros(a.shape[:2], np.float32) if red is None else red
+            if wet:
+                w = np.frombuffer(self.wfb.read((0, 0, *used), components=2, dtype="f1"), np.uint8).reshape(used[1], used[0], 2)
+                red = np.where(w[..., 1] > 0, w[..., 0] / 255, red).astype(np.float32)      # on water: how deep it is
+            a, on = pad(np.dstack([a, red]), on)
             for (i, _, _), (_, x, y) in here:
                 w, h = res.sizes[i]
                 b, f = a[y:y + h, x:x + w], on[y:y + h, x:x + w]
                 b[~f] = b[f].mean(0) if f.any() else 1
                 s, X, Y = res.at[i]
-                res.atlases[s][Y:Y + h, X:X + w, 1:] = np.rint(np.stack([b[..., 0], self.opt.ambient + (1 - self.opt.ambient) * b[..., 1]], -1) * 255)
+                res.atlases[s][Y:Y + h, X:X + w] = np.rint(np.stack([b[..., 2], b[..., 0], self.opt.ambient + (1 - self.opt.ambient) * b[..., 1]], -1) * 255)
 
-    def _surface(self, V, I, rects, res):
+    def _surface(self, V, I, water=()) -> bool:
         """Draws the surfaces spread out as in their lightmaps: position and normal of every pixel. First moved by a pixel in each direction,
         so that pixels cut by an edge also get a point of the surface."""
         import moderngl
@@ -672,7 +792,20 @@ class Baker:
         for x, y in ((-1, -1), (1, -1), (-1, 1), (1, 1), (0, -1), (0, 1), (-1, 0), (1, 0), (-.4, -.4), (.4, .4), (0, 0)):
             self.gprog["shift"].value = x * e, y * e
             vao.render(moderngl.TRIANGLES)
+        if water:                                       # a second picture: depth of the ground under surfaces of water
+            w, lv = self.wprog, self.lv
+            self.wfb.use()
+            self.wfb.clear()
+            self.hmap.use(0)
+            w["half_size"].value, w["scale"].value, w["clear"].value = lv.half, lv.scale, max(self.opt.clear, .1)
+            wao = c.vertex_array(w, [(vb, "3f 12x 2f", "pos", "at")], index_buffer=ib, index_element_size=4)
+            for x, y in ((-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)):
+                w["shift"].value = x * e, y * e
+                for a, b in water:
+                    wao.render(moderngl.TRIANGLES, vertices=b - a, first=a)
+            wao.release()
         vao.release(), vb.release(), ib.release()
+        return bool(water)
 
 
 @dataclass
@@ -681,6 +814,7 @@ class Result:
     tiles: int
     size: int
     ground: np.ndarray | None = None                    # the whole terrain, first row in the south
+    around: np.ndarray | None = None                    # the map in the middle and the surroundings, left empty in the middle
     keys: list[str] = field(default_factory=list)
     sizes: list[tuple[int, int]] = field(default_factory=list)
     at: list[tuple[int, int, int]] = field(default_factory=list)
@@ -700,6 +834,10 @@ class Result:
         say(f"Compressing {len(jobs)} textures")
         with ThreadPoolExecutor(4) as X:
             out = dict(zip((j[0] for j in jobs), X.map(lambda j: _dxt1(j[1], j[2]), jobs)))
+        if self.around is not None:                     # a source, as BF2Editor keeps it: compiling paints it into the colours
+            for i, (x, z) in enumerate(SEC_COLOR_ORDER):
+                a = self.around[(z + 1) * AROUND:(z + 2) * AROUND, (x + 1) * AROUND:(x + 2) * AROUND]
+                out[f"Editor/Lightmaps/tx_s{i}.dds"] = dds.bytes32(a, 255)
         if self.keys:
             out["Lightmaps/Objects/LightmapAtlas.tai"] = listing(self.name, self.keys, self.at, self.sizes).encode("latin-1")
         return out
@@ -751,6 +889,7 @@ def job(lv, sun, objs, lib, growth, mod: Path, opt: Options) -> dict:
 
 def work(j: dict, say=lambda s: None) -> Result:
     from .growth import Meshes
+    from .lamps import Finder
     from .overgrowth_compile import Forest
     lv, o = j["lv"], copy.copy(j["opt"])
     models = ob.Models(j["lib"], j["mod"], lv.path)
@@ -766,6 +905,8 @@ def work(j: dict, say=lambda s: None) -> Result:
         say("Placing trees")
         meshes = Meshes(j["mod"] / "objects")
         trees = b.forest(Forest().place(lv, j["growth"]["over"], meshes), meshes)
+    if o.lamps:
+        b.lamps = Finder(j["lib"]).lamps(j["objs"])
     return b.run(T, trees)
 
 
@@ -839,10 +980,11 @@ def main(d: Path) -> None:
 # ---------------------------------------------------------------- for the 3D view
 @dataclass
 class Lights:
-    """Lightmaps ready to be shown: green and blue only. where: (model, version for further away, x, y, z) -> atlas and its part."""
+    """Lightmaps ready to be shown: sun, sky and lamps (green, blue, red). where: (model, version for further away, x, y, z) -> atlas and its part."""
     ground: np.ndarray | None                           # (n, n, 2)
-    sheets: np.ndarray                                  # (atlases, s, s, 2)
+    sheets: np.ndarray                                  # (atlases, s, s, 3)
     where: dict[tuple, tuple]
+    around: np.ndarray | None = None                    # (n, n, 2) with the map in the middle
 
 
 def _less(a: np.ndarray, most: int) -> np.ndarray:
@@ -863,7 +1005,8 @@ def _where(keys, at, sizes) -> dict:
 def shown(r: Result) -> Lights:
     s = ATLAS if len(r.atlases) <= 16 else ATLAS // 2
     return Lights(None if r.ground is None else _less(r.ground[..., 1:], 4096).copy(),
-                  np.stack([_less(a[..., 1:], s) for a in r.atlases]) if r.atlases else np.zeros((0, 1, 1, 2), np.uint8), _where(r.keys, r.at, r.sizes))
+                  np.stack([_less(a[..., [1, 2, 0]], s) for a in r.atlases]) if r.atlases else np.zeros((0, 1, 1, 3), np.uint8), _where(r.keys, r.at, r.sizes),
+                  None if r.around is None else r.around[..., 1:].copy())
 
 
 def read(level: Path) -> Lights | None:
@@ -884,7 +1027,7 @@ def read(level: Path) -> Lights | None:
                 ground[r * s:r * s + s, c * s:c * s + s] = a.repeat(k, 0).repeat(k, 1) if k > 1 else a
         keys, at, sizes = [], [], []
         tai = d / "Objects" / "LightmapAtlas.tai"
-        sheets = np.zeros((0, 1, 1, 2), np.uint8)
+        sheets = np.zeros((0, 1, 1, 3), np.uint8)
         if tai.exists():
             for m in re.finditer(r"(?m)^[^#\s]*?([^/\\\s]+)\.dds\s+\S+,\s*(\d+),\s*(\S+),\s*(\S+),\s*(\S+),\s*(\S+)\s*$", tai.read_text("latin-1")):
                 x, y, w, h = (round(float(v) * ATLAS) for v in m.groups()[2:])
@@ -892,10 +1035,19 @@ def read(level: Path) -> Lights | None:
             F = [d / "Objects" / f"LightmapAtlas{i}.dds" for i in range(max((a[0] for a in at), default=-1) + 1)]
             s = ATLAS if len(F) <= 16 else ATLAS // 2
             if F and all(f.exists() for f in F):
-                A = list(X.map(lambda f: _less(dds.read(f)[..., 1:3], s), F))
+                A = list(X.map(lambda f: _less(dds.read(f)[..., [1, 2, 0]], s), F))
                 if all(a.shape[:2] == (s, s) for a in A):
                     sheets = np.stack(A)
-    return Lights(ground, sheets, _where(keys, at, sizes) if len(sheets) else {}) if ground is not None or len(sheets) else None
+    far = None
+    F = [Path(level) / "Editor" / "Lightmaps" / f"tx_s{i}.dds" for i in range(8)]
+    if all(f.exists() for f in F):
+        from .level import _resize
+        far = np.full((3 * AROUND, 3 * AROUND, 2), 255, np.uint8)
+        for f, (x, z) in zip(F, SEC_COLOR_ORDER):
+            a = dds.read(f)[..., :3]
+            a = a if a.shape[0] == AROUND else _resize(a, AROUND)
+            far[(z + 1) * AROUND:(z + 2) * AROUND, (x + 1) * AROUND:(x + 2) * AROUND] = a[..., 1:]
+    return Lights(ground, sheets, _where(keys, at, sizes) if len(sheets) else {}, far) if ground is not None or len(sheets) else None
 
 
 def _dxt1(a: np.ndarray, mips: int) -> bytes:

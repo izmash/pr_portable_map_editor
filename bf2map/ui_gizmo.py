@@ -24,6 +24,7 @@ class Gizmo:
         self.pivot, self.euler = None, (0.0, 0.0, 0.0)
         self.hot = self.held = None
         self.text = ""
+        self.own = False                                        # the pivot was put there by hand
 
     # ---- geometria
     @property
@@ -181,6 +182,12 @@ class Gizmo:
                 q.setPen(QPen(QColor(0, 0, 0, 140), 1))
                 q.setBrush(col)
                 q.drawPolygon(QPolygonF([QPointF(*(S[1] + u * 14)), QPointF(*(S[1] + v * 6)), QPointF(*(S[1] - v * 6))]))
+        if self.own:
+            (c,), ok = self._screen(self.pivot)
+            for w, col in ((4.5, QColor(0, 0, 0, 170)), (2.0, COLOR["xz"])):
+                q.setPen(QPen(col, w))
+                q.setBrush(Qt.NoBrush)
+                q.drawEllipse(QPointF(*c), 7, 7)
         if self.text:
             (c,), ok = self._screen(self.pivot)
             f = QFont(q.font())

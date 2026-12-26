@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
-from . import around, dds, effects, objects as ob, walk
+from . import around, dds, effects, keys, objects as ob, walk
 from .level import SECONDARY, Level
 
 # of the detail layers in the preview: red, green, yellow, blue, purple, cyan, far apart so that they show through the ground
@@ -55,9 +55,9 @@ uniform sampler2D w1, w2; uniform sampler2DArray dmap; uniform int has_detail; u
 uniform float tiling[6]; uniform vec3 side[6];
 uniform sampler2D gmap; uniform int growth; uniform vec3 pal[16];
 uniform vec3 sun_dir, sun_col, sky_col, fog_col, fog;
-uniform sampler2D bmap; uniform float overlay; uniform vec3 far_pal[3];            // where which detail lies
+uniform sampler2D bmap, amap; uniform int around; uniform float overlay; uniform vec3 far_pal[3];            // where which detail lies
 uniform sampler2D smap, ltex; uniform int low_on, far_brush; uniform vec3 far_tile; uniform float low_type[6];
-uniform vec3 brush; uniform float hard; uniform int show_brush, grid, primary; uniform vec2 hrange; uniform vec3 eye;
+uniform vec3 brush; uniform float hard; uniform sampler2D bshape; uniform int shaped; uniform vec2 bturn; uniform int show_brush, grid, primary; uniform vec2 hrange; uniform vec3 eye;
 """ + _SHADE + """vec3 detail(vec2 p, vec3 N){
   vec3 a = texture(w1, p).rgb, b = texture(w2, p).rgb; float w[6] = float[6](a.r, a.g, a.b, b.r, b.g, b.b);
   vec3 q = vec3(wp.x + half_size, wp.y, wp.z + half_size) / patch_m, sum = vec3(0), dx = dFdx(q), dy = dFdy(q);
@@ -88,6 +88,7 @@ void main(){
   vec3 N = normalize(vec3(H(uv - vec2(d,0)) - H(uv + vec2(d,0)), 2.0 * step_m, H(uv - vec2(0,d)) - H(uv + vec2(0,d))));
   vec3 light = 0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0) * sunlit(wp, N);
   if (baked == 1 && primary == 1) { vec2 q = texture(bmap, p).rg; light = 0.48 * sky_col * q.y + 0.88 * sun_col * q.x; }
+  if (baked == 1 && primary == 0 && around == 1) { vec2 q = texture(amap, wp.xz / (6.0 * half_size) + 0.5).rg; light = 0.48 * sky_col * q.y + 0.88 * sun_col * q.x; }
   vec3 c = texture(cmap, p).rgb;
   float dist = length(wp - eye);
   if (primary == 0 && mode < 2) {
@@ -131,7 +132,12 @@ void main(){
   if ((primary == 1 || far_brush == 1) && show_brush == 1) {
     float r = distance(wp.xz, brush.xy), px = fwidth(r) * 1.5;
     c = mix(c, vec3(1), 0.9 * (1.0 - smoothstep(0.0, px, abs(r - brush.z))));
-    c = mix(c, vec3(1), 0.4 * (1.0 - smoothstep(0.0, px, abs(r - brush.z * hard))));
+    if (shaped == 0) c = mix(c, vec3(1), 0.4 * (1.0 - smoothstep(0.0, px, abs(r - brush.z * hard))));
+    else {                                              // the picture of the brush, as brushes.Tip.weight
+      vec2 q = wp.xz - brush.xy, s = vec2(textureSize(bshape, 0));
+      vec2 t = vec2(q.x * bturn.x - q.y * bturn.y, -(q.x * bturn.y + q.y * bturn.x)) * max(s.x, s.y) / (2.0 * brush.z) / s + 0.5;
+      if (all(greaterThan(t, vec2(0))) && all(lessThan(t, vec2(1)))) c = mix(c, vec3(1.0, 0.85, 0.3), 0.6 * texture(bshape, t).r);
+    }
   }
   frag = vec4(mix(c, fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, dist) : 0.55 * smoothstep(1500.0, 9000.0, dist)), 1);
 }"""
@@ -252,15 +258,15 @@ out vec2 a, b, d; out vec3 N, wp, lm; flat out float sel;
   gl_Position = mvp * vec4(wp, 1);
 }"""
 _OFS = """#version 330
-uniform sampler2D t0, t1, t2; uniform sampler2DArray sheets; uniform int cut; uniform vec3 sun_col, sky_col, fog_col, fog, eye;
+uniform sampler2D t0, t1, t2; uniform sampler2DArray sheets; uniform int cut; uniform vec3 sun_col, sky_col, fog_col, fog, eye, lamp_col;
 in vec2 a, b, d; in vec3 N, wp, lm; flat in float sel; out vec4 frag;""" + _SHADE + _LEAF + """
 void main(){
   vec4 c = texture(t0, a, cut == 3 ? 1.0 : 0.0), q = texture(t1, b); vec3 e = c.rgb * q.rgb * texture(t2, d).rgb;      // jak RaShaderSTM.fx
   float k = cut == 0 ? 1.0 : cover(cut == 1 ? q.a : cut == 3 ? c.a * dense : c.a, cut == 3 ? 0.25 : 0.4); if (k <= 0.0) discard;
   vec3 n = normalize(N); float s = sunlit(wp, cut == 3 ? vec3(0) : n), l = max(dot(n, sun_dir), 0.0) * s;
-  float o = 1.0; if (baked == 1 && lm.z > -0.5) { vec2 q = texture(sheets, lm).rg; o = q.y; l = max(dot(n, sun_dir), 0.0) * q.x; }
+  float o = 1.0, lamp = 0.0; if (baked == 1 && lm.z > -0.5) { vec3 q = texture(sheets, lm).rgb; o = q.y; lamp = q.z; l = max(dot(n, sun_dir), 0.0) * q.x; }
   if (cut == 3) e = leaf(c.rgb, N, s);
-  else { e *= (0.75 + 0.25 * n.y) * 0.85 * o * sky_col + 1.15 * sun_col * l; e = sqrt(clamp(e, 0.0, 1.0)) * 0.35 + e * 0.75; }
+  else { e *= (0.75 + 0.25 * n.y) * 0.85 * o * sky_col + 1.15 * sun_col * l + lamp_col * lamp; e = sqrt(clamp(e, 0.0, 1.0)) * 0.35 + e * 0.75; }
   float dist = length(wp - eye);
   if (sel > 0.5) e = mix(e, sel > 1.5 ? vec3(0.35, 0.8, 1.0) : vec3(1.0, 0.75, 0.2), 0.45);
   frag = vec4(mix(e, fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, dist) : 0.55 * smoothstep(1500.0, 9000.0, dist)), k);
@@ -333,7 +339,11 @@ class Overlay(QWidget):
         q.drawPoint(c)
         what = "Swimming" if s.swim else ("Standing", "Crouching", "Prone")[s.pose]
         text = "{0}, eyes {1:.2f} m above ground   ·   Shift sprint, Space jump, Ctrl crouch, Z prone   ·   Esc ends".format(what, s.eye[1] - s.pos[1])
-        m = q.fontMetrics()
+        self._line(q, text)
+
+    def _line(self, q, text: str) -> None:
+        """One line of text at the top of the view."""
+        c, m = QPointF(self.width() / 2, 0), q.fontMetrics()
         r = QRectF(c.x() - m.horizontalAdvance(text) / 2 - 12, 10, m.horizontalAdvance(text) + 24, m.height() + 12)
         q.setPen(Qt.NoPen)
         q.setBrush(QColor(20, 22, 26, 190))
@@ -359,7 +369,7 @@ class Overlay(QWidget):
 
     def paintEvent(self, _) -> None:
         v = self.view
-        if v.lv is None or not (v.labels or v.band or v.soldier or v.sun_mark or v.gizmo):
+        if v.lv is None or not (v.labels or v.band or v.soldier or v.sun_mark or v.gizmo or v._pace_seen > time.monotonic()):
             return
         q = QPainter(self)
         q.setRenderHint(QPainter.Antialiasing)
@@ -367,6 +377,9 @@ class Overlay(QWidget):
             self._sun(q)
         if v.soldier:
             self._hud(q, v.soldier)
+        elif v._pace_seen > time.monotonic():
+            m = v.fly_speed()
+            self._line(q, f"Flying speed × {v.pace:.2g}   ·   {m:.0f} m/s here" if m >= 10 else f"Flying speed × {v.pace:.2g}   ·   {m:.1f} m/s here")
         if v.labels:
             S, ok = v.screen(np.array([l[0] for l in v.labels], float))
             f = QFont(self.font())
@@ -401,6 +414,7 @@ class View3D(QOpenGLWidget):
     released = Signal()
     double_clicked = Signal(float, float)
     resize_brush = Signal(float)
+    paced = Signal(float)
     walking = Signal(bool)
 
     def __init__(self):
@@ -417,6 +431,7 @@ class View3D(QOpenGLWidget):
         self.lv: Level | None = None
         self.ctx = None
         self.eye, self.yaw, self.pitch = np.array([0.0, 400.0, -600.0]), 0.0, -35.0
+        self.brush_tip, self._tip_tex = None, (None, None)           # brushes.Tip, and (its shape, texture)
         self.mode, self.grid, self.brush_radius, self.brush_hard = 0, True, 20.0, 0.4
         self.brush_visible, self.cursor3d = True, None
         self.lines: list[tuple[np.ndarray, tuple, bool]] = []
@@ -428,6 +443,7 @@ class View3D(QOpenGLWidget):
         self._pprog = None
         self.road_loader = None                                      # nazwa szablonu -> (rgba0, rgba1, blend)
         self._keys: set[int] = set()
+        self.keymap = keys.Map()
         self._pending: dict[str, list[int]] = {}
         self._reload = False
         self._clumps: dict[str, tuple] = {}
@@ -435,6 +451,7 @@ class View3D(QOpenGLWidget):
         self._crops = {}
         self._last, self._drag, self._painting = QPoint(), None, False
         self.mods = Qt.NoModifier                                    # klawisze trzymane razem z myszą
+        self.pace, self._pace_seen = 1.0, 0.0                        # speed of flying, set with the wheel
         self.turner, self._turn = None, None                         # narzędzie, które środkowym przyciskiem obraca zamiast przesuwać widok
         self._clock = QElapsedTimer()
         self._clock.start()
@@ -484,13 +501,17 @@ class View3D(QOpenGLWidget):
         if self._light_tex is None:
             g, s = self._lights.ground, self._lights.sheets
             g = np.full((1, 1, 2), 255, np.uint8) if g is None else g
-            s = s if len(s) else np.full((1, 1, 1, 2), 255, np.uint8)
+            s = s if len(s) else np.full((1, 1, 1, 3), (255, 255, 0), np.uint8)
+            r = getattr(self._lights, "around", None)
+            r = np.full((1, 1, 2), 255, np.uint8) if r is None else r
             a = self.ctx.texture((g.shape[1], g.shape[0]), 2, np.ascontiguousarray(g).tobytes(), alignment=1)
-            b = self.ctx.texture_array((s.shape[2], s.shape[1], len(s)), 2, np.ascontiguousarray(s).tobytes(), alignment=1)
+            b = self.ctx.texture_array((s.shape[2], s.shape[1], len(s)), 3, np.ascontiguousarray(s).tobytes(), alignment=1)
             a.build_mipmaps()
             a.repeat_x = a.repeat_y = b.repeat_x = b.repeat_y = False
             b.filter = moderngl.LINEAR, moderngl.LINEAR
-            self._light_tex = a, b
+            r = self.ctx.texture((r.shape[1], r.shape[0]), 2, np.ascontiguousarray(r).tobytes(), alignment=1)
+            r.repeat_x = r.repeat_y = False
+            self._light_tex = a, b, r
         return self._light_tex
 
     def _light_spots(self) -> np.ndarray:
@@ -858,7 +879,7 @@ class View3D(QOpenGLWidget):
     def _light(self, P, objects: bool = False) -> None:
         e = self.env
         sun, sky = (e.get("osun", e["sun"]), e.get("osky", e["sky"])) if objects else (e["sun"], e["sky"])
-        for k, v in (("sun_dir", self.sun()), ("sun_col", sun), ("sky_col", sky), ("fog_col", e["fog_color"]),
+        for k, v in (("sun_dir", self.sun()), ("sun_col", sun), ("sky_col", sky), ("fog_col", e["fog_color"]), ("lamp_col", e.get("lamp", (0.0, 0.0, 0.0))),
                      ("fog", (*e["fog"], float(e["fog_on"]))), ("eye", self.eye),
                      ("tree_sun", e.get("tree_sun", (1.0, .94, .80))), ("tree_amb", e.get("tree_amb", (.90, .90, .80)))):
             if k in P:
@@ -867,8 +888,10 @@ class View3D(QOpenGLWidget):
             on = self.baked_on and self._lights is not None and not self._all_near
             P["baked"].value = int(on and (P is self.oprog or self._lights.ground is not None))
             if on:
-                a, b = self._light_textures()
-                a.use(12), b.use(13)
+                a, b, r = self._light_textures()
+                a.use(12), b.use(13), r.use(14)
+            if "around" in P:
+                P["around"].value = int(on and self._lights.around is not None)
         if "shadows" in P:
             P["shadows"].value = int(self._shade_use)
             if self._shade_use:
@@ -1249,6 +1272,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._fx_vao = c.vertex_array(self.pprog, [(self._fx_buf, effects.FORMAT, *({"mix": "mix_", "flat": "flat_"}.get(n, n) for n in effects.NAMES))])
         for P in (self.prog, self.cprog, self.oprog, self.rprog, self.gprog):          # two kinds of samplers must not share a place
             P["near_map"].value, P["far_map"].value = 10, 11
+        self.prog["amap"].value = 14
         self.prog["bmap"].value = self.rprog["bmap"].value = self.gprog["bmap"].value = 12
         self.oprog["sheets"].value = 13
         self.prog["dmap"].value = 5
@@ -1564,6 +1588,19 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         cur = self.cursor3d
         u("show_brush", int(self.brush_visible and cur is not None))
         u("brush", (cur[0], cur[1], self.brush_radius) if cur else (0.0, 0.0, 1.0))
+        tip = self.brush_tip
+        if tip and self._tip_tex[0] is not tip.shape:
+            if self._tip_tex[1]:
+                self._tip_tex[1].release()
+            a = np.ascontiguousarray((tip.shape.a * 255).astype(np.uint8))
+            t = self.ctx.texture(a.shape[::-1], 1, a.tobytes(), alignment=1)
+            t.build_mipmaps()
+            t.repeat_x = t.repeat_y = False
+            self._tip_tex = tip.shape, t
+        u("shaped", int(tip is not None)), u("bshape", 9)
+        if tip:
+            self._tip_tex[1].use(9)
+            u("bturn", (math.cos(math.radians(tip.turn)), math.sin(math.radians(tip.turn))))
         self.tex["height"].use(0), self.tex["color"].use(1), self.tex["layers"].use(2)
         self.tex["w1"].use(3), self.tex["w2"].use(4)
         u("w1", 3), u("w2", 4), u("dmap", 5), u("patch_m", lv.patch_m), u("has_detail", int(self.dtex is not None))
@@ -1965,8 +2002,20 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if e.modifiers() & Qt.ShiftModifier or (self.turner and e.modifiers() & Qt.ControlModifier):
             self.resize_brush.emit(1.12 ** s)
         else:
-            self.eye += self._axes()[2] * self._speed() * 0.35 * s
+            self.set_pace(self.pace * 1.25 ** s)
+            self._pace_seen = time.monotonic() + 1.5
+            QTimer.singleShot(1600, self.overlay.update)
+            self.paced.emit(self.pace)
         self.update()
+        self.overlay.update()
+
+    def set_pace(self, k: float) -> None:
+        """How much faster than usual W A S D fly."""
+        k = float(np.clip(k, .04, 16))
+        self.pace = 1.0 if abs(math.log(k)) < .02 else k
+
+    def fly_speed(self) -> float:
+        return self._speed() * self.pace
 
     def _speed(self) -> float:
         """Metry na sekundę, zależnie od wysokości nad terenem."""
@@ -1977,10 +2026,10 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def keyPressEvent(self, e) -> None:
         if self.soldier:
-            s, k = self.soldier, e.key()
+            s, k = self.soldier, self.keymap(e.key(), "walk")
             if not e.isAutoRepeat():
                 self._keys.add(k)
-                if k in (Qt.Key_Escape, Qt.Key_C):
+                if k == Qt.Key_Escape:
                     self.stop_walk()
                 elif k == Qt.Key_Space:
                     if s.pose != walk.STAND:
@@ -1994,14 +2043,15 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             return
         if e.key() == Qt.Key_Control:
             self.mods |= Qt.ControlModifier
-        if e.key() in self._MOVE and not e.modifiers() & Qt.ControlModifier:
-            self._keys.add(e.key())
+        k = self.keymap(e.key())
+        if k in self._MOVE and not e.modifiers() & Qt.ControlModifier:
+            self._keys.add(k)
         else:
             super().keyPressEvent(e)
 
     def keyReleaseEvent(self, e) -> None:
         if not e.isAutoRepeat():
-            self._keys.discard(e.key())
+            self._keys.discard(self.keymap(e.key(), "walk" if self.soldier else "view"))
             if e.key() == Qt.Key_Control:
                 self.mods &= ~Qt.ControlModifier
 
@@ -2022,7 +2072,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             r, _, f = self._axes()
             k = lambda a, b: (a in self._keys) - (b in self._keys)
             self.eye += (f * k(Qt.Key_W, Qt.Key_S) + r * k(Qt.Key_D, Qt.Key_A)
-                         + np.array([0, 1.0, 0]) * k(Qt.Key_E, Qt.Key_Q)) * self._speed() * dt
+                         + np.array([0, 1.0, 0]) * k(Qt.Key_E, Qt.Key_Q)) * self.fly_speed() * dt
             self.update()
         if self._painting and (self.cursor3d or self.sky_clicks):
             self.dragged.emit(*(self.cursor3d or (math.nan, math.nan)), dt)

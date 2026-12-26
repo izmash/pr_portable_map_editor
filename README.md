@@ -32,6 +32,7 @@ Versions up to 1.5 used Polish file names. The program renames its own files at 
 
 1. **File > New map from a real place**: paste coordinates or a Google Maps link, click Preview, then Create map.
    The preview shows the playable area (primary) and the surroundings (secondary) with a scale in metres and real heights above sea level.
+   The place can be made smaller or larger than in reality, turned by 45°, and taken from your own map files (see “Geographic data”).
    For a ready file (`.raw`, 16-bit `.png`, `.tif`) choose **New map from a heightmap**.
    To start from scratch choose **New blank map**: set the size, the height of the plain, the ground and, if you want, the water level.
 2. **Terrain > Height range and water level**: the lowest and highest point of the map in metres.
@@ -50,6 +51,13 @@ Versions up to 1.5 used Polish file names. The program renames its own files at 
 13. **Finish > Pack for players** makes the archives of the finished map (see below).
 
 Controls are described in the program under F12.
+
+### Flying and keys
+
+- W A S D and Q E fly, the right mouse button turns the view. **The wheel sets how fast you fly**, and the program remembers it.
+  Shift + wheel still changes the brush size.
+- **Help > Change keys** sets every key: flying, walking as a soldier, rotating objects, the menu and any tool. Double-click a row and press the
+  new key. If something else used it, the window says what has lost its key. Esc, Enter, Backspace, Delete and copying stay as they are.
 
 ## Window layout
 
@@ -84,6 +92,20 @@ that did not compile yet. It then says so, and the next Ctrl+S compiles them.
 
 The game reads a map's own models only from `objects_server.zip` and `objects_client.zip`. Saving a map with fields, own poles or moving
 objects made here updates both archives. If the game is running and holds them, the program asks to close it and save again.
+
+## Brush shapes
+
+The brushes for terrain, ground and plants are round, or have the shape of a picture. Choose it under **Shape** in the brush settings.
+
+- **Add brush** reads Photoshop brushes (`.abr`, the format that most brushes on the internet come in) and pictures (`.png`, `.tga`, `.tif`, `.jpg`,
+  `.bmp`, `.dds`). In a picture the alpha channel says how strongly each place paints. Without one it is the shade of grey, black on white or
+  white on black.
+- **Rotation**: fixed, random, or along the stroke. **Separate imprints** prints the shape every so often, as in Photoshop. Without it the
+  brush works all the time while the button is held.
+- Added files are copied to the `brushes` folder, which updates never touch. Delete a file there to remove its brushes.
+- From `.abr` files the program takes the shape, name and spacing, but not dual brushes, textures or scattering. Round brushes described only by
+  numbers are left out, because the program has its own.
+- The terrain grid is usually 2 m, so a small brush with fine detail shows on the ground colour, not in the relief.
 
 ## Detail
 
@@ -132,7 +154,8 @@ The 3D view shows the result. The minimap does not use this texture.
 - A new road does not change the ground. It lies on the terrain as it is, until you confirm it.
 - **Edit road**: click a road, then one of its points, and pull the arrows, also up and down, or type the height.
   The road shows in the air at once. **On the ground** puts a point back, **Even slope** makes the whole road climb evenly.
-  Ctrl + click adds or removes a point. Delete removes the road.
+  Ctrl + click adds or removes a point. Delete removes the selected point, or the whole road when none is selected.
+- **Fewer points** takes away the points that the shape of the road does not need, e.g. after importing. The road moves by less than half a metre.
 - **Enter** or **Fit the terrain to this road** confirms: the ground rises or falls to the road, gets painted, and plants disappear from
   it. What happens is set in **Junctions and ground under the road**. There you can also turn on changing the ground as soon as a road is drawn.
 - A road that waits for confirming is marked “terrain not fitted”. Saved like that, it lies on the old terrain in the game.
@@ -159,7 +182,7 @@ The 3D view shows the result. The minimap does not use this texture.
 ### Roads from OpenStreetMap
 
 - A new map from a real place offers to load the roads. On another map enter the coordinates of its centre:
-  map north must be true north and the scale 1:1.
+  and, if the map is not 1:1 or is turned, the same scale and rotation. The program remembers them for maps made here.
 - Every kind (main, local, streets, cobbled, gravel, dirt, driveways, paths) gets a PR road type of your choice.
 - Bridges longer than 12 m and tunnels are skipped. Red circles show where a bridge object is needed.
 - Loaded roads are named `osm_...` and are edited like any other. Importing again replaces them
@@ -227,6 +250,10 @@ Code: `bf2map/walk.py`.
 - **Gizmo**: arrows move (Ctrl+1), rings rotate (Ctrl+2), the yellow square moves horizontally. With Ctrl an arrow makes a copy.
   “Object axes” turns the arrows along its walls.
 - **Double-click** an object for a window with exact values. With several selected it moves and rotates them together.
+- **Own pivot** (Ctrl+5): click any place, e.g. a corner of a house or a hinge, and the selected objects move and rotate around it. Near a corner
+  of a model it snaps to it. It lasts until you select something else, or press Ctrl+5 again.
+- **Replace** (Ctrl+H): swaps the selected objects, or all of one kind on the map, for another object or a random one of several. Position,
+  rotation, game mode and, if you want, the height above the ground stay.
 - **Snapping**: to a grid (Ctrl+3, with a chosen step and angle, including the terrain grid and half of it) and to corners, sides and tops of
   neighbouring objects (Ctrl+4). It also works when placing new ones.
 - **Rotating while placing**: drag with the middle mouse button, and click it to change the axis (yaw, pitch, roll). Shift + middle
@@ -239,6 +266,7 @@ Code: `bf2map/walk.py`.
 - **Place object**: models from all of PR with a picture and a search box.
 - **Row of objects**: fences, walls, poles. **Scatter with brush**: random rocks and rubble. **Insert group**: a saved set of objects.
 - **Objects > Place buildings from OpenStreetMap**: houses of similar size in their real places. Untick models you do not want.
+- **Fence**: whole and broken pieces, posts and gates along a drawn line (see below).
 - **Trench from objects**: ready-made trench modules laid along a drawn line (see below).
 - **Power line** and **Pipeline**: poles with cables and pipes laid along a drawn line (see below).
 - Objects stand on the ground with the anchor point of the model (`anchor` + `anchorOffset`), as in BF2Editor. The height above ground
@@ -263,6 +291,19 @@ Baking gives such objects their own lightmaps. They throw shadows only on object
 `ambStat_…` effects are animated in the 3D view: smoke, fire, mist, dust, snow and water. The program reads the particle emitters from the
 mod files and computes them like `Particles.fx`. View > Smoke and fire (Shift+F7) turns them off. Colours and sizes are approximate, and
 water sheets in waterfalls (mesh particles) and lights are not shown. Their sounds are in the Sounds section. Code: `bf2map/effects.py`.
+
+### Fence
+
+Click the route, Enter places. There are 36 kinds from the PR folders: wooden, plank, wire mesh and corrugated fences, concrete and brick walls,
+barriers, hesco and others.
+
+- Pieces reach from one joint to the next, so no gaps open on slopes and corners. Posts stand where the pieces have none of their own.
+- **Broken** and **Missing** set how much of the length is damaged or empty, **Unevenness** how much the pieces lean and stray. **Shuffle** (R) tries
+  another arrangement.
+- **Ctrl + click** leaves an opening, with posts and a gate if the fence has them. **Leave roads free** makes gaps at roads.
+- Models cannot be stretched, so a corner may move by up to half of the shortest piece. The preview shows it before placing.
+- Long pieces are used only on straight ground. **Longest piece** limits them everywhere.
+- The lengths come from the models and from how the pieces follow one another on finished PR maps.
 
 ### Power line
 
@@ -375,7 +416,8 @@ outside this window too. After changing the sun bake the lightmaps again.
 | File | Contents |
 |---|---|
 | `Lightmaps/tx##x##.dds` | terrain: green the sun, blue the sky, red the depth of water |
-| `Lightmaps/Objects/LightmapAtlas*.dds` | objects: green the sun, blue the sky, red lamps (empty) |
+| `Lightmaps/Objects/LightmapAtlas*.dds` | objects: green the sun, blue the sky, red lamps |
+| `Editor/Lightmaps/tx_s*.dds` | the surroundings: sun and sky |
 | `Lightmaps/Objects/LightmapAtlas.tai` | where the lightmap of each object lies in the atlases |
 
 All pictures are DXT1 with mipmaps. Every version of a model for further away gets its own lightmap, and so do wrecks.
@@ -385,11 +427,15 @@ All pictures are DXT1 with mipmaps. Every version of a model for further away ge
 - **Size for objects**: automatic starts from the sizes set in the models (`.samples`) and makes small things smaller, until all fit in 40 atlases.
 - **Light in closed places** brightens interiors. **Strength of the sun** above 1 suits very sunny maps. **Water is clear down to** sets how deep the bottom is seen.
 - Shadows are thrown by terrain, objects and overgrowth, and light passes between leaves. Crops, roads and junctions throw none.
-- **The surroundings are not baked.** They throw shadows on the map, but their own light stays as it was (`Editor/Lightmaps/tx_s*.dds`).
-- **Lamps are not baked.** Light of lamps inside buildings from an earlier baking in BF2Editor, 3ds Max or Blender disappears.
+- **Surroundings** get the sun and the sky too. The game shows them in `Colormaps/tx_s*.dds`, which saving compiles again.
+- **Lamps**: objects with a light source light up what stands around them, with shadows. PR has 32 made for this in
+  `staticobjects/pr/LightSources`, and many of its lamp posts and bulbs have one too. All lamps on a map share one colour, **Baked lamps on objects**
+  in the sky window. If it is black, as on many maps, their light does not show, and the baking window says so.
+- **Lamps light the ground too** is off, because the maps of PR do not do that.
 - Baking runs in a separate process, so a failure of the graphics driver there does not close the editor.
 - Compared with the lightmaps BF2Editor made for `muttrah_city_2`: names, places and rotation agree, the correlation of sunlight is 0.97 on the terrain and
-  0.90 for a typical object. The light of the sky differs more, because every map had its own settings. It has not been checked in the game.
+  0.90 for a typical object. The light of the sky differs more, because every map had its own settings. Light of lamps: 0.91 on `kozelsk`, 0.85 on
+  `fools_road`, 0.73 on `vadso_city`. Sun on the surroundings: 0.94 on `muttrah_city_2`, 0.87 on `dovre`. It has not been checked in the game.
 
 ## Reflections (environment maps)
 
@@ -470,7 +516,7 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - objects: `StaticObjects.con`, of one mode: `StaticObjects_<mode>.con` and `Init_<mode>.con`
 - moving objects: `TriggerableTemplates.con`, `Triggerables.con`, `objects/staticobjects/moving/`, `Editor/bf2pme_moving.json`, sounds in `common/sound`
 - gameplay: `Editor/GamePlayObjects.con`, `Editor/Layer.con`, `GameModes/*/*/GamePlayObjects.con`, `Info/<map>.desc`, `Init.con`
-- lightmaps: `Lightmaps/tx*.dds`, `Lightmaps/Objects/LightmapAtlas*.dds` and `.tai`, only from the baking window
+- lightmaps: `Lightmaps/tx*.dds`, `Lightmaps/Objects/LightmapAtlas*.dds` and `.tai`, `Editor/Lightmaps/tx_s*.dds`, only from the baking window
 - reflections: `Envmaps/*.dds`, `Envmaps/EnvironmentMapInfo.emi`
 - sky, water and wind: `Sky.con`, `Water.con`, `tmp.con`; view distance and texture suffix: `Init.con`; sounds: `AmbientObjects.con`
 - minimap: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
@@ -481,7 +527,7 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - junctions: `Roads/junction_*_compiled.mesh`, `Junctions.con`, `Editor/bf2pme_junctions.json`
 - plants: `Overgrowth/Overgrowth.raw` and `.con`, `Undergrowth.raw` and `.cfg`, `Editor/bf2pme_plants.json`
 - detail layers: `Editor/GroundProperties.con`
-- `Editor/bf2pme_location.json`: coordinates of the map centre
+- `Editor/bf2pme_location.json`: coordinates of the map centre, scale and rotation
 - fields: `objects/vegitation/fields/<name>/` (the game draws leaves see-through only in a folder of that name), `Fields.con` and `run Fields.con` in the game part of `Init.con`
 - models of fields, poles and moving objects for the game: `objects_server.zip`, `objects_client.zip`
 - `Editor/bf2pme_fields.json`: field clumps, so that fields can be edited later
@@ -490,6 +536,17 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 The previous version of every overwritten file goes to `backups/<map>/<date>/`.
 
 ## Geographic data
+
+The program does not use pictures from Google. A Google Maps link serves only to read the coordinates.
+
+- **Scale** and **rotation**: **Closer** and **Farther** change the scale (1 : 2 fits a place twice as large on the map), ↺ and ↻ turn it by 45°.
+  **Scale the heights like the map** keeps the slopes as steep as in reality.
+- **Terrain** and **Imagery** are chosen separately. **Best for this place** takes the best free source for the place and fills what it lacks from the next one:
+  orthophotos of Poland, the USA, Spain, Switzerland, the Netherlands, Czechia and France, elsewhere satellite pictures.
+- **Own GeoTIFF file**: heights or a picture; GeoTIFF, or a picture with a world file (`.tfw`, `.pgw`, `.jgw`). In QGIS, a free program for maps, load any layer,
+  right-click it, choose Export > Save As, format GeoTIFF, CRS EPSG:4326. UTM, Web Mercator and the Polish coordinate systems are read too.
+- **Own map server**: the address of XYZ tiles (`https://…/{z}/{x}/{y}.png`) or of a WMS. Google, Bing and Apple are refused, because their terms
+  do not allow downloading. Check the licence of the source yourself and credit it in the map description.
 
 Geoportal (GUGiK), Terrain Tiles (AWS), Sentinel-2 cloudless 2020 by EOX (CC BY-NC-SA 4.0: credit the source, no commercial use).
 Satellite imagery outside Poland has approx. 10 m per pixel; in Poland the terrain has a 1 m grid and there is an orthophoto.

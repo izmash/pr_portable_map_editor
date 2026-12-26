@@ -23,7 +23,8 @@ ORTO = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/"
 TERRARIUM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 S2 = "https://tiles.maps.eox.at/wms"
 HEADERS = {"User-Agent": "bf2-map-editor/1.0"}
-ATTRIBUTION = ("Data: Geoportal/GUGiK; Terrain Tiles (AWS); Sentinel-2 cloudless by EOX (Copernicus Sentinel data)")
+ATTRIBUTION = ("Data: Geoportal/GUGiK; Terrain Tiles (AWS); Sentinel-2 cloudless by EOX (Copernicus Sentinel data); imagery: USGS The National Map, "
+               "PNOA CC BY 4.0 scne.es, © IGN France (Etalab 2.0), © swisstopo, Beeldmateriaal.nl CC BY 4.0, © ČÚZK CC BY 4.0")
 Progress = Callable[[str], None]
 
 
@@ -103,17 +104,31 @@ PL1992 = TM(19.0, 0.9993, 500000.0, -5300000.0)
 
 @dataclass
 class Frame:
-    """Lokalny układ metryczny ze środkiem mapy w (0, 0) i północą w górę."""
+    """The map laid on the real world: its centre is (0, 0). scale: metres in reality for one metre of the map.
+    turn: where the top of the map points, in degrees clockwise from north."""
     lat: float
     lon: float
+    scale: float = 1.0
+    turn: float = 0.0
 
     def __post_init__(self):
         self.tm = TM(self.lon)
         self.e0, self.n0 = map(float, self.tm.fwd(self.lat, self.lon))
 
     def lonlat(self, x, z):
-        lat, lon = self.tm.inv(np.asarray(x) + self.e0, np.asarray(z) + self.n0)
+        x, z, (c, s) = np.asarray(x) * self.scale, np.asarray(z) * self.scale, self._cs()
+        lat, lon = self.tm.inv(x * c + z * s + self.e0, z * c - x * s + self.n0)
         return lon, lat
+
+    def _cs(self):
+        q = math.radians(self.turn)
+        return round(math.cos(q), 12), round(math.sin(q), 12)
+
+    def xz(self, lat, lon):
+        """Metres of the map of a real place."""
+        e, n = self.tm.fwd(lat, lon)
+        e, n, (c, s) = e - self.e0, n - self.n0, self._cs()
+        return (e * c - n * s) / self.scale, (e * s + n * c) / self.scale
 
 
 def in_poland(lat: float, lon: float) -> bool:
@@ -270,11 +285,25 @@ def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
     return a.astype(np.float32)
 
 
-def elevation(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, detailed=True):
-    """Wysokości n.p.m. w węzłach siatki n×n. Zwraca (tablica z wierszem 0 na południu, źródło)."""
+def elevation(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, detailed=True, own=None):
+    """Heights above sea level at the nodes of an n x n grid: (array with row 0 at the bottom of the map, source).
+    own: a terrain model of the user (georaster.Raster); the rest is filled from the other sources and fitted to it."""
     X, Z = _grid(x0, z0, size, n, False)
     lon, lat = fr.lonlat(X, Z)
-    step = size / (n - 1)
+    if own is not None:
+        progress("Reading " + own.name)
+        h, ok = own.heights(lat, lon)
+        if ok.all():
+            return h.astype(np.float32), own.name
+        if not ok.any():
+            if detailed:
+                raise GeoError("{0} does not cover this place. It lies around {1:.4f}, {2:.4f}.".format(own.name, *own.center))
+            return elevation(fr, x0, z0, size, n, progress, detailed)
+        out, src = elevation(fr, x0, z0, size, n, progress, detailed)
+        out = out + np.float32(np.median((h - out)[ok]))
+        out[ok] = h[ok]
+        return out, f"{own.name}, the rest: {src}"
+    step = size / (n - 1) * fr.scale
     if detailed and in_poland(fr.lat, fr.lon):
         try:
             e, nn = PL1992.fwd(lat, lon)
@@ -297,25 +326,47 @@ def elevation(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, d
     return h, "Terrain Tiles (approx. 10-30 m)"
 
 
-def photo(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None):
-    """Zdjęcie n×n RGB uint8 z wierszem 0 na południu. Zwraca (obraz, źródło)."""
+def _geoportal_photo(lat, lon, res, progress):
+    e, n = PL1992.fwd(lat, lon)
+    a = _bilinear(*_raster2180(e, n, res, 2048, _orto_tile, 4, progress, "Orthophoto", 3))
+    return a, a.min(-1) <= 252
+
+
+def photo(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, own=None, strict=False):
+    """n x n pixels RGB uint8 with row 0 at the bottom of the map: (picture, source). The sources fill what the ones before them lack,
+    satellite imagery comes last. own: a georaster.Raster or Server to begin with, strict: which has to cover at least a part."""
+    from .georaster import OPEN
     X, Z = _grid(x0, z0, size, n, True)
     lon, lat = fr.lonlat(X, Z)
-    if in_poland(fr.lat, fr.lon):
+    out, have, names = np.zeros((n, n, 3), np.uint8), np.zeros((n, n), bool), []
+    todo = [(own.name, own.colors)] if own is not None else []
+    todo += [("Geoportal orthophoto", _geoportal_photo)] if in_poland(fr.lat, fr.lon) else []
+    todo += [(s.name, s.colors) for s in OPEN if s is not own and s.has(fr.lat, fr.lon)]
+    for k, (name, read) in enumerate(todo):
+        mine = own is not None and k == 0
         try:
-            e, nn = PL1992.fwd(lat, lon)
-            img, c, r = _raster2180(e, nn, size / n, 2048, _orto_tile, 4, progress, "Orthophoto", 3)
-            out = np.clip(_bilinear(img, c, r), 0, 255).astype(np.uint8)
-            blank = out.min(-1) > 252
-            if blank.mean() < 0.02:
-                return out, "Geoportal orthophoto"
-            if blank.mean() < 0.7:       # np. teren za granicą: dziury uzupełnia zdjęcie satelitarne
-                far = np.clip(_world_photo(lon, lat, progress), 0, 255).astype(np.uint8)
-                out[blank] = far[blank]
-                return out, "Geoportal orthophoto + Sentinel-2"
-        except GeoError as ex:
-            progress("Orthophoto unavailable ({0}), using Sentinel-2".format(ex))
-    return np.clip(_world_photo(lon, lat, progress), 0, 255).astype(np.uint8), "Sentinel-2 (approx. 10 m)"
+            a, ok = read(lat, lon, size / n * fr.scale, progress)
+        except (GeoError, OSError) as ex:
+            if mine:
+                raise GeoError("{0}: {1}".format(name, ex)) from None
+            progress("{0} is not responding ({1})".format(name, ex))
+            continue
+        ok = ok & ~have
+        if mine and strict and not ok.any():
+            raise GeoError("{0} has no picture of this place".format(name))
+        if ok.mean() < (0 if mine else .1 * (~have).mean()) or not ok.any():        # only a scrap across the border
+            continue
+        out[ok] = np.clip(a[ok], 0, 255).astype(np.uint8)
+        have |= ok
+        names.append(name)
+        if have.mean() > (.98 if name.startswith("Geoportal") else .9999):          # white roofs and snow look like missing data
+            if not have.all():
+                out[~have] = np.clip(a[~have], 0, 255).astype(np.uint8)
+            return out, " + ".join(names)
+    if not have.all():
+        out[~have] = np.clip(_world_photo(lon, lat, progress)[~have], 0, 255).astype(np.uint8)
+        names.append("Sentinel-2" if names else "Sentinel-2 (approx. 10 m)")
+    return out, " + ".join(names)
 
 
 def grade(img: np.ndarray, brightness=1.0, contrast=1.0, saturation=1.0) -> np.ndarray:

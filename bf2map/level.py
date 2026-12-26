@@ -98,7 +98,8 @@ class Level:
     low_recipe: dict | None = None
     far_tiling: tuple | None = None
     sea_level: float = -10000.0
-    geo: tuple[float, float] | None = None     # środek mapy w prawdziwym świecie (szer., dł.)
+    geo: tuple[float, float] | None = None     # the middle of the map in the real world (latitude, longitude)
+    geo_fit: tuple[float, float] = (1.0, 0.0)  # metres in reality for one metre of the map, where its top points: degrees clockwise from north
     over: np.ndarray | None = None              # numery materiałów overgrowth i undergrowth (bf2map/growth.py)
     under: np.ndarray | None = None
     even: bool = False                          # rośliny bez pustych miejsc: grass.density() i overgrowth_compile.even()
@@ -314,6 +315,7 @@ def load(path: str | Path) -> Level:
         try:
             d = json.loads(f.read_text("utf-8"))
             lv.geo = float(d["lat"]), float(d["lon"])
+            lv.geo_fit = float(d.get("scale", 1)), float(d.get("turn", 0))
         except (ValueError, KeyError, TypeError):
             warnings.append("Could not read {0}.".format(GEO_FILE))
     return lv
@@ -441,7 +443,7 @@ def _save_heights(lv: Level, bk: Backup) -> None:
     if "geo" in lv.dirty and lv.geo:
         f = p / GEO_FILE
         f.parent.mkdir(parents=True, exist_ok=True)
-        bk.keep(f).write_text(json.dumps({"lat": lv.geo[0], "lon": lv.geo[1]}), "utf-8")
+        bk.keep(f).write_text(json.dumps({"lat": lv.geo[0], "lon": lv.geo[1], "scale": lv.geo_fit[0], "turn": lv.geo_fit[1]}), "utf-8")
 
 
 def _save_ground(lv: Level, bk: Backup) -> None:

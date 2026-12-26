@@ -109,8 +109,7 @@ def outlines(ways: list[dict], fr: Frame, half: float) -> list[np.ndarray]:
         t, g = w.get("tags", {}), w["geometry"]
         if len(g) < 4 or t.get("building") in ("no", "roof", "ruins", "collapsed") or t.get("location") == "underground":
             continue
-        e, n = fr.tm.fwd(np.array([p["lat"] for p in g]), np.array([p["lon"] for p in g]))
-        x, z = e - fr.e0, n - fr.n0
+        x, z = fr.xz(np.array([p["lat"] for p in g]), np.array([p["lon"] for p in g]))
         P = np.stack([x, z], 1)[:-1]
         if np.abs(P).max() < half - 3:
             out.append(P)
@@ -223,8 +222,7 @@ def build(ways: list[dict], fr: Frame, half: float, max_len: float = 1500.0, bri
         if kind is None:
             continue
         g = w["geometry"]
-        P = np.column_stack(fr.tm.fwd(np.array([p["lat"] for p in g]), np.array([p["lon"] for p in g])))
-        P -= (fr.e0, fr.n0)
+        P = np.column_stack(fr.xz(np.array([p["lat"] for p in g]), np.array([p["lon"] for p in g])))
         keep = np.r_[True, np.hypot(*np.diff(P, axis=0).T) > 0.05]
         P, ids = P[keep], [(round(p["lat"], 7), round(p["lon"], 7)) for p, k in zip(g, keep) if k]
         if len(P) < 2:
