@@ -1,6 +1,21 @@
 {
  "historia": [
   {
+   "wersja": "2.6.0",
+   "pl": [
+    "Zasięg widzenia (View distance) w Finish > Sky, sun, fog and water. Okno ostrzega, gdy mgła kończy się dalej, bo wtedy widać, gdzie urywa się teren.",
+    "Obrazki nieb i chmur na listach, z dużym podglądem obok.",
+    "Przyrostek tekstur (Texture suffix): np. przy woodland albo snow gra bierze taką wersję tekstury wszędzie, gdzie mod ją ma. Obiekty, pojazdy i drogi w widoku 3D zmieniają się od razu.",
+    "„Take everything from map” bierze też zasięg widzenia z tamtej mapy. Nie sprawdzano tego jeszcze w grze, więc zacznij od kopii mapy."
+   ],
+   "en": [
+    "View distance in Finish > Sky, sun, fog and water. The window warns when the fog ends behind it, because then you see where the terrain ends.",
+    "Pictures of skies and clouds in their lists, with a big one next to the list.",
+    "Texture suffix: with e.g. woodland or snow the game takes that version of a texture wherever the mod has one. Objects, vehicles and roads in the 3D view change at once.",
+    "Take everything from map also takes the view distance of that map. Not checked in the game yet, so start with a copy of your map."
+   ]
+  },
+  {
    "wersja": "2.5.0",
    "pl": [
     "Kolory warstw detalu: „Show on the map” w Ground > Paint detail (Shift+F3) pokazuje, gdzie leży jaki detal. Suwak ustawia przezroczystość, a każda warstwa może mieć własny kolor. Po uruchomieniu podgląd jest wyłączony.",

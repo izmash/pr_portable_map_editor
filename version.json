@@ -1,6 +1,15 @@
 {
  "history": [
   {
+   "version": "2.6.0",
+   "changes": [
+    "View distance in Finish > Sky, sun, fog and water. The window warns when the fog ends behind it, because then you see where the terrain ends.",
+    "Pictures of skies and clouds in their lists, with a big one next to the list.",
+    "Texture suffix: with e.g. woodland or snow the game takes that version of a texture wherever the mod has one. Objects, vehicles and roads in the 3D view change at once.",
+    "Take everything from map also takes the view distance of that map. Not checked in the game yet, so start with a copy of your map."
+   ]
+  },
+  {
    "version": "2.5.0",
    "changes": [
     "Colours of detail layers: Show on the map in Ground > Paint detail (Shift+F3) shows which detail lies where. The slider sets how see-through the colours are and every layer can have its own colour. It is off at the start.",
