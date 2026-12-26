@@ -89,6 +89,64 @@ def test_layer_file_round_trip():
 def test_sgid():
     assert [G.split(v) for v in (None, -1, 1, 7, 32, 213)] == [None, None, (1, 0, 0), (7, 0, 0), (3, 2, 0), (2, 1, 3)]
     assert [G.join(*G.split(v)) for v in (1, 7, 32, 213)] == [1, 7, 32, 213]
+    # six digits, as on Fields of Kassel: the game sees 010002 as 10002
+    assert [G.split(v) for v in (10002, 20001, 120000, 110203)] == [(1, 0, 2), (2, 0, 1), (12, 0, 0), (11, 2, 3)]
+    assert [G.join(*v) for v in ((12, 0, 0), (11, 2, 3), (9, 2, 3))] == [120000, 110203, 923]
+
+
+def test_rules_of_the_gpo_guide(tmp_path):
+    lv, g, l = make(tmp_path)
+    a = next(f for f in g.items if f.main and f.num("team") == 1)
+    area = lambda p: sum(x0 * z1 - x1 * z0 for (x0, z0), (x1, z1) in zip(p, p[1:] + p[:1]))
+    assert area(G.new_area(g, l, [(0, 0), (0, 9), (9, 9), (9, 0)]).pts) > 0 and area(G.new_area(g, l, [(0, 0), (9, 0), (9, 9), (0, 9)]).pts) > 0
+    car, depot = G.new_spawner(g, lv, l, a, "us_jep_humvee", 0, 0), G.new_spawner(g, lv, l, a, "vehicle_depot_us", 0, 0)
+    cache = G.new_spawner(g, lv, l, next(f for f in g.items if f.main and f.num("team") == 2), "ammocache", 0, 0)
+    assert car.get("TimeToLive") == "99999" and depot.get("TimeToLive") is depot.get("minSpawnDelay") is None
+    assert cache.get("team") == "1" and cache.get("minSpawnDelay") == cache.get("TimeToLive") == "99999" and cache.vehicles == {1: "ammocache"}
+    g2, v = G.new_layer(g, "gpm_vehicles", "64")
+    assert v.name == "vehicles64" and G.new_flag(g2, lv, v, "wieś", 0, 0).name == "cpname_bitwa_pod_mlynem_vehicles64_wies"
+    assert G.new_layer(g, "gpm_gungame", "16")[1].name == "gungame16"
+    # names and decay from older versions
+    old = lambda i: replace(i, name=i.name.replace("bitwa_pod_mlynem", "bpm"))
+    g3 = replace(g, items=tuple(q.put("TimeToLive", 12000) if q.kind == "O" else q for q in map(old, g.items)))
+    t = " | ".join(p.text for p in G.check(g3, None, lv))
+    assert "flags are not named" in t and "TimeToLive below 99999" in t
+    g4 = G.fix(g3, lv, l)
+    assert G.check(g4, None, lv) == [] and {i.name for i in g4.items} == {i.name for i in g.items}
+    assert all(i.get("setControlPointName") == i.name for i in g4.items if i.kind == "C")
+    bad = replace(g, items=tuple(i.put("supplyGroupId", -1) if "wies12" in i.name else i.put("setAllowSpawnCloseToVehicle", None) for i in g.items))
+    t = " | ".join(p.text for p in G.check(bad))
+    assert "will not show this flag" in t and "blocked by a parked vehicle" in t and G.check(G.fix(replace(bad, items=tuple(i for i in bad.items if "wies12" not in i.name)), lv, l))[0].text.count("parked") == 0
+
+
+def test_parachute_drop(tmp_path):
+    lv, g, l = make(tmp_path)
+    base = next(f for f in g.items if f.main and f.num("team") == 2)
+    one = G.new_drop(g, lv, l, base, (-400, -400), (300, 200))
+    e = G.drop_end(one)
+    assert abs(e[0] - 300) < 1 and abs(e[1] - 200) < 1 and one.vehicles == {2: "paradrop"} and "paradrop" in one.name and one.cp == base.id
+    assert [one.get(k) for k in ("minSpawnDelay", "maxSpawnDelay", "TimeToLive", "maxNrOfObjectSpawned", "team")] == ["99999", "99999", "0", None, "2"]
+    nine = G.planes_of(one, 9, 40)
+    assert (nine.num("minSpawnDelay"), nine.num("maxNrOfObjectSpawned")) == (40, 9) and G.planes_of(nine, 1, 40) == one
+    add = lambda i: G.check(replace(g, items=g.items + (i,)), None, lv)
+    assert add(one) == [] and add(nine) == []
+    for i, s in ((one.put("Distance", 5000), "leave the map"), (replace(one, pos=(one.pos[0], 20., one.pos[2])), "too low"), (one.put("TimeToLive", 99999), "has to be 0"),
+                 (replace(one, rot=(0., 20., 0.)), "pitched"), (replace(one, name="x_drop"), "in lowercase"), (one.put("team", None), "team set"),
+                 (one.put("minSpawnDelay", 10), "keeps coming"), (G.aim_drop(one, lv, (5, -450), (5, 300)), "next to a spawn point")):
+        assert s in " | ".join(p.text for p in add(i)), s
+    back = G.parse(G.dump(replace(g, items=(one,))))
+    assert back.items[0] == one
+
+
+@pytest.mark.skipif(not (LEVELS.parent.parent / "pr/levels/korbach_offensive/server.zip").exists(), reason="PR is not installed")
+def test_drops_and_long_routes_of_pr():
+    import zipfile
+    z = zipfile.ZipFile(LEVELS.parent.parent / "pr/levels/korbach_offensive/server.zip")
+    g = G.parse(z.read("gamemodes/gpm_cq/128/gameplayobjects.con").decode("latin-1"))
+    D = [i for i in g.items if G.is_drop(i)]
+    assert len(D) == 12 and all(max(map(abs, G.drop_end(i))) < 2048 for i in D)
+    R = G.routes([i for i in g.items if i.kind == "C"])
+    assert R and max(R) < 20 and all(len(s) < 30 for s in R.values()), {k: len(v) for k, v in R.items()}
 
 
 def make(tmp_path):
@@ -111,7 +169,7 @@ def make(tmp_path):
 def test_new_layer_is_valid_and_saved(tmp_path):
     lv, g, l = make(tmp_path)
     assert G.check(g) == []
-    assert g.items[0].name == "cpname_bpm_aas64_bazapolnoc" and l.head == 'LayerManager.AddUserLayer "aas64" 4 2 1 1'
+    assert g.items[0].name == "cpname_bitwa_pod_mlynem_aas64_bazapolnoc" and l.head == 'LayerManager.AddUserLayer "aas64" 4 2 1 1'
     (lv.path / "Info").mkdir(parents=True)
     d = lv.path / "Info" / "m.desc"
     d.write_text('<map>\n\t<modes>\n\t\t<mode type="gpm_cq">\n\t\t\t<maptype players="16" type="aasinfantry"></maptype>\n\t\t</mode>\n\t</modes>\n</map>\n')

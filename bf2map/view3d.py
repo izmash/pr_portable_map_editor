@@ -20,6 +20,23 @@ from .level import SECONDARY, Level
 # of the detail layers in the preview: red, green, yellow, blue, purple, cyan, far apart so that they show through the ground
 LAYER_COLORS = np.array([[225, 45, 40], [60, 190, 60], [245, 205, 40], [50, 110, 240], [205, 70, 215], [40, 210, 215]], np.float32)
 
+# Shadows of the sun, drawn live instead of baked: two pictures of depth seen from the sun, a sharp one near the camera and a wide one.
+_SHADE = """
+uniform sampler2DShadow near_map, far_map; uniform mat4 near_sun, far_sun; uniform vec2 shade_texel; uniform int shadows; uniform vec3 shade_dir;
+float soft(sampler2DShadow m, vec3 q){
+  float s = 0.0, d = 1.0 / float(textureSize(m, 0).x);
+  for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) s += textureLod(m, vec3(q.xy + vec2(i, j) * d, q.z), 0.0);
+  return s / 9.0;
+}
+float sunlit(vec3 p, vec3 N){                          // 0 in the shadow, 1 in the sun
+  if (shadows == 0) return 1.0;
+  if (dot(N, shade_dir) < 0.0) N = -N;
+  vec3 a = (near_sun * vec4(p + (N * 1.5 + shade_dir) * shade_texel.x + shade_dir * 0.04, 1)).xyz;
+  if (max(abs(a.x), abs(a.y)) < 0.98) return soft(near_map, a * 0.5 + 0.5);
+  a = (far_sun * vec4(p + (N * 1.5 + shade_dir) * shade_texel.y, 1)).xyz; float e = max(abs(a.x), abs(a.y));
+  return e < 1.0 ? mix(soft(far_map, a * 0.5 + 0.5), 1.0, smoothstep(0.85, 1.0, e)) : 1.0;
+}
+"""
 _VS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size; uniform float step_m; uniform int tiles;
 uniform vec2 origin; uniform float drop;
@@ -40,7 +57,7 @@ uniform vec3 sun_dir, sun_col, sky_col, fog_col, fog;
 uniform float overlay; uniform vec3 far_pal[3];            // where which detail lies
 uniform sampler2D smap, ltex; uniform int low_on, far_brush; uniform vec3 far_tile; uniform float low_type[6];
 uniform vec3 brush; uniform float hard; uniform int show_brush, grid, primary; uniform vec2 hrange; uniform vec3 eye;
-vec3 detail(vec2 p, vec3 N){
+""" + _SHADE + """vec3 detail(vec2 p, vec3 N){
   vec3 a = texture(w1, p).rgb, b = texture(w2, p).rgb; float w[6] = float[6](a.r, a.g, a.b, b.r, b.g, b.b);
   vec3 q = vec3(wp.x + half_size, wp.y, wp.z + half_size) / patch_m, sum = vec3(0), dx = dFdx(q), dy = dFdy(q);
   vec3 k = pow(abs(N), vec3(4)); k /= k.x + k.y + k.z;
@@ -68,7 +85,7 @@ void main(){
   vec2 p = (wp.xz - origin + half_size) / (2.0 * half_size);
   vec2 uv = (p * (n - 1.0) + 0.5) / n; float d = 1.0 / n;
   vec3 N = normalize(vec3(H(uv - vec2(d,0)) - H(uv + vec2(d,0)), 2.0 * step_m, H(uv - vec2(0,d)) - H(uv + vec2(0,d))));
-  vec3 light = 0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0);
+  vec3 light = 0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0) * sunlit(wp, N);
   vec3 c = texture(cmap, p).rgb;
   float dist = length(wp - eye);
   if (primary == 0 && mode < 2) {
@@ -156,19 +173,20 @@ TREE_NEAR = 45.0                                # bliżej drzewa mają dokładny
 _LEAF = """
 uniform vec3 sun_dir, tree_sun, tree_amb; uniform float dense;     // dense > 1: pełniejsze korony na minimapie
 float cover(float a, float ref){ return clamp((a - ref) / max(fwidth(a), 0.002) + 0.5, 0.0, 1.0); }
-vec3 leaf(vec3 c, vec3 N){
+vec3 leaf(vec3 c, vec3 N, float sun){
   float h = 0.5 + 0.5 * dot(normalize(N + vec3(0.0, 1e-4, 0.0)), sun_dir);
-  return pow(clamp(pow(c, vec3(2.2)) * (tree_amb + h * h * tree_sun), 0.0, 1.0), vec3(1.0 / 2.2));
+  return pow(clamp(pow(c, vec3(2.2)) * (tree_amb + h * h * tree_sun * sun), 0.0, 1.0), vec3(1.0 / 2.2));
 }
 """
 _CFS = """#version 330
-uniform sampler2D tex; uniform vec3 fog_col, fog, eye; uniform int lit; in vec2 t; in float sel, shade; in vec3 wp, N; out vec4 frag;""" + _LEAF + """
+uniform sampler2D tex; uniform vec3 fog_col, fog, eye; uniform int lit; in vec2 t; in float sel, shade; in vec3 wp, N; out vec4 frag;""" + _SHADE + _LEAF + """
 void main(){
   vec4 c; float k;
-  if (lit == 1) { c = texture(tex, t, 1.0); k = cover(c.a * dense, 0.25); c.rgb = leaf(c.rgb, N); }
+  if (lit == 1) { c = texture(tex, t, 1.0); k = cover(c.a * dense, 0.25); c.rgb = leaf(c.rgb, N, sunlit(wp, vec3(0))); }
   else {                               // zboże: z daleka ma być zwartym łanem, więc wzmacniam przezroczystość
     c = texture(tex, t); vec2 s = vec2(textureSize(tex, 0)), x = dFdx(t) * s, y = dFdy(t) * s;
     float lod = 0.5 * log2(max(max(dot(x, x), dot(y, y)), 1e-8)); k = cover(c.a * (1.0 + max(lod, 0.0) * 0.6), 0.35);
+    c.rgb *= 0.55 + 0.45 * sunlit(wp, vec3(0, 1, 0));
   }
   if (k <= 0.0) discard;
   frag = vec4(mix(mix(c.rgb * shade, vec3(1.0, 0.75, 0.2), sel * 0.25), fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0), k); }"""
@@ -177,7 +195,7 @@ _GVS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, range; uniform vec3 eye, sun_dir, sun_col, sky_col;
 uniform float time, sway;
 in vec3 pos; in vec2 uv; in float bend; in vec4 inst; in vec3 more; out vec2 t, p; out vec3 wp, light; flat out float own;
-""" + _GUST + """float H(vec2 w){ float n = float(textureSize(hmap, 0).x); return texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r; }
+""" + _SHADE + _GUST + """float H(vec2 w){ float n = float(textureSize(hmap, 0).x); return texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r; }
 void main(){
   float a = radians(inst.z), c = cos(a), s = sin(a); vec3 q = pos * inst.w;
   vec2 w = inst.xy + vec2(q.x * c + q.z * s, -q.x * s + q.z * c), w0 = w; float h = H(inst.xy);
@@ -192,7 +210,7 @@ void main(){
   float grow = clamp((range - distance(vec3(inst.x, h, inst.y), eye)) / (range * 0.25), 0.0, 1.0); h = H(w0);
   wp = vec3(w.x, h + more.y + blade * grow, w.y); gl_Position = grow > 0.0 ? mvp * vec4(wp, 1) : vec4(2, 2, 2, 1);
   vec3 N = normalize(vec3(H(w - vec2(1, 0)) - H(w + vec2(1, 0)), 2.0, H(w - vec2(0, 1)) - H(w + vec2(0, 1))));
-  light = (0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0)) * shade;
+  light = (0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0) * sunlit(wp, N)) * shade;
   t = uv; p = (w0 + half_size) / (2.0 * half_size); own = more.x;
 }"""
 _GFS = """#version 330
@@ -211,10 +229,10 @@ void main(){
   gl_Position = mvp * vec4(wp, 1); t = uv; a = alpha; if (max(abs(pos.x), abs(pos.y)) > half_size) a = 0.0;
 }"""
 _RFS = """#version 330
-uniform sampler2D t0, t1; uniform vec3 fog_col, fog, eye; uniform float blend; uniform int sel; in vec4 t; in float a; in vec3 wp; out vec4 frag;
+uniform sampler2D t0, t1; uniform vec3 fog_col, fog, eye; uniform float blend; uniform int sel; in vec4 t; in float a; in vec3 wp; out vec4 frag;""" + _SHADE + """
 void main(){
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp))); if (N.y < 0.0) N = -N;
-  float light = 0.45 + 0.75 * max(dot(N, normalize(vec3(0.45, 0.65, -0.61))), 0.0);
+  float light = 0.45 + 0.75 * max(dot(N, normalize(vec3(0.45, 0.65, -0.61))), 0.0) * sunlit(wp, N);
   vec4 c0 = texture(t0, t.xy); vec3 c = mix(texture(t1, t.zw * 0.1).rgb, c0.rgb, blend) * light;   // jak RoadCompiled.fx
   c = mix(mix(c, vec3(1.0, 0.75, 0.2), float(sel) * 0.18), fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0);
   frag = vec4(c, c0.a * clamp(a, 0.0, 1.0));
@@ -230,12 +248,12 @@ out vec2 a, b, d; out vec3 N, wp; flat out float sel;
 }"""
 _OFS = """#version 330
 uniform sampler2D t0, t1, t2; uniform int cut; uniform vec3 sun_col, sky_col, fog_col, fog, eye;
-in vec2 a, b, d; in vec3 N, wp; flat in float sel; out vec4 frag;""" + _LEAF + """
+in vec2 a, b, d; in vec3 N, wp; flat in float sel; out vec4 frag;""" + _SHADE + _LEAF + """
 void main(){
   vec4 c = texture(t0, a, cut == 3 ? 1.0 : 0.0), q = texture(t1, b); vec3 e = c.rgb * q.rgb * texture(t2, d).rgb;      // jak RaShaderSTM.fx
   float k = cut == 0 ? 1.0 : cover(cut == 1 ? q.a : cut == 3 ? c.a * dense : c.a, cut == 3 ? 0.25 : 0.4); if (k <= 0.0) discard;
-  vec3 n = normalize(N); float l = max(dot(n, sun_dir), 0.0);
-  if (cut == 3) e = leaf(c.rgb, N);
+  vec3 n = normalize(N); float s = sunlit(wp, cut == 3 ? vec3(0) : n), l = max(dot(n, sun_dir), 0.0) * s;
+  if (cut == 3) e = leaf(c.rgb, N, s);
   else { e *= (0.75 + 0.25 * n.y) * 0.85 * sky_col + 1.15 * sun_col * l; e = sqrt(clamp(e, 0.0, 1.0)) * 0.35 + e * 0.75; }
   float dist = length(wp - eye);
   if (sel > 0.5) e = mix(e, sel > 1.5 ? vec3(0.35, 0.8, 1.0) : vec3(1.0, 0.75, 0.2), 0.45);
@@ -438,6 +456,7 @@ class View3D(QOpenGLWidget):
         self._models, self._kinds, self._otex = None, {}, {}
         self._wait, self._ready, self._pool = set(), deque(), ThreadPoolExecutor(3)
         self._obj_dirty, self._obj_eye, self._batches = True, None, []
+        self.shadows_on, self._shade_use, self._shade_new, self._shade = False, False, 0, []     # live shadows, a counter of changes
         self.overlay = Overlay(self)
 
     def resizeEvent(self, e) -> None:
@@ -678,6 +697,7 @@ class View3D(QOpenGLWidget):
 
     def _instances(self) -> None:
         """Dzieli obiekty na bliskie i dalekie i wysyła ich macierze."""
+        self._shade_new += self._obj_dirty
         self._obj_dirty, self._obj_eye, self._batches = False, self.eye.copy(), []
         for (pose, kind, names), tint in ((self._obj[:3], self._obj[3]), (self._always, 0.0), (self._extra, 0.0), (self._ghost, 2.0)):
             if not len(pose):
@@ -702,9 +722,9 @@ class View3D(QOpenGLWidget):
                     near[:] = not parts[1]
                 for i, s in enumerate((ids[near], ids[~near & (self._all_near | (d[ids] < r * 260))])):
                     if len(s) and parts[i]:
-                        self._batches.append((parts[i], ins[i], I[s].tobytes(), len(s), r))
+                        self._batches.append((parts[i], ins[i], I[s].tobytes(), len(s), r, names[k].lower() in self._crops))
 
-    def _draw_objects(self, mvp: bytes) -> None:
+    def _draw_objects(self, mvp: bytes, shadow: bool = False) -> None:
         if self._obj_dirty or self._obj_eye is None or np.abs(self._obj_eye - self.eye).max() > 12:
             self._instances()
         O = self.oprog
@@ -714,7 +734,9 @@ class View3D(QOpenGLWidget):
         self._light(O, True)
         self._soft(True)
         O["time"].value, O["gust"].value = self._moment(), self._gust()
-        for parts, ins, data, n, r in self._batches:
+        for parts, ins, data, n, r, crop in self._batches:
+            if shadow and crop:
+                continue
             ins.orphan(len(data))
             ins.write(data)
             for vao, tex, cut in parts:
@@ -792,6 +814,12 @@ class View3D(QOpenGLWidget):
                      ("tree_sun", e.get("tree_sun", (1.0, .94, .80))), ("tree_amb", e.get("tree_amb", (.90, .90, .80)))):
             if k in P:
                 P[k].value = tuple(map(float, v))
+        if "shadows" in P:
+            P["shadows"].value = int(self._shade_use)
+            if self._shade_use:
+                P["near_sun"].write(self._shade[0][3]), P["far_sun"].write(self._shade[1][3])
+                P["shade_texel"].value, P["shade_dir"].value = (self._shade[0][4], self._shade[1][4]), tuple(map(float, self.sun()))
+                self._shade[0][0].use(10), self._shade[1][0].use(11)
         if "dense" in P:
             P["dense"].value = 4.0 if self._all_near else 1.0
 
@@ -1025,6 +1053,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
     def set_trees(self, data: dict[str, np.ndarray], loader) -> None:
         """data: model -> (n, 4): x, z, obrót, 0. loader: model -> [(wierzchołki, tekstura)]."""
         self._tree_data, self._tree_loader, self._tree_eye = data, loader, None
+        self._shade_new += 1
         self.update()
 
     _tree_data: dict[str, np.ndarray] = {}
@@ -1053,6 +1082,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                         wide = float(np.linalg.norm(np.ptp(v[:, :3], 0))) / 2 if (img[..., 3] < 250).any() else 0.0      # a trunk does not move
                         parts.append((self.ctx.vertex_array(self.cprog, [(vb, "3f 2f 3f", "pos", "uv", "nrm"), (ins, "4f/i", "inst")]), t, wide))
                     self._trees[k] = [parts, ins, 0]
+                    self._shade_new += 1
                 parts, ins, count = tr = self._trees[k]
                 if move or fresh:
                     r = D[name] if move else np.hypot(d[:, 0] - self.eye[0], d[:, 1] - self.eye[2])
@@ -1154,13 +1184,16 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.lprog = c.program(vertex_shader=_LVS, fragment_shader=_LFS)
         self.oprog = c.program(vertex_shader=_OVS, fragment_shader=_OFS)
         self.sprog = c.program(vertex_shader=_SVS, fragment_shader=_SFS)
-        self.svao, self._sky_tex = c.vertex_array(self.sprog, []), {}
+        self.svao, self._sky_tex, self._shade = c.vertex_array(self.sprog, []), {}, []
         self._kinds, self._otex, self._obj_dirty = {}, {}, True
         self.rprog = c.program(vertex_shader=_RVS, fragment_shader=_RFS)
         self.gprog = c.program(vertex_shader=_GVS, fragment_shader=_GFS)
         self.pprog = c.program(vertex_shader=_PVS, fragment_shader=_PFS)
         self._fx_buf, self._fx_tex, self._fx_names, self._fx_dirty = c.buffer(reserve=68 * 4096, dynamic=True), None, [], True
         self._fx_vao = c.vertex_array(self.pprog, [(self._fx_buf, effects.FORMAT, *({"mix": "mix_", "flat": "flat_"}.get(n, n) for n in effects.NAMES))])
+        for P in (self.prog, self.cprog, self.oprog, self.rprog, self.gprog):          # two kinds of samplers must not share a place
+            P["near_map"].value, P["far_map"].value = 10, 11
+        self.prog["dmap"].value = 5
         self._grass, self._grass_eye = {}, None
         self.dtex = self.gtex = self.ltex = None
         self._trees = {}
@@ -1210,8 +1243,10 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self.sec.append((height(a), *(rgb(q[box] if q is not None else np.tile(mean, (2, 2, 1))) for q in (lv.sec_color, lv.sec_low)), pos, a.shape[0] - 1))
         self._pending.clear()
         self._reload = False
+        self._shade_new += 1
 
     def _upload_pending(self) -> None:
+        self._shade_new += any(k.endswith("height") for k in self._pending)
         for name, (r0, r1, c0, c1) in self._pending.items():
             if name in ("over", "under"):
                 self._growth_dirty = True
@@ -1285,6 +1320,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 ins.orphan(len(b))
                 ins.write(b)
         self._clumps_dirty = False
+        self._shade_new += 1
 
     def _upload_details(self) -> None:
         a = np.ascontiguousarray(np.stack(self._details[0]))
@@ -1367,8 +1403,11 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self._details_dirty:
             self._upload_details()
         self._upload_roads()
+        self._shade_use = self._shadows()
+        fbo.use()
         self._draw_sky()
         self._scene(self._mvp())
+        self._shade_use = False
         self.lprog["fog"].value = 0.0, 1.0, 0.0            # linii i znaczników mgła nie zasłania
         c.disable(moderngl.DEPTH_TEST)
         for pts, col, loop in self.lines:
@@ -1381,6 +1420,72 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         fbo.clear(0.0, 0.0, 0.0, 1.0)
         fbo.color_mask = True, True, True, True
         fbo.use()
+
+    def _shadows(self) -> bool:
+        """Draws what the sun sees, but only after a change or a longer move. False when there are no shadows to show."""
+        s = self.sun()
+        if not self.shadows_on or s[1] < 0.03:
+            return False
+        c, lv = self.ctx, self.lv
+        if not self._shade:
+            for _ in range(2):
+                t = c.depth_texture((4096, 4096))
+                t.compare_func, t.repeat_x, t.repeat_y, t.filter = "<=", False, False, (moderngl.LINEAR, moderngl.LINEAR)
+                self._shade.append([t, c.framebuffer(depth_attachment=t), None, b"", 0.0])
+        if self.objects_on and (self._obj_dirty or self._obj_eye is None or np.abs(self._obj_eye - self.eye).max() > 12):
+            self._instances()
+        r = np.cross([0.0, 1.0, 0.0], s) if s[1] < 0.999 else np.array([1.0, 0.0, 0.0])
+        r /= np.linalg.norm(r)
+        u, up, f = np.cross(s, r), max(self._above(), 0.0), self._axes()[2]
+        for k, (size, deep) in enumerate(((60 + up * 1.2, 1500.0), (700 + up * 1.5, 6000.0))):
+            H = self._shade[k]
+            size = 60 * 1.5 ** math.ceil(math.log(size / 60) / math.log(1.5))              # steps, so that climbing does not redraw all the time
+            x, z = (round((self.eye[i] + f[i] * size * 0.5) / size * 4) * size / 4 for i in (0, 2))
+            key = x, z, size, tuple(s), self._shade_new, self.objects_on
+            if H[2] == key:
+                continue
+            q, px = np.array([x, float(lv.height_at(x, z)), z]), 2 * size / H[0].width
+            M = np.eye(4)
+            M[0, :3], M[1, :3], M[2, :3] = r / size, u / size, -s / deep
+            M[:2, 3] = [-round(float(a @ q) / px) * px / size for a in (r, u)]              # whole pixels: edges do not swim
+            M[2, 3] = float(s @ q) / deep
+            H[2:] = [key, M.T.astype("f4").tobytes(), px]
+            H[1].use()
+            H[1].clear(depth=1.0)
+            self._cast(H[3])
+        return True
+
+    def _cast(self, mvp: bytes) -> None:
+        """Everything that throws a shadow, seen with the given matrix. The colour goes nowhere. Crops throw none: fields are not baked
+        into lightmaps either, because Fields.con stands in the game part of Init.con."""
+        c, lv, P, C = self.ctx, self.lv, self.prog, self.cprog
+        c.enable(moderngl.DEPTH_TEST)
+        c.disable(moderngl.CULL_FACE | moderngl.BLEND)
+        c.polygon_offset = 1.5, 4.0
+        sway, self.sway_on = self.sway_on, False
+        self._light(P)
+        P["mvp"].write(mvp)
+        P["hmap"].value, P["half_size"].value = 0, lv.half
+        self.tex["height"].use(0)
+        t = (lv.n - 1) // 128
+        P["step_m"].value, P["tiles"].value, P["origin"].value, P["primary"].value, P["drop"].value = lv.scale, t, (0.0, 0.0), 1, 0.0
+        self.patch.render(moderngl.TRIANGLES, instances=t * t)
+        P["primary"].value, P["drop"].value = 0, 0.3
+        for h, _, _, (x, z), k in self.sec:
+            h.use(0)
+            P["origin"].value, P["tiles"].value, P["step_m"].value = (x * lv.world, z * lv.world), k // 128, lv.world / k
+            self.patch.render(moderngl.TRIANGLES, instances=(k // 128) ** 2)
+        self.tex["height"].use(0)
+        C["mvp"].write(mvp)
+        self._light(C)
+        C["hmap"].value, C["tex"].value, C["half_size"].value = 0, 1, lv.half
+        C["lit"].value, C["sink"].value, C["girth"].value, C["gust"].value, C["tall"].value = 1, 0.0, 0.0, self._gust(), 0.0
+        self._draw_trees()
+        if self.objects_on:
+            self._draw_objects(mvp, True)
+        self._soft(False)
+        c.polygon_offset = 0.0, 0.0
+        self.sway_on = sway
 
     def _scene(self, m: np.ndarray) -> None:
         c, lv = self.ctx, self.lv

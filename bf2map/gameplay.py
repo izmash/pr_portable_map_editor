@@ -5,9 +5,11 @@ trybu i rozmiaru, tak jak robi to BF2Editor.
 
 Kolejność flag AASv4 siedzi w supplyGroupId = ABC: A kolejność od strony drużyny 1, B ile flag z tej kolejności losuje
 gra, C numer trasy. Dwie cyfry AB: flaga wspólna dla tras. Jedna cyfra A: na każdej trasie. 1 i -1 to bazy główne.
+Six digits AABBCC do the same with two digits each, for more than nine steps. The game sees them as five, because the first is 0.
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -19,9 +21,17 @@ FILE, LAYER = "Editor/GamePlayObjects.con", "Editor/Layer.con"
 KIND = {"O": "ObjectSpawner", "S": "SpawnPoint", "C": "ControlPoint"}
 SIZES = {"16": "Inf", "32": "Alt", "64": "Std", "128": "Lrg"}
 MODES = {"gpm_cq": ("AAS", "aas"), "gpm_insurgency": ("Insurgency", "ins"), "gpm_skirmish": ("Skirmish", "skirmish"),
-         "gpm_cnc": ("CNC", "aascnc"), "gpm_vehicles": ("Vehicle Warfare", "vw"), "gpm_coop": ("CO-OP", "coop")}
+         "gpm_cnc": ("CNC", "aascnc"), "gpm_vehicles": ("Vehicle Warfare", "vw"), "gpm_coop": ("CO-OP", "coop"),
+         "gpm_gungame": ("Gungame", "gungame")}
+# what PR expects in the names of flags: cpname_<map folder>_<this><size>_<flag>, otherwise it does not find the name to show
+_NAME = {"gpm_insurgency": "insurgency", "gpm_vehicles": "vehicles", "gpm_cnc": "cnc"}
+# things that never move or that PR scripts look after: no respawn time and no decay
+FIXED = re.compile(r"(?i)^(vehicle_depot|fixed_supply_crate|artillery_team|mortar_team|plane_sign)|_acv_")
+CACHE = "ammocache"
+PLANE = "paradrop"
+SPEED = 55                                       # m/s, the planes of paradrop fly 50-60
 _TYPE = {"gpm_insurgency": "insurgency", "gpm_skirmish": "skirmish", "gpm_cnc": "cnc", "gpm_vehicles": "vehiclewarfare",
-         "gpm_coop": "coop"}
+         "gpm_coop": "coop", "gpm_gungame": "gungame"}
 _AAS = {"16": "aasinfantry", "32": "aasalternative", "64": "aasfullassets", "128": "aaslarge"}
 ORDER = {
     "C": ["modifiedByUser", "setNetworkableInfo", "isNotSaveable", "hasMobilePhysics", "hasCollisionPhysics", "physicsType",
@@ -258,7 +268,7 @@ def new_layer(g: Game, mode: str, size: str) -> tuple[Game, Layer]:
     if old:
         return g, old
     i = max((l.id for l in g.layers), default=1) + 1
-    n = MODES[mode][1] + size
+    n = _NAME.get(mode, MODES[mode][1]) + size
     while any(l.name.lower() == n for l in g.layers):
         n += "_2"
     first = int(not g.layers)
@@ -377,10 +387,14 @@ def split(sg: int | None) -> tuple[int, int, int] | None:
     """(kolejność, ile losować, trasa); trasa 0 = każda. None, gdy flaga jest poza kolejnością."""
     if sg is None or sg <= 0:
         return None
+    if sg > 9999:
+        return sg // 10000, sg // 100 % 100, sg % 100
     return (sg, 0, 0) if sg < 10 else (sg // 10, sg % 10, 0) if sg < 100 else (sg // 100, sg // 10 % 10, sg % 10)
 
 
 def join(order: int, draw: int = 0, route: int = 0) -> int:
+    if max(order, draw, route) > 9:
+        return order * 10000 + draw * 100 + route
     return order * 100 + draw * 10 + route if route else order * 10 + draw if draw else order
 
 
@@ -403,13 +417,67 @@ def mains(flags: list[Item]) -> dict[int, list[Item]]:
 
 # ---------------------------------------------------------------- nowe obiekty
 def code(g: Game, lv: Level) -> str:
-    """Skrót mapy używany w nazwach, np. ofr w cpname_ofr_aas64_mill."""
+    """The map in the names of flags: its folder. PR looks for the names to show under cpname_<folder>_<mode><size>_."""
+    return re.sub(r"\s+", "_", lv.name.lower())
+
+
+def token(l: Layer) -> str:
+    """Mode and size in the names of flags, e.g. aas64 or insurgency32, whatever the layer itself is called."""
+    if not l.modes or l.modes[0] not in MODES or not l.sizes:
+        return l.name.lower()
+    return _NAME.get(l.modes[0], MODES[l.modes[0]][1]) + l.sizes[0]
+
+
+def label(name: str, l: Layer | None = None) -> str:
+    """The flag's own part of its name."""
+    for t in ((token(l), l.name.lower()) if l else ()):
+        if (k := name.lower().find(f"_{t}_")) >= 0:
+            return name[k + len(t) + 2:]
+    return re.sub(r"(?i)^cpname_", "", name)
+
+
+def misnamed(g: Game, lv: Level, l: Layer) -> list[Item]:
+    p = f"cpname_{code(g, lv)}_{token(l)}_"
+    return [f for f in g.items if f.layer == l.id and f.kind == "C" and not f.name.startswith(p)]
+
+
+def decaying(g: Game, l: Layer) -> list[Item]:
+    """Vehicles with a decay left at the old BF2 values. Short times are meant so: supply crates, kits."""
+    return [i for i in g.items if i.layer == l.id and i.kind == "O" and not is_drop(i) and 1800 < i.num("TimeToLive") < 99999]
+
+
+def blocked(g: Game, l: Layer) -> list[Item]:
+    """Every spawn point of the released maps has this setting."""
+    return [i for i in g.items if i.layer == l.id and i.kind == "S" and i.num("setAllowSpawnCloseToVehicle") != 1 and i.num("setEnterOnSpawn") != 1]
+
+
+def fix(g: Game, lv: Level, l: Layer) -> Game:
+    """Names and settings the way PR expects them."""
+    late, tight = {i.name for i in decaying(g, l)}, {i.name for i in blocked(g, l)}
+    g = replace(g, items=tuple(i.put("TimeToLive", 99999) if i.name in late else i.put("setAllowSpawnCloseToVehicle", 1) if i.name in tight else i for i in g.items))
+    return rename(g, lv, l)
+
+
+def rename(g: Game, lv: Level, l: Layer) -> Game:
+    """Gives the flags of a layer, and what is named after them, the names PR expects."""
+    names = {}
+    for f in misnamed(g, lv, l):
+        names[f.name] = f"cpname_{code(g, lv)}_{token(l)}_{_plain(label(f.name, l), '_')}"
+    used, new = {i.name.lower() for i in g.items if i.name not in names}, {}
+    stems = sorted(names, key=len, reverse=True)
     for i in g.items:
-        m = re.match(r"(?i)cpname_(.+?)_(?:aas|ins|sk|cnc|vw|coop|gpm)", i.name)
-        if m:
-            return m[1].lower()
-    w = [p for p in re.split(r"[_\W]+", lv.name.lower()) if p]
-    return "".join(p[0] for p in w) if len(w) > 1 else lv.name.lower()
+        s = next((s for s in stems if i.layer == l.id and i.name.lower().startswith(s.lower())), None)
+        if s is None:
+            continue
+        n = base = names[s] + i.name[len(s):].lower()
+        k = 2
+        while n in used:
+            n, k = f"{base}_{k}", k + 1
+        used.add(n)
+        used.discard(i.name.lower()) if i.name.lower() != n else None
+        new[i.name] = n
+    return replace(g, items=tuple((q.put("setControlPointName", q.name) if q.kind == "C" else q)
+                                  for i in g.items for q in (replace(i, name=new.get(i.name, i.name)),)))
 
 
 def unique(g: Game, base: str) -> str:
@@ -426,13 +494,13 @@ def free_id(g: Game, start: int, layer: int) -> int:
     return start
 
 
-def _plain(s: str) -> str:
+def _plain(s: str, gap: str = "") -> str:
     s = s.lower().translate(str.maketrans("ąćęłńóśźż", "acelnoszz"))
-    return re.sub(r"[^a-z0-9]+", "", s) or "flag"
+    return re.sub(r"[^a-z0-9]+", gap, s).strip("_") or "flag"
 
 
 def new_flag(g: Game, lv: Level, l: Layer, label: str, x, z, main: int = 0, sgid: int | None = None, radius: int = 50) -> Item:
-    n = unique(g, f"cpname_{code(g, lv)}_{l.name.lower()}_{_plain(label)}")
+    n = unique(g, f"cpname_{code(g, lv)}_{token(l)}_{_plain(label)}")
     P = ["ObjectTemplate.setNetworkableInfo ControlPointInfo", "ObjectTemplate.isNotSaveable 1", "ObjectTemplate.hasMobilePhysics 0",
          "ObjectTemplate.hasCollisionPhysics 1", "ObjectTemplate.physicsType Mesh", "rem -------------------------------------",
          "ObjectTemplate.addTemplate flagpole", "rem -------------------------------------",
@@ -452,12 +520,17 @@ def _stem(cp: Item) -> str:
 
 
 def new_spawner(g: Game, lv: Level, l: Layer, cp: Item, vehicle: str, x, z, yaw=0.0, delay=(600, 1200), start=False) -> Item:
-    t = cp.num("team")
+    """Vehicles are never cleared away for standing far off: TimeToLive 99999. Depots and other fixed things get no times at all."""
+    cache, fixed = vehicle.lower() == CACHE, bool(FIXED.search(vehicle))
+    t = 1 if cache else cp.num("team")
+    delay = (99999, 99999) if cache else delay
     P = ["ObjectTemplate.isNotSaveable 1", "ObjectTemplate.hasMobilePhysics 0"]
     P += [f"ObjectTemplate.setObjectTemplate {q} {vehicle}" for q in ((t,) if t else (1, 2))]
-    P += [f"ObjectTemplate.minSpawnDelay {delay[0]}", f"ObjectTemplate.maxSpawnDelay {delay[1]}"]
-    P += ["ObjectTemplate.spawnDelayAtStart 1"] if start else []
-    P += ["ObjectTemplate.TimeToLive 12000", "ObjectTemplate.Distance 100"] + ([f"ObjectTemplate.team {t}"] if t else [])
+    if not fixed:
+        P += [f"ObjectTemplate.minSpawnDelay {delay[0]}", f"ObjectTemplate.maxSpawnDelay {delay[1]}"]
+        P += ["ObjectTemplate.spawnDelayAtStart 1"] if start and not cache else []
+        P += ["ObjectTemplate.TimeToLive 99999"]
+    P += [f"ObjectTemplate.team {t}"] if t else []
     P += ["ObjectTemplate.teamOnVehicle 1"]
     short = re.sub(r"^[a-z0-9]+_", "", vehicle.lower())
     return Item("O", unique(g, f"{_stem(cp)}_{short}"), tuple(P), _at(lv, x, z), (round(yaw, 3), 0.0, 0.0), cp.id, l.id)
@@ -470,15 +543,59 @@ def new_spawn(g: Game, lv: Level, l: Layer, cp: Item, x, z, yaw=0.0, group: int 
     return Item("S", unique(g, f"{_stem(cp)}_spawn"), tuple(P), _at(lv, x, z), (round(yaw, 3), 0.0, 0.0), None, l.id)
 
 
+def is_drop(i: Item) -> bool:
+    return i.kind == "O" and any(PLANE in v.lower() for v in i.vehicles.values())
+
+
+def drop_end(i: Item) -> tuple[float, float]:
+    a, d = math.radians((i.rot or (0.0,))[0]), i.num("Distance")
+    return i.pos[0] + d * math.sin(a), i.pos[2] + d * math.cos(a)
+
+
+def _line_top(lv: Level, a, b) -> float:
+    """The highest ground (or water) under a straight line."""
+    n = max(int(math.dist(a, b) / 8), 1) + 1
+    return max(float(lv.height_at(a[0] + (b[0] - a[0]) * k / (n - 1 or 1), a[1] + (b[1] - a[1]) * k / (n - 1 or 1))) for k in range(n))
+
+
+def new_drop(g: Game, lv: Level, l: Layer, cp: Item, a, b, planes: int = 1, every: int = 10, above: float = 500.0) -> Item:
+    """Planes with soldiers flying from a to b. above: metres over the highest ground on the way."""
+    t = cp.num("team")
+    P = ["ObjectTemplate.isNotSaveable 1", "ObjectTemplate.hasMobilePhysics 0", f"ObjectTemplate.setObjectTemplate {t} {PLANE}",
+         "ObjectTemplate.minSpawnDelay 0", "ObjectTemplate.maxSpawnDelay 0", "ObjectTemplate.TimeToLive 0", "ObjectTemplate.Distance 0",
+         f"ObjectTemplate.team {t}", "ObjectTemplate.teamOnVehicle 1"]
+    i = Item("O", unique(g, f"{_stem(cp)}_{PLANE}"), tuple(P), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), cp.id, l.id)
+    return aim_drop(planes_of(i, planes, every), lv, a, b, above)
+
+
+def planes_of(i: Item, planes: int, every: int) -> Item:
+    """One plane: a delay of 99999, so that it never comes again."""
+    s = max(int(every), 1) if planes > 1 else 99999
+    return i.put("minSpawnDelay", s).put("maxSpawnDelay", s).put("maxNrOfObjectSpawned", planes if planes > 1 else None)
+
+
+def aim_drop(i: Item, lv: Level, a, b, above: float | None = None) -> Item:
+    y = i.pos[1] if above is None else _line_top(lv, a, b) + above
+    yaw = math.degrees(math.atan2(b[0] - a[0], b[1] - a[1]))
+    return replace(i, pos=(round(a[0], 3), round(y, 3), round(a[1], 3)), rot=(round(yaw, 3), 0.0, 0.0)).put("Distance", int(round(math.dist(a, b))))
+
+
 def _at(lv, x, z):
     return round(x, 3), round(float(lv.height_at(x, z)), 3), round(z, 3)
+
+
+def ccw(pts) -> tuple:
+    """The corners counter-clockwise as seen on the map, the way BF2 areas are drawn."""
+    P = tuple(pts)
+    s = sum(x0 * z1 - x1 * z0 for (x0, z0), (x1, z1) in zip(P, P[1:] + P[:1]))
+    return P if s >= 0 else P[::-1]
 
 
 def new_area(g: Game, l: Layer, pts, team: int = 0) -> Area:
     used, i = {a.name.lower() for a in g.areas}, 0
     while f"combatarea_{i}_{l.name.lower()}" in used:
         i += 1
-    return Area(f"CombatArea_{i}_{l.name}", tuple((round(float(x), 3), round(float(z), 3)) for x, z in pts), team, 4, l.id, team > 0)
+    return Area(f"CombatArea_{i}_{l.name}", ccw((round(float(x), 3), round(float(z), 3)) for x, z in pts), team, 4, l.id, team > 0)
 
 
 def manager(g: Game, key: str, default):
@@ -495,7 +612,11 @@ def set_manager(g: Game, key: str, value) -> Game:
 
 def copy_layer(g: Game, src: Layer, dst: Layer) -> Game:
     """Kopiuje całą zawartość warstwy do innej, z nowymi nazwami. Numery flag zostają, bo warstwy nie grają razem."""
-    ren = lambda n: re.sub(re.escape(src.name), dst.name.lower(), n, flags=re.I) if src.name.lower() in n.lower() else f"{n}_{dst.name.lower()}"
+    def ren(n):
+        for t in (token(src), src.name.lower()):
+            if t in n.lower():
+                return re.sub(re.escape(t), token(dst), n, flags=re.I)
+        return f"{n}_{token(dst)}"
     new = g
     for i in (i for i in g.items if i.layer == src.id):
         n = unique(new, ren(i.name))
@@ -514,8 +635,8 @@ def reaches(poly, x: float, z: float) -> bool:
 
 
 # ---------------------------------------------------------------- kontrola AASv4
-def check(g: Game, known=None) -> list[Problem]:
-    """Błędy warstw według poradnika AASv4. known(nazwa) sprawdza, czy pojazd istnieje w modzie."""
+def check(g: Game, known=None, lv: Level | None = None) -> list[Problem]:
+    """Błędy warstw według poradnika AASv4. known(nazwa) sprawdza, czy pojazd istnieje w modzie. lv: also checks what depends on the terrain."""
     out = []
     for l in g.layers:
         own = [i for i in g.items if i.layer == l.id]
@@ -535,13 +656,27 @@ def check(g: Game, known=None) -> list[Problem]:
                 say("{0}: flag number {1} is used more than once".format(f.name, f.id), f)
             if f.name != f.name.lower() or not f.name.startswith("cpname_"):
                 say("{0}: the flag name should be lowercase and start with cpname_".format(f.name), f)
+            if f.sgid == -1 and not f.main:
+                say("{0}: supplyGroupId -1 is for a main base that cannot be captured, the game will not show this flag".format(f.name), f)
+            if f.sgid is not None and 999 < f.sgid < 10000:
+                say("{0}: PR does not read supplyGroupId {1} properly. It has to have one, two, three or six digits".format(f.name, f.sgid), f)
+        if lv and (bad := misnamed(g, lv, l)):
+            say("{0} flags are not named cpname_{1}_{2}_…, as PR expects when it looks for the names to show. “Fix names and settings” changes them".format(
+                len(bad), code(g, lv), token(l)), bad[0])
         for i in g.of(l.id):
-            if i.kind != "C" and i.id not in ids:
+            if i.kind != "C" and i.id not in ids and i.id != -1:            # -1: on purpose without a flag, e.g. ammo caches
                 say("{0}: assigned to flag no. {1}, which is not in this layer".format(i.name, i.id), i)
             if i.kind == "O" and known:
                 for v in i.vehicles.values():
                     if not known(v):
                         say("{0}: the mod has no vehicle {1}".format(i.name, v), i)
+            if is_drop(i):
+                for t in _check_drop(g, l, i, lv):
+                    say(f"{i.name}: {t}", i)
+        if tight := blocked(g, l):
+            say("{0} spawn points can be blocked by a parked vehicle, because “May appear next to a vehicle” is off. “Fix names and settings” turns it on".format(len(tight)), tight[0])
+        if short := decaying(g, l):
+            say("{0} vehicle spawners remove abandoned vehicles (TimeToLive below 99999). PR uses 99999, which “Fix names and settings” sets".format(len(short)), short[0])
         M = mains(flags)
         if set(l.modes) & {"gpm_cq", "gpm_skirmish", "gpm_insurgency", "gpm_vehicles"}:
             for t in (1, 2):
@@ -563,8 +698,9 @@ def check(g: Game, known=None) -> list[Problem]:
         for m in M[1]:
             if m.sgid != 1 and not (first == 1 and m.sgid == -1):
                 say("{0}: the team 1 base should have supplyGroupId 1 (it has {1})".format(m.name, m.sgid), m)
+        last = max((s[0] for f in flags if not f.main and (s := split(f.sgid))), default=0)
         for m in M[2]:
-            if m.sgid not in (-1, None):
+            if m.sgid not in (-1, None) and (split(m.sgid) or (0,))[0] <= last:          # the highest number is fine too
                 say("{0}: the team 2 base should have supplyGroupId -1 (it has {1})".format(m.name, m.sgid), m)
         for f in flags:
             if not f.main and split(f.sgid) is None:
@@ -589,6 +725,40 @@ def check(g: Game, known=None) -> list[Problem]:
         if 0 < len(R) < 3:
             say("there are {0} routes, but the guide recommends at least 3".format(len(R)) if 0 not in R else ("there is only one route, but the guide "
                                                                                                         "recommends at least 3"))
+    return out
+
+
+def _check_drop(g: Game, l: Layer, i: Item, lv: Level | None) -> list[str]:
+    """The rules of the PR guide to parachute spawns."""
+    out, t = [], i.num("team")
+    if PLANE not in i.name:
+        out.append("the name of a parachute drop has to contain “paradrop” in lowercase")
+    if t not in (1, 2):
+        out.append("a parachute drop needs its team set")
+    elif t not in i.vehicles:
+        out.append(f"the planes are not set for team {t}")
+    cp = next((f for f in g.of(l.id, "C") if f.id == i.cp), None)
+    if cp and t and cp.num("team") != t:
+        out.append("a parachute drop should belong to the main base of its own team")
+    if i.rot and any(abs(v) > .5 for v in i.rot[1:]):
+        out.append("a parachute drop may only be rotated, not pitched or rolled")
+    if PLANE not in (v.lower() for v in i.vehicles.values()):
+        return out                                      # paradrop_noexpire and others stay in the air and follow other rules
+    if i.num("TimeToLive"):
+        out.append("TimeToLive of a parachute drop has to be 0")
+    if i.num("Distance") <= 0:
+        out.append("a parachute drop needs a distance to fly")
+        return out
+    if i.num("maxNrOfObjectSpawned", 1) <= 1 and i.num("minSpawnDelay") < 99999:
+        out.append("a single plane needs a delay of 99999, or it keeps coming")
+    a, b = (i.pos[0], i.pos[2]), drop_end(i)
+    if lv is not None:
+        if max(map(abs, b)) > lv.half:
+            out.append("the planes leave the map, so their markers appear on the wrong side")
+        if i.pos[1] - _line_top(lv, a, tuple(max(-lv.half, min(lv.half, v)) for v in b)) < 100:
+            out.append("the planes fly less than 100 m above the ground, too low for a parachute")
+    if any(q.kind == "S" and math.dist((q.pos[0], q.pos[2]), a) < 100 for q in g.of(l.id)):
+        out.append("the planes start next to a spawn point, which will look like a parachute one")
     return out
 
 

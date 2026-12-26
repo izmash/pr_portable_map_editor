@@ -33,7 +33,7 @@ D.change(D.s + (sd.Sound("S_Ambient_1", D.file() or "common/sound/cuckoo.ogg", (
 assert w.dirty, "czysta"
 assert w.save(), "zapis"
 assert not w.dirty, [(type(e).__name__, e.dirty) for e in w.ext] + [w.roads_dirty, w.fields_dirty, lv.dirty, w.new_level]; print(w.statusBar().currentMessage())
-M.open(); d = M.dlg; wait(lambda: d.info.text().startswith("Contours")); d.save(); print(d.info.text()); d.grab().save(str(out / "n1.png")); d.close()
+M.open(); d = M.dlg; assert d.style.currentIndex() == 0; d.style.setCurrentIndex(1); wait(lambda: d.info.text().startswith("Contours")); d.save(); print(d.info.text()); d.grab().save(str(out / "n1.png")); d.close()
 # wczytanie od nowa
 n, o, s0, t0, u0 = len(O.objs), T.g, S.t, D.s, T.setup
 w.open_level(L); wait(lambda: w.lv is not lv and w.lv is not None)

@@ -318,12 +318,12 @@ class FinishTools(Ext):
         e = self.win.ext
         for i, (title, text, B) in enumerate((
                 ("Sky and light", "Sun, fog, water colour. You can take ready settings from another PR map.",
-                 [("Sky, sun, fog and water…", lambda: e[2].open())]),
+                 [("Sky, sun, fog and water…", lambda: e[2].open()), ("Show or hide shadows", lambda: self.win.a_shade.trigger())]),
                 ("Map check", "Looks for objects in the air and on roads, flag errors, missing files.",
-                 [("Check map…", lambda: e[0].check())]),
+                 [("Check map…", lambda: e[0].check()), ("Profiler: what costs the most…", self.profile)]),
                 ("Reflections", "Environment maps for windows, vehicles and water: placed evenly and generated here.",
                  [("Reflections…", self.reflections)]),
-                ("Minimap", "Topographic map or top view, with the PR grid.", [("Minimap…", lambda: e[3].open())]),
+                ("Minimap", "View from above or a topographic map, with the PR grid.", [("Minimap…", lambda: e[3].open())]),
                 ("Saving and compiling", ("Saving also compiles what has changed: terrain, ground textures, trees and grass. "
                                           "Previous versions of the files go to the backups."),
                  [("Save map", self.win.save), ("Save selected parts…", self.win.save_as_parts),
@@ -331,7 +331,9 @@ class FinishTools(Ext):
                 ("Lightmaps in BF2Editor", ("Only the lightmaps are still made there. Calculate them after changing buildings, terrain or "
                                             "the sun."), []),
                 ("Once more here", ("If you saved the map in BF2Editor, open it in this program and save it again. BF2Editor may remove "
-                                    "the junctions and fields entries from Init.con, and this save restores them."), []))):
+                                    "the junctions and fields entries from Init.con, and this save restores them."), []),
+                ("Pack for players", ("Makes the archives of a finished PR map, together with the custom objects it uses, ready to copy to "
+                                      "mods/pr/levels."), [("Pack map for the game…", self.pack)]))):
             f = QFrame()
             v = QVBoxLayout(f)
             v.setContentsMargins(2, 4, 2, 4)
@@ -352,6 +354,28 @@ class FinishTools(Ext):
         else:
             self.dlg = EnvDialog(self.win)
             self.dlg.show()
+
+    def profile(self):
+        from .ui_profile import ProfileDialog
+        if not self.lv:
+            self.say("First open or create a map")
+        elif self.win.ext[0].lib is None:
+            self.say("Object models are still loading")
+        else:
+            self.prof_dlg = ProfileDialog(self.win)
+            self.prof_dlg.show()
+            self.prof_dlg.look()
+
+    def pack(self):
+        from .ui_release import PackDialog
+        if not self.lv:
+            self.say("First open or create a map")
+        elif self.win.ext[0].lib is None:
+            self.say("Object models are still loading")
+        elif not self.win.dirty or self.win.save():         # what is packed is what is on the disk
+            self.pack_dlg = PackDialog(self.win)
+            self.pack_dlg.show()
+            self.pack_dlg.look()
 
     def problems(self):
         from . import envmaps

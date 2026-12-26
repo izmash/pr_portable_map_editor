@@ -95,7 +95,7 @@ WORDS = {"raise": "up down hill sculpt surroundings surrounding secondary", "smo
                                                                                                                                                                                                                               "pylon"), "objpipes": "pipe pipes gas oil bend elbow valve",
          "objgroup": "farm set prefab", "gp": "flag vehicle spawn delete", "gpflag": "aas insurgency cp cap base main", "gpcar": "tank crate truck",
          "gpspawn": "spawn respawn", "gparea": "combat area no entry dome", "snd": "ambient", "sndadd": "ambient forest river", "mech": "elevator lift gate",
-         "mechadd": "elevator lift gate door barrier bridge", "mechbtn": "elevator gate switch trigger", "finish": "bf2editor lightmaps compile"}
+         "mechadd": "elevator lift gate door barrier bridge", "mechbtn": "elevator gate switch trigger", "finish": "bf2editor lightmaps compile zip pack release archive profiler performance fps lag draw calls materials memory", "gpdrop": "paradrop plane paratrooper airborne"}
 
 
 class Worker(QThread):
@@ -867,7 +867,8 @@ class MainWindow(QMainWindow, Saving):
                 "Plants": [("Remove plants from roads and fields", self.clear_growth)],
                 "Objects": [("Place buildings from OpenStreetMap…", O.osm_buildings)],
                 "Sounds": [("Place sounds automatically…", D.auto)],
-                "Finish": [("Sky, sun, fog and water…", S.open), ("Check map…", O.check), ("Reflections…", self.ext[-1].reflections), ("Minimap…", M.open)]}
+                "Finish": [("Sky, sun, fog and water…", S.open), ("Check map…", O.check), ("Profiler…", self.ext[-1].profile), ("Reflections…", self.ext[-1].reflections), ("Minimap…", M.open),
+                           ("Pack map for the game…", self.ext[-1].pack)]}
 
     def _build_menu(self):
         def act(menu, text, fn, key=None, pic=None, on=None):
@@ -908,7 +909,7 @@ class MainWindow(QMainWindow, Saving):
         self.a_undo = act(m, "Undo", lambda: self._undo(True), "Ctrl+Z", "cofnij")
         self.a_redo = act(m, "Redo", lambda: self._undo(False), "Ctrl+Y", "ponow")
         m = self.m_map = self.menuBar().addMenu("Map")
-        keys = {"Check map…": ("Ctrl+K", "sprawdz"), "Minimap…": ("Ctrl+M", "minimapa")}
+        keys = {"Profiler…": ("Ctrl+P",), "Check map…": ("Ctrl+K", "sprawdz"), "Minimap…": ("Ctrl+M", "minimapa")}
         self.a_whole = {}
         for sec, A in self.whole_map().items():
             m.addSection(sec)
@@ -940,6 +941,8 @@ class MainWindow(QMainWindow, Saving):
         self.a_gusts.setToolTip("Waves of wind travel over the grass, crops and trees. The game cannot do that. Turned off, plants move as in the game.")
         self.view.gusts_on = self.a_gusts.isChecked()
         self.a_sound = act(m, "Ambient sounds", self.ext[4].hear, "M", on=False)
+        self.a_shade = act(m, "Shadows of the sun (preview only)", self._shade_toggled, "Shift+F8", on=False)
+        self.a_shade.setToolTip("Quick shadows drawn live, without baking lightmaps. They are not saved in the map.")
         S.a_on = act(m, "In-game lighting", S.show_env, "F8", "swiatlo", False)
         a_grid = act(m, "Grid", lambda on: (setattr(self.view, "grid", on), self.view.update()), "G", "siatka", True)
         m.addSeparator()
@@ -2935,6 +2938,14 @@ class MainWindow(QMainWindow, Saving):
             self.statusBar().showMessage("You are walking as a soldier. Esc ends it" + (
                 "" if self.ext[0].lib else ". The object library is still loading, so for now you walk through walls"))
 
+    def _shade_toggled(self, on: bool) -> None:
+        self.view.shadows_on = on
+        if on and not self.ext[2].a_on.isChecked():
+            self.ext[2].a_on.setChecked(True)            # the sun of the map, not the plain light of the editor
+        self.view.update()
+        if on:
+            self.statusBar().showMessage("Shadows are only a preview. Those in the game are lightmaps: bake them in BF2Editor or Blender")
+
     def _trees_toggled(self, on):
         self.trees_on = on
         self._trees()
@@ -3286,7 +3297,7 @@ class MainWindow(QMainWindow, Saving):
              "paste, Ctrl+Shift+C and Ctrl+Shift+V the position with rotation, Ctrl while rotating jumps by 45°\nPlacing an "
              "object: the middle button rotates, clicking it changes the axis\nCtrl+K: check map, Ctrl+M: minimap\nMoving: “Make "
              "movable” and click an object, then “Add button”, Space shows the movement\nF1–F5: view modes, F6: trees, F7: "
-             "objects, F8: in-game light and fog, F9: grass, Shift+F9: sway, M: ambient sounds, G: grid, T: top view\nC: walk as a soldier where the centre of the "
+             "objects, F8: in-game light and fog, Shift+F8: shadows, F9: grass, Shift+F9: sway, M: ambient sounds, G: grid, T: top view\nC: walk as a soldier where the centre of the "
              "view points. W A S D, mouse, Shift sprint, Space jump, Ctrl crouch, Z prone, Esc ends\nCtrl+Z / Ctrl+Y: undo / "
              "redo\n\nCtrl+S saves what has changed and compiles it for the game. Ctrl+Shift+S: only chosen parts, Ctrl+B: "
              "compile everything. Lightmaps are still calculated in BF2Editor.\n\n")

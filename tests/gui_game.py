@@ -55,8 +55,18 @@ w._select_tool("gparea")
 for x, z in ((-470, -390), (-130, -390), (-130, -210), (-470, -210)): click(g(x, z))
 key(Qt.Key_Return); assert len(T.g.areas) == len(g0.areas) + 1
 shot("g3_nowy_tryb"); print("nowy tryb:", [T.errors.item(i).text() for i in range(T.errors.count())])
+# parachute drop: two clicks, then the panel and the end point
+w._select_tool("gpdrop"); T.d_team.setCurrentIndex(1); T.d_planes.setValue(3); area = T.sel; click(g(-300, -380)); QTest.mouseMove(V, g(-300, -215)); spin(.1); click(g(-300, -215))
+i = T._get(); assert G.is_drop(i) and i.num("maxNrOfObjectSpawned") == 3 and i.num("team") == 2 and 130 < i.num("Distance") < 200, i
+w._select_tool("gp"); T.sel = ("O", i.name); T.draw(); T.s_dist.setValue(200); assert T._get().num("Distance") == 200 and abs(T._get().rot[0] - i.rot[0]) < .1
+T.s_alt.setValue(300); assert abs(T._over(T._get()) - 300) < 1; T.s_planes.setValue(1); assert T._get().num("minSpawnDelay") == 99999
+V.look_at(-320, -300, 900); shot("g6_spadochrony"); V.look_at(-300, -300, 330); spin(.2)
+assert not any("arachute" in T.errors.item(k).text() or "paradrop" in T.errors.item(k).text() for k in range(T.errors.count())), [T.errors.item(k).text() for k in range(T.errors.count())]
+T.sel = area; T.draw()
 w._select_tool("gp"); n = len(T._get().pts); click(g(-300, -210, 1), Qt.ControlModifier); assert len(T._get().pts) == n + 1
 d = U.SetupDialog(T); d.f[0].setCurrentIndex(d.f[0].findData("pl")); d.t["64", 1].setValue(444); d.grab().save(str(out / "g4_frakcje.png")); b = T.state(); T.setup, T.modes = d.result_setup(); T.push(b)
+keep = T.lid; T._fill_layers(next(q.id for q in T.g.layers if q.name == "aas64")); assert T.b_fix.isVisible(); T.fix(); assert not T.b_fix.isVisible()
+assert any(i.name.startswith("cpname_operation_fading_reach_aas64_") for i in T.g.items) and not G.misnamed(T.g, w.lv, T.cur()); T._fill_layers(keep)
 want = T.g; assert w.dirty and w.save() and not w.dirty; print(w.statusBar().currentMessage())
 r = G.load(w.lv); print([(a, b) for a, b in zip(sorted(r.items, key=lambda i: i.name), sorted(want.items, key=lambda i: i.name)) if a != b][:2], [(a, b) for a, b in zip(r.areas, want.areas) if a != b][:1]); assert set(r.items) == set(want.items) and r.areas == want.areas
 t = (L / "GameModes/gpm_skirmish/16/GamePlayObjects.con").read_text("latin-1"); assert "skirmish16_mlyn" in t and "ru_jep_tigr" in t

@@ -44,8 +44,10 @@ Versions up to 1.5 used Polish file names. The program renames its own files at 
 7. Objects: buildings, fences, rocks, smoke and fire (see below).
 8. Gameplay: flags, vehicle and player spawners, combat areas and factions (see below).
 9. Sounds, and finally sky, fog and minimap (see below).
-10. **Check map** on the top bar (Ctrl+K): hanging and buried objects, buildings on roads, flag errors, missing sounds.
-11. **Ctrl+S** saves the map and compiles it for the game (see below). Lightmaps are made in BF2Editor.
+10. **Shadows** (Shift+F8) show how the light will fall, without baking. **Profiler** (Ctrl+P) shows what costs the most frames.
+11. **Check map** on the top bar (Ctrl+K): hanging and buried objects, buildings on roads, flag errors, missing sounds.
+12. **Ctrl+S** saves the map and compiles it for the game (see below). Lightmaps are made in BF2Editor or Blender.
+13. **Finish > Pack for players** makes the archives of the finished map (see below).
 
 Controls are described in the program under F12.
 
@@ -320,6 +322,11 @@ For all sets:
   number of vehicles, spawn group, bots only, parachute, capture time, flag value and so on. Other lines of the template can be edited as text.
 - **Combat area**: click the corners, Enter finishes. It can be a map border or a no-entry area, for everyone or one team, on foot or in
   chosen vehicles. **Whole map as border** makes the border at once. The time to come back is shared by the whole map.
+- **Parachute drop**: click where the planes appear and where they end. Set the team, the number of planes, one every how many seconds and the
+  height. It is a vehicle spawner of the PR object `paradrop` with `paradrop` in its name, which is how the PR
+  script recognises it. The whole flight has to stay over the map.
+- **Fix names and settings** under the check corrects the chosen mode as the PR guides describe: flag names `cpname_<map>_<mode><size>_…`, spawn
+  points that work next to vehicles, and vehicles that would disappear when left alone.
 - **AASv4 check** shows gaps in the order, missing bases, unequal routes and similar errors.
 - **Factions and tickets** changes `Init.con`: factions, tickets, ticket loss and view distance. The chosen mode can have its own factions
   and tickets.
@@ -348,6 +355,14 @@ outside this window too. After changing the sun recalculate the lightmaps in BF2
 - **Wind set on this map** writes `windManager.globalWindSpeed` and `globalWindDirection` to `tmp.con`, as a few PR maps do. It also steers the
   gusts in the preview. What it moves in the game has not been checked. It is not the grass.
 
+### Shadows (Shift+F8)
+
+- A quick preview of what the lightmaps will look like: the graphics card draws the shadows of terrain, buildings and trees live, from the
+  sun set for the map. They follow every change at once. It costs about 1 ms a frame, and nothing when turned off.
+- Crops throw no shadows, only receive them. The same holds for baking: BF2Editor and the Blender tools do not load the fields of this program.
+- Shadows are sharp near the camera and coarser up to about 700 m away. Reflected light and darker corners are not shown.
+- Nothing is saved: the game uses lightmaps, and those still have to be baked in BF2Editor or in Blender with BF2 tools.
+
 ## Reflections (environment maps)
 
 **Finish > Reflections**. Windows, vehicles and water reflect the nearest environment map.
@@ -363,11 +378,35 @@ outside this window too. After changing the sun recalculate the lightmaps in BF2
 
 **Minimap** on the top bar (Ctrl+M) makes an image in one of two styles:
 
+- **View from above** (the default): a picture of the map made of textures, trees and objects.
 - **Topographic map**: green forests, labelled contours, peaks, grey buildings, roads by type, railways, bridges, fields, water.
-- **Top view**: a picture of the map made of textures, trees and objects.
 
 In PR the A–M / 1–13 grid and scale bar are drawn on the image itself, so the editor draws them too.
 The minimap does not refresh by itself. Save it again after bigger changes.
+
+## Profiler (Ctrl+P)
+
+An estimate from the files of what the map asks of the graphics card. It is not a measurement and does not tell the number of frames.
+
+- **Where you stand**: draw calls and triangles in the direction you look, and which objects cause them. It follows the camera.
+- **Objects**: every kind with its copies, materials, triangles, LODs, texture memory and collision faces. Double-click goes to a copy.
+  Hints point out many materials, missing LODs, textures loaded for one object, and heavy collisions.
+- **Textures**: memory by folder. A folder used by one or two objects is a waste, as the PR guide on choosing statics explains.
+- **Heavy places**: the map from above, bright where a soldier sees the most draw calls. Click to go there.
+
+Counted: objects, saved fields and vehicles (memory only). Trees of the overgrowth are only listed by number. Not counted: terrain, grass, effects, players, and walls that hide what is behind them.
+The distance at which an object disappears is taken from its size and `cullRadiusScale` and is approximate.
+
+## Packing for players
+
+**Finish > Pack for players** saves the map, then makes a folder like the ones in `mods/pr/levels`: `server.zip`, `client.zip`, `Info` and, for
+custom content, `objects_server.zip`, `objects_client.zip`, `common_server.zip`, `common_client.zip` with the files that load them.
+
+- The way files are split was compared with all 87 released PR maps.
+- The program finds objects that the released PR does not have, with their meshes, collisions, textures and sounds. You can untick them or add
+  a folder or a file by hand.
+- Notes list what is missing, e.g. lightmaps, the minimap, the loading screen or pictures for the menu.
+- The archives are checked after writing. A map with the same name is moved to `backups`, never deleted. The map you edit does not change.
 
 ## Moving objects (elevators, gates, barriers)
 

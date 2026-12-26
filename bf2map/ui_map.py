@@ -51,7 +51,7 @@ class MapDialog(QDialog):
         side.addLayout(f)
         self.f = f
         self.style = QComboBox()
-        self.style.addItems(["Topographic map", "Top view"])
+        self.style.addItems(["View from above", "Topographic map"])
         self.size = QComboBox()
         for n in (2048, 1024):
             self.size.addItem(f"{n} × {n}", n)
@@ -95,7 +95,7 @@ class MapDialog(QDialog):
 
     @property
     def topo(self) -> bool:
-        return self.style.currentIndex() == 0
+        return self.style.currentIndex() == 1
 
     def later(self, *_):
         for q in (self.step, self.shade, *self.opts.values()):

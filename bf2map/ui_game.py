@@ -20,6 +20,12 @@ ROUTE = [(1, .85, .2, 1), (.3, .9, .5, 1), (.95, .5, .95, 1), (1, .6, .2, 1), (.
          (1, .5, .6, 1), (.6, .9, .8, 1), (.9, .8, .6, 1)]
 
 
+
+def wrap(name: str) -> str:
+    """A long name may break after each underscore, or it would push the panel wider than its place."""
+    return name.replace("_", "_\u200b")
+
+
 class GameTools(Ext):
     PART = "gameplay"
     SECTION, KEY = "Gameplay", "game"
@@ -29,6 +35,8 @@ class GameTools(Ext):
              ("gpflag", "Flag / base", "Set the name and order, then click the place."),
              ("gpcar", "Vehicle spawner", ("Choose a vehicle and click the place, drag to set its direction. The vehicle belongs to "
                                       "the nearest flag or base.")),
+             ("gpdrop", "Parachute drop", ("Click where the planes appear, then where they end their flight. The line shows the way they fly. "
+                                           "Esc cancels.")),
              ("gpspawn", "Player spawn", ("Click the place, drag to set the direction. The point belongs to the nearest "
                                                   "flag or base.")),
              ("gparea", "Combat area", ("Click the corners, double-click or Enter finishes, Backspace removes a "
@@ -82,6 +90,19 @@ class GameTools(Ext):
         self.n_team = QComboBox()
         self.n_team.addItems(AREAS)
         self.n_cp = QComboBox(toolTip="The flag whose owner uses the new spawner")
+        self.d_team = QComboBox(toolTip="The drop belongs to the main base of this team")
+        self.d_team.addItems(["team 1", "team 2"])
+        self.d_planes = spin(1, 1, 50, 1, 0)
+        self.d_planes.setToolTip("PR maps use 1, 2, 9 or even 24 planes, one after another on the same way")
+        self.d_every = spin(10, 5, 600, 5, 0, " s")
+        self.d_above = spin(500, 150, 1500, 50, 0, " m")
+        self.d_above.setToolTip("Over the highest ground on the way. PR maps use about 500 to 1000 m")
+        self.d_info = QLabel(objectName="hint", wordWrap=True)
+        f.addRow("Soldiers of", self.d_team)
+        f.addRow("Planes", self.d_planes)
+        f.addRow("One every", self.d_every)
+        f.addRow("Height above ground", self.d_above)
+        f.addRow(self.d_info)
         f.addRow("Name", self.n_name)
         f.addRow("Type", self.n_main)
         f.addRow(self.n_seq)
@@ -113,22 +134,28 @@ class GameTools(Ext):
         self.s_start = QCheckBox("At the start you have to wait for it")
         self.s_group = spin(0, 0, 20, 1, 0)
         self.s_yaw = spin(0, -360, 360, 5, 1, "°")
+        self.s_planes, self.s_every = spin(1, 1, 50, 1, 0), spin(10, 5, 600, 5, 0, " s")
+        self.s_dist = spin(2000, 100, 12000, 50, 0, " m")
+        self.s_alt = spin(500, 0, 3000, 25, 0, " m")
+        self.s_alt.setToolTip("Over the highest ground on the way")
         self.s_area = AreaBox(self)
         self.s_more = QPushButton("All settings…", clicked=lambda: self.settings(), toolTip="Double-clicking the object opens the same window")
         self.s_del = QPushButton("Delete", clicked=lambda: self.delete())
         self.rows = {"C": (self.s_main, self.s_seq, self.s_radius, self.s_get, self.s_lose, self.s_values),
                      "O": (self.s_car1, self.s_car2, self.s_cp, self.s_min, self.s_max, self.s_start, self.s_yaw),
-                     "S": (self.s_cp, self.s_group, self.s_yaw), "A": (self.s_area,)}
+                     "S": (self.s_cp, self.s_group, self.s_yaw), "A": (self.s_area,),
+                     "P": (self.s_planes, self.s_every, self.s_dist, self.s_alt, self.s_yaw)}
         f.addRow(self.s_info)
         for t, q in (("Type", self.s_main), (None, self.s_seq), ("Capture radius", self.s_radius), ("Capture time", self.s_get),
                      ("Loss time", self.s_lose), ("Value", self.s_values), ("Team 1 vehicle", self.s_car1),
                      ("Team 2 vehicle", self.s_car2), ("Belongs to", self.s_cp), ("Respawns from", self.s_min),
-                     ("to", self.s_max), (None, self.s_start), ("Group", self.s_group), ("Direction", self.s_yaw), (None, self.s_area)):
+                     ("to", self.s_max), (None, self.s_start), ("Group", self.s_group), ("Planes", self.s_planes),
+                     ("One every", self.s_every), ("Flies for", self.s_dist), ("Height above ground", self.s_alt), ("Direction", self.s_yaw), (None, self.s_area)):
             f.addRow(t, q) if t else f.addRow(q)
         f.addRow(self.s_more)
         f.addRow(self.s_del)
         for q in (self.s_order, self.s_draw, self.s_radius, self.s_get, self.s_lose, self.s_v1, self.s_v2, self.s_min, self.s_max,
-                  self.s_group, self.s_yaw):
+                  self.s_group, self.s_yaw, self.s_planes, self.s_every, self.s_dist, self.s_alt):
             q.setKeyboardTracking(False)
             q.valueChanged.connect(self._edited)
         for q in (self.s_main, self.s_route, self.s_cp):
@@ -143,6 +170,9 @@ class GameTools(Ext):
         self.errors = QListWidget(wordWrap=True)
         self.errors.itemClicked.connect(lambda i: i.data(Qt.UserRole) and self.view.look_at(*i.data(Qt.UserRole), 90))
         f.addWidget(self.errors)
+        self.b_fix = QPushButton("Fix names and settings", clicked=lambda: self.fix(), toolTip=(
+            "Names the flags of this mode the way PR expects, so that it can show their names, stops vehicles left far away from disappearing and lets soldiers appear next to parked vehicles"))
+        f.addWidget(self.b_fix)
         lay.addWidget(b)
         lay.addStretch(1)
         return w
@@ -169,7 +199,8 @@ class GameTools(Ext):
             h.addWidget(x)
         return q
 
-    ROWS = {"gpflag": ("n_name", "n_main", "n_seq"), "gpcar": ("n_find", "n_cars", "n_pic", "n_cp", "n_delay", "n_start"), "gpspawn": ("n_cp",), "gparea": ("n_team",)}
+    ROWS = {"gpflag": ("n_name", "n_main", "n_seq"), "gpcar": ("n_find", "n_cars", "n_pic", "n_cp", "n_delay", "n_start"), "gpspawn": ("n_cp",), "gparea": ("n_team",),
+            "gpdrop": ("d_team", "d_planes", "d_every", "d_above", "d_info")}
 
     def select(self, tool):
         self.pts, self.mv = [], None
@@ -424,6 +455,30 @@ class GameTools(Ext):
         f = lambda t: tuple(new if q.name == n else q for q in t)
         self.g = replace(self.g, areas=f(self.g.areas)) if k == "A" else replace(self.g, items=f(self.g.items))
 
+    def fix(self):
+        l = self.cur()
+        if l is None:
+            return
+        n = [len(q) for q in (gp.misnamed(self.g, self.lv, l), gp.decaying(self.g, l), gp.blocked(self.g, l))]
+        self.sel = None
+        self.change(gp.fix(self.g, self.lv, l))
+        self.say("Renamed flags: {0}. Vehicles that no longer disappear: {1}. Spawn points unblocked: {2}".format(*n))
+
+    def _edited_drop(self, q):
+        """A parachute drop: the way of the planes stays a level line from its start."""
+        a, d, yaw = (q.pos[0], q.pos[2]), self.s_dist.value(), math.radians(self.s_yaw.value())
+        n = q
+        if int(self.s_planes.value()) != max(q.num("maxNrOfObjectSpawned", 1), 1) or q.num("maxNrOfObjectSpawned") > 1 and int(self.s_every.value()) != q.num("minSpawnDelay"):
+            n = gp.planes_of(n, int(self.s_planes.value()), int(self.s_every.value()))
+        turned = abs(d - q.num("Distance")) > .6 or abs(self.s_yaw.value() - q.rot[0]) > .06
+        if turned or abs(self.s_alt.value() - self._over(q)) > .6:
+            n = gp.aim_drop(n, self.lv, a, (a[0] + d * math.sin(yaw), a[1] + d * math.cos(yaw)), self.s_alt.value())
+        return n
+
+    def _over(self, q) -> float:
+        """Metres between the planes and the highest ground on their way."""
+        return q.pos[1] - gp._line_top(self.lv, (q.pos[0], q.pos[2]), gp.drop_end(q))
+
     def _edited(self, *_):
         q = self._get()
         if self.filling or q is None:
@@ -431,7 +486,10 @@ class GameTools(Ext):
         n = q
         if self.sel[0] == "A":
             return
-        if q.kind == "C":
+        drop = q.kind == "O" and gp.is_drop(q)
+        if drop:
+            n = self._edited_drop(q)
+        elif q.kind == "C":
             m = self.s_main.currentIndex()
             if m != (q.num("team") if q.main else 0):
                 n = n.put("unableToChangeTeam", 1 if m else None).put("team", m or None)
@@ -479,7 +537,7 @@ class GameTools(Ext):
     def _panel(self):
         self.filling = True
         q = self._get()
-        kind = None if q is None else self.sel[0]
+        kind = None if q is None else "P" if self.sel[0] == "O" and gp.is_drop(q) else self.sel[0]
         for v in self.rows.values():
             for w in v:
                 self.sf.setRowVisible(w, bool(kind) and w in self.rows[kind])
@@ -490,7 +548,7 @@ class GameTools(Ext):
             self.s_info.setText("<b>Combat area</b><br>Ctrl + click on an edge adds a corner, on a corner removes it.")
             self.s_area.show_area(q)
         elif kind:
-            self.s_info.setText(f"<b>{q.name}</b>" + ("<br>number {0}, supplyGroupId {1}".format(q.id, q.sgid) if kind == "C" else ""))
+            self.s_info.setText(f"<b>{wrap(q.name)}</b>" + ("<br>number {0}, supplyGroupId {1}".format(q.id, q.sgid) if kind == "C" else ""))
             self.s_cp.clear()
             for c in self.g.of(self.lid, "C"):
                 self.s_cp.addItem(f"{self.short(c)} ({c.id})", c.id)
@@ -505,6 +563,11 @@ class GameTools(Ext):
                 self.s_radius.setValue(q.num("radius", 50))
                 self.s_get.setValue(q.num("timeToGetControl", 30)), self.s_lose.setValue(q.num("timeToLoseControl", 30))
                 self.s_v1.setValue(q.num("areaValueTeam1")), self.s_v2.setValue(q.num("areaValueTeam2"))
+            elif kind == "P":
+                n = max(q.num("maxNrOfObjectSpawned", 1), 1)
+                self.s_planes.setValue(n), self.s_every.setValue(q.num("minSpawnDelay") if n > 1 else 10), self.s_every.setEnabled(n > 1)
+                self.s_dist.setValue(q.num("Distance")), self.s_alt.setValue(self._over(q))
+                self.s_info.setText(f"<b>{wrap(q.name)}</b><br>" + self._flight(n, q.num("minSpawnDelay"), q.num("Distance")))
             elif kind == "O":
                 self.s_car1.setText(q.vehicles.get(1, "")), self.s_car2.setText(q.vehicles.get(2, ""))
                 self.s_min.setValue(q.num("minSpawnDelay") / 60), self.s_max.setValue(q.num("maxSpawnDelay") / 60)
@@ -534,11 +597,21 @@ class GameTools(Ext):
 
     # ---- rysowanie ----
     def short(self, i):
-        l = self.cur()
-        n = i.name
-        if l and (k := n.lower().find(l.name.lower() + "_")) >= 0:
-            n = n[k + len(l.name) + 1:]
-        return n.removeprefix("cpname_")
+        return gp.label(i.name, self.cur())
+
+    @staticmethod
+    def _flight(n, every, dist) -> str:
+        return f"{n} plane{'s' if n > 1 else ''}, {dist:.0f} m, about {dist / gp.SPEED:.0f} s in the air" + (f", one every {every} s" if n > 1 else "")
+
+    def _way(self, a, b, y, c, lines, marks):
+        """The flight on the screen: a level line with an arrow, and where it lies on the ground."""
+        A, B = np.array([a[0], y, a[1]], float), np.array([b[0], y, b[1]], float)
+        u = (B - A) / max(np.linalg.norm(B - A), 1e-6)
+        s, k = np.array([u[2], 0, -u[0]]), min(np.linalg.norm(B - A) * .06, 60)
+        lines += [(np.array([A, B]), c, False), (np.array([B - u * k + s * k * .5, B, B - u * k - s * k * .5]), c, False),
+                  (self._edge(np.array([a, b], float), False), (*c[:3], .45), False)]
+        lines += [(np.array([q, self.ground(q[0], q[2], 0)]), (*c[:3], .45), False) for q in (A, B)]
+        marks.append((np.array([A, B]), c, 12.0))
 
     def _visible(self, f):
         r = self.route.currentData()
@@ -573,6 +646,11 @@ class GameTools(Ext):
             if i.kind == "C":
                 continue
             c = (.45, 1, .5, 1) if i.kind == "S" else (1, .8, .3, 1)
+            if gp.is_drop(i) and i.num("Distance") > 0:
+                c = TEAM.get(i.num("team"), TEAM[0])
+                self._way((i.pos[0], i.pos[2]), gp.drop_end(i), i.pos[1], c, lines, marks)
+                labels.append((up(i, 12), "Parachute drop\n" + self._flight(max(i.num("maxNrOfObjectSpawned", 1), 1), i.num("minSpawnDelay"), i.num("Distance")), c[:3]))
+                continue
             a = math.radians((i.rot or (0,))[0])
             q = np.array(i.pos) + (0, .6, 0)
             marks.append((q[None], c, 9.0))
@@ -596,7 +674,15 @@ class GameTools(Ext):
         if q is not None:
             at = self.ground(*np.array(q.pts).T, 1) if self.sel[0] == "A" else np.array([up(q, .6)])
             marks.append((at, (1, .85, .1, 1), 17.0))
-        if self.pts:
+        if self.pts and self.tool == "gpdrop":
+            b = p or self.pts[0]
+            top = gp._line_top(self.lv, self.pts[0], b)
+            c = TEAM[self.d_team.currentIndex() + 1]
+            if p:
+                self._way(self.pts[0], b, top + self.d_above.value(), c, lines, marks)
+            marks.append((self.ground(*self.pts[0], 1)[None], c, 14.0))
+            self.d_info.setText(self._flight(int(self.d_planes.value()), int(self.d_every.value()), math.dist(self.pts[0], b)))
+        elif self.pts:
             P = np.array(self.pts + ([p] if p else []))
             marks.append((self.ground(P[:, 0], P[:, 1], 1), (1, .8, .2, 1), 11.0))
             if len(P) > 1:
@@ -622,7 +708,7 @@ class GameTools(Ext):
         lib = self.win.ext[0].lib
         hand = [Problem("Factions", f"Team {i + 1} has the army “{n}” set by hand in Init.con. Choose a PR faction in Factions and tickets.", 0.0, 0.0)
                 for i, n in enumerate(self.setup.manual) if n]
-        return hand + gp.check(self.g, (lambda v: v.lower() in lib.templates or v.lower() in lib.vehicles) if lib else None)
+        return hand + gp.check(self.g, (lambda v: v.lower() in lib.templates or v.lower() in lib.vehicles) if lib else None, self.lv)
 
     def _check(self):
         l = self.cur()
@@ -637,6 +723,7 @@ class GameTools(Ext):
         if not P:
             self.errors.addItem("No issues" if any(i.layer == l.id for i in self.g.items) else "This mode is still empty")
         self.errors.setFixedHeight(min(26 + 34 * len(P), 170))
+        self.b_fix.setVisible(bool(gp.misnamed(self.g, self.lv, l) or gp.decaying(self.g, l) or gp.blocked(self.g, l)))
 
     # ---- mysz ----
     def _near(self):
@@ -646,6 +733,10 @@ class GameTools(Ext):
             if i.kind != "C" or self._visible(i):
                 m.append((i.kind, i.name))
                 c.append((i.pos[0], i.pos[1] + .6, i.pos[2]))
+                if i.kind == "O" and gp.is_drop(i) and i.num("Distance") > 0:
+                    e = gp.drop_end(i)
+                    m.append(("O", i.name, "end"))
+                    c.append((e[0], i.pos[1], e[1]))
         for a in self.g.areas:
             if a.layer in (self.lid, 1):
                 for k, p in enumerate(a.pts):
@@ -693,12 +784,17 @@ class GameTools(Ext):
                 self.sel = n
                 if n:
                     self.mv = {"before": self.state(), "px": QPointF(self.view._last), "at": (x, z), "q": self._get(), "on": False}
+                    if n[0] == "O" and gp.is_drop(self.mv["q"]):
+                        self.mv["over"] = self._over(self.mv["q"])
             self.draw()
             return
         l = self._need_layer()
         if t == "gparea":
             self.pts.append((x, z))
             self.draw((x, z))
+            return
+        if t == "gpdrop":
+            self._drop(l, x, z)
             return
         before, F = self.state(), self.owner(x, z)
         if t == "gpflag":
@@ -712,6 +808,8 @@ class GameTools(Ext):
             v = self._car()
             if not v:
                 return
+            if v.lower() == gp.CACHE and gp.mains(self.g.of(self.lid, "C"))[1]:
+                F = gp.mains(self.g.of(self.lid, "C"))[1][0]           # caches belong to the base of team 1, wherever they lie
             s = int(self.n_delay.value() * 60)
             new = gp.new_spawner(self.g, self.lv, l, F, v, x, z, 0, (s, s), self.n_start.isChecked())
         else:
@@ -722,6 +820,25 @@ class GameTools(Ext):
         self._fill_layers(l.id)
         if t != "gpflag":
             self.say("Belongs to: {0}".format(self.short(F)))
+
+    def _drop(self, l, x, z):
+        t, h = self.d_team.currentIndex() + 1, self.lv.half
+        base = next(iter(gp.mains(self.g.of(self.lid, "C"))[t]), None)
+        if base is None:
+            self.say(f"First place the main base of team {t}. The planes belong to it")
+            return
+        p = tuple(float(np.clip(v, -h, h)) for v in (x, z))
+        if not self.pts:
+            self.pts = [p]
+            self.draw(p)
+            return
+        if math.dist(self.pts[0], p) < 100:
+            self.say("The planes have to fly at least 100 m")
+            return
+        i = gp.new_drop(self.g, self.lv, l, base, self.pts[0], p, int(self.d_planes.value()), int(self.d_every.value()), self.d_above.value())
+        self.pts, self.sel = [], ("O", i.name)
+        self.change(replace(self.g, items=self.g.items + (i,)))
+        self._fill_layers(l.id)
 
     def drag(self, x, z, dt):
         m, q = self.mv, self._get()
@@ -741,6 +858,17 @@ class GameTools(Ext):
             p = tuple(round(float(np.clip(v, -h, h)), 3) for v in (x, z))
             self._put(replace(o, pts=o.pts[:k] + (p,) + o.pts[k + 1:]))
         else:
+            if o.kind == "O" and gp.is_drop(o) and o.num("Distance") > 0:
+                a, b, d = (o.pos[0], o.pos[2]), gp.drop_end(o), (x - m["at"][0], z - m["at"][1])
+                put = lambda q: tuple(float(np.clip(v + w, -self.lv.half, self.lv.half)) for v, w in zip(q, d))
+                if len(self.sel) > 2:
+                    a, b = a, put(b)
+                else:
+                    a, b = put(a), put(b)
+                if math.dist(a, b) >= 100:
+                    self._put(gp.aim_drop(o, self.lv, a, b, m["over"]))
+                self.draw((x, z))
+                return
             nx, nz = o.pos[0] + x - m["at"][0], o.pos[2] + z - m["at"][1]
             y = o.pos[1] + float(self.lv.height_at(nx, nz)) - float(self.lv.height_at(o.pos[0], o.pos[2]))
             self._put(replace(o, pos=(round(nx, 3), round(y, 3), round(nz, 3))))
