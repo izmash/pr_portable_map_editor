@@ -1,6 +1,17 @@
 {
  "history": [
   {
+   "version": "2.7.0",
+   "changes": [
+    "Baking lightmaps: Finish > Bake shadows makes the shadows of terrain and objects on the graphics card and packs them into atlases. You see them in the 3D view first, and the files change only when you save them. Lamps inside buildings and the surroundings of the map are not baked.",
+    "Shadows of the sun drawn live in the 3D view, without baking (Shift+F8).",
+    "Profiler (Ctrl+P): the heaviest objects and textures, an estimate for the place where you stand, a map of heavy places and hints.",
+    "Pack for players: makes the archives of a finished map, together with the custom objects it uses.",
+    "Parachute drop in Gameplay, and Fix names and settings, which corrects flag names and spawn points by the PR guide. The minimap opens with the view from above.",
+    "Not checked in the game yet, so start with a copy of your map."
+   ]
+  },
+  {
    "version": "2.6.0",
    "changes": [
     "View distance in Finish > Sky, sun, fog and water. The window warns when the fog ends behind it, because then you see where the terrain ends.",

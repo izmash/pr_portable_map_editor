@@ -1,6 +1,25 @@
 {
  "historia": [
   {
+   "wersja": "2.7.0",
+   "pl": [
+    "Wypalanie cieni: Finish > Bake shadows liczy na karcie graficznej cienie terenu i obiektów i pakuje je w atlasy. Najpierw widać je w widoku 3D, a pliki zmieniają się dopiero po zapisaniu. Lampy w budynkach i otoczenie mapy nie są wypalane.",
+    "Cienie słońca na żywo w widoku 3D, bez wypalania (Shift+F8).",
+    "Profiler (Ctrl+P): najcięższe obiekty i tekstury, szacunek dla miejsca, w którym stoisz, mapa ciężkich miejsc i podpowiedzi.",
+    "Pakowanie dla graczy (Pack for players): tworzy archiwa gotowej mapy razem z własnymi obiektami, których używa.",
+    "Zrzut spadochronowy w dziale Gameplay oraz Fix names and settings, które poprawia nazwy flag i punkty odrodzenia według poradnika PR. Minimapa otwiera się z widokiem z góry.",
+    "Nie sprawdzano tego jeszcze w grze, więc zacznij od kopii mapy."
+   ],
+   "en": [
+    "Baking lightmaps: Finish > Bake shadows makes the shadows of terrain and objects on the graphics card and packs them into atlases. You see them in the 3D view first, and the files change only when you save them. Lamps inside buildings and the surroundings of the map are not baked.",
+    "Shadows of the sun drawn live in the 3D view, without baking (Shift+F8).",
+    "Profiler (Ctrl+P): the heaviest objects and textures, an estimate for the place where you stand, a map of heavy places and hints.",
+    "Pack for players: makes the archives of a finished map, together with the custom objects it uses.",
+    "Parachute drop in Gameplay, and Fix names and settings, which corrects flag names and spawn points by the PR guide. The minimap opens with the view from above.",
+    "Not checked in the game yet, so start with a copy of your map."
+   ]
+  },
+  {
    "wersja": "2.6.0",
    "pl": [
     "Zasięg widzenia (View distance) w Finish > Sky, sun, fog and water. Okno ostrzega, gdy mgła kończy się dalej, bo wtedy widać, gdzie urywa się teren.",
@@ -123,77 +142,113 @@
   },
   {
    "wersja": "1.5.0",
-   "pl": ["Obracanie przy stawianiu obiektów: przeciągaj środkowym przyciskiem myszy, a kliknij nim, żeby zmienić oś. Widok przesuwa wtedy Shift + środkowy przycisk.",
-          "Z Ctrl obracanie skacze co 45°, także na okręgach gizma i na kółku myszy.",
-          "Kopiowanie i wklejanie obiektów: Ctrl+C, Ctrl+X i Ctrl+V, także między mapami.",
-          "Kopiowanie położenia i obrotu z jednego obiektu na inne: Ctrl+Shift+C i Ctrl+Shift+V."],
-   "en": ["Rotating while placing objects: drag with the middle mouse button, and click it to change the axis. Shift + middle button then pans the view.",
-          "With Ctrl the rotation jumps by 45°, also on the gizmo rings and the mouse wheel.",
-          "Copying and pasting objects: Ctrl+C, Ctrl+X and Ctrl+V, also between maps.",
-          "Copying the position and rotation of one object to others: Ctrl+Shift+C and Ctrl+Shift+V."]
+   "pl": [
+    "Obracanie przy stawianiu obiektów: przeciągaj środkowym przyciskiem myszy, a kliknij nim, żeby zmienić oś. Widok przesuwa wtedy Shift + środkowy przycisk.",
+    "Z Ctrl obracanie skacze co 45°, także na okręgach gizma i na kółku myszy.",
+    "Kopiowanie i wklejanie obiektów: Ctrl+C, Ctrl+X i Ctrl+V, także między mapami.",
+    "Kopiowanie położenia i obrotu z jednego obiektu na inne: Ctrl+Shift+C i Ctrl+Shift+V."
+   ],
+   "en": [
+    "Rotating while placing objects: drag with the middle mouse button, and click it to change the axis. Shift + middle button then pans the view.",
+    "With Ctrl the rotation jumps by 45°, also on the gizmo rings and the mouse wheel.",
+    "Copying and pasting objects: Ctrl+C, Ctrl+X and Ctrl+V, also between maps.",
+    "Copying the position and rotation of one object to others: Ctrl+Shift+C and Ctrl+Shift+V."
+   ]
   },
   {
    "wersja": "1.4.1",
-   "pl": ["Naprawione: drzewa w podglądzie 3D były wbite w ziemię do połowy pnia. Pliki map były w porządku.",
-          "Naprawione: obiekty stawiane pojedynczo, w rzędzie, pędzlem i z OpenStreetMap mogły stanąć za nisko. Te już postawione popraw przyciskiem Na ziemię.",
-          "Kontrola mapy (Ctrl+K) znajduje obiekty stojące za nisko i nie zgłasza już kabli na słupach jako wiszących."],
-   "en": ["Fixed: trees in the 3D view were sunk to the middle of the trunk. The map files were fine.",
-          "Fixed: objects placed one by one, in a row, with the brush and from OpenStreetMap could end up too low. Fix the ones already placed with the To the ground button.",
-          "Check map (Ctrl+K) finds objects that stand too low and no longer reports cables on poles as hanging."]
+   "pl": [
+    "Naprawione: drzewa w podglądzie 3D były wbite w ziemię do połowy pnia. Pliki map były w porządku.",
+    "Naprawione: obiekty stawiane pojedynczo, w rzędzie, pędzlem i z OpenStreetMap mogły stanąć za nisko. Te już postawione popraw przyciskiem Na ziemię.",
+    "Kontrola mapy (Ctrl+K) znajduje obiekty stojące za nisko i nie zgłasza już kabli na słupach jako wiszących."
+   ],
+   "en": [
+    "Fixed: trees in the 3D view were sunk to the middle of the trunk. The map files were fine.",
+    "Fixed: objects placed one by one, in a row, with the brush and from OpenStreetMap could end up too low. Fix the ones already placed with the To the ground button.",
+    "Check map (Ctrl+K) finds objects that stand too low and no longer reports cables on poles as hanging."
+   ]
   },
   {
    "wersja": "1.4.0",
-   "pl": ["Dym, ogień, mgła i kurz (efekty ambStat) ruszają się w podglądzie 3D i mają obrazki w bibliotece. Wyłącza je Shift+F7.",
-          "Linia słupów: klikasz zakręty, a słupy stają w odstępach pasujących do kabli i kable zaczepiają się o izolatory.",
-          "Rurociąg: rury, kolana i podpory łączą się same wzdłuż narysowanej linii. Istniejącą rurę można przedłużyć."],
-   "en": ["Smoke, fire, mist and dust (ambStat effects) are animated in the 3D view and have pictures in the library. Shift+F7 turns them off.",
-          "Power line: click the corners, and the poles are spaced to fit the cables while the cables attach to the insulators.",
-          "Pipeline: pipes, bends and supports join on their own along the drawn line. An existing pipe can be extended."]
+   "pl": [
+    "Dym, ogień, mgła i kurz (efekty ambStat) ruszają się w podglądzie 3D i mają obrazki w bibliotece. Wyłącza je Shift+F7.",
+    "Linia słupów: klikasz zakręty, a słupy stają w odstępach pasujących do kabli i kable zaczepiają się o izolatory.",
+    "Rurociąg: rury, kolana i podpory łączą się same wzdłuż narysowanej linii. Istniejącą rurę można przedłużyć."
+   ],
+   "en": [
+    "Smoke, fire, mist and dust (ambStat effects) are animated in the 3D view and have pictures in the library. Shift+F7 turns them off.",
+    "Power line: click the corners, and the poles are spaced to fit the cables while the cables attach to the insulators.",
+    "Pipeline: pipes, bends and supports join on their own along the drawn line. An existing pipe can be extended."
+   ]
   },
   {
    "wersja": "1.3.0",
-   "pl": ["Naprawione: na skrzyżowaniach przy zakrętach zostawały kliny obok łuków. Otwórz mapę ze skrzyżowaniami i zapisz ją jeszcze raz.",
-          "Gizmo do obiektów: strzałki przesuwają (Ctrl+1), okręgi obracają (Ctrl+2).",
-          "Dwuklik na obiekcie otwiera okno z dokładnymi wartościami, także dla kilku zaznaczonych.",
-          "Przyciąganie obiektów do siatki (Ctrl+3) i do sąsiednich obiektów (Ctrl+4)."],
-   "en": ["Fixed: junctions at bends left wedges next to the rounded corners. Open a map with junctions and save it again.",
-          "Object gizmo: arrows move (Ctrl+1), rings rotate (Ctrl+2).",
-          "Double-clicking an object opens a window with exact values, also for several selected objects.",
-          "Objects snap to a grid (Ctrl+3) and to neighbouring objects (Ctrl+4)."]
+   "pl": [
+    "Naprawione: na skrzyżowaniach przy zakrętach zostawały kliny obok łuków. Otwórz mapę ze skrzyżowaniami i zapisz ją jeszcze raz.",
+    "Gizmo do obiektów: strzałki przesuwają (Ctrl+1), okręgi obracają (Ctrl+2).",
+    "Dwuklik na obiekcie otwiera okno z dokładnymi wartościami, także dla kilku zaznaczonych.",
+    "Przyciąganie obiektów do siatki (Ctrl+3) i do sąsiednich obiektów (Ctrl+4)."
+   ],
+   "en": [
+    "Fixed: junctions at bends left wedges next to the rounded corners. Open a map with junctions and save it again.",
+    "Object gizmo: arrows move (Ctrl+1), rings rotate (Ctrl+2).",
+    "Double-clicking an object opens a window with exact values, also for several selected objects.",
+    "Objects snap to a grid (Ctrl+3) and to neighbouring objects (Ctrl+4)."
+   ]
   },
   {
    "wersja": "1.2.0",
-   "pl": ["Nowa pusta mapa: równa płaszczyzna od zera, z wybranym rozmiarem, podłożem, wysokością i poziomem wody.",
-          "Obrazki roślin w zestawach drzew i trawy: na liście, w zestawach z innych map, w tabeli roślin i na liście modeli.",
-          "Naprawione: pnie palm, oliwek i części innych drzew były w podglądzie 3D prawie białe."],
-   "en": ["New blank map: a level plain from scratch, with the size, ground, height and water level you choose.",
-          "Plant pictures in tree and grass sets: on the list, in sets from other maps, in the plant table and in the model list.",
-          "Fixed: trunks of palms, olives and some other trees were almost white in the 3D view."]
+   "pl": [
+    "Nowa pusta mapa: równa płaszczyzna od zera, z wybranym rozmiarem, podłożem, wysokością i poziomem wody.",
+    "Obrazki roślin w zestawach drzew i trawy: na liście, w zestawach z innych map, w tabeli roślin i na liście modeli.",
+    "Naprawione: pnie palm, oliwek i części innych drzew były w podglądzie 3D prawie białe."
+   ],
+   "en": [
+    "New blank map: a level plain from scratch, with the size, ground, height and water level you choose.",
+    "Plant pictures in tree and grass sets: on the list, in sets from other maps, in the plant table and in the model list.",
+    "Fixed: trunks of palms, olives and some other trees were almost white in the 3D view."
+   ]
   },
   {
    "wersja": "1.1.0",
-   "pl": ["Naprawione: drogi z lustrzaną teksturą (np. highway, Muttrah) miały w grze rozmazaną połowę. Otwórz mapę z takimi drogami i zapisz ją jeszcze raz.",
-          "Podgląd tekstury przy każdym rodzaju drogi na liście.",
-          "Podgląd nowej mapy pokazuje obszar gry (primary) i otoczenie (secondary) z podziałką w metrach i wysokościami."],
-   "en": ["Fixed: roads with a mirrored texture (e.g. highway, Muttrah) had one half smeared in the game. Open a map with such roads and save it again.",
-          "Texture preview next to every road type on the list.",
-          "The new map preview shows the playable area (primary) and surroundings (secondary) with a scale in metres and heights."]
+   "pl": [
+    "Naprawione: drogi z lustrzaną teksturą (np. highway, Muttrah) miały w grze rozmazaną połowę. Otwórz mapę z takimi drogami i zapisz ją jeszcze raz.",
+    "Podgląd tekstury przy każdym rodzaju drogi na liście.",
+    "Podgląd nowej mapy pokazuje obszar gry (primary) i otoczenie (secondary) z podziałką w metrach i wysokościami."
+   ],
+   "en": [
+    "Fixed: roads with a mirrored texture (e.g. highway, Muttrah) had one half smeared in the game. Open a map with such roads and save it again.",
+    "Texture preview next to every road type on the list.",
+    "The new map preview shows the playable area (primary) and surroundings (secondary) with a scale in metres and heights."
+   ]
   },
   {
    "wersja": "1.0.1",
-   "pl": ["Naprawione: program zamknięty tuż po uruchomieniu kończył się awarią.",
-          "Okop z obiektów: gotowe moduły układane wzdłuż narysowanej linii (wymaga zestawu izmash_pack).",
-          "Niebo w podglądzie 3D i słońce ustawiane tam, gdzie patrzysz.",
-          "Malowanie detalem z kolorem z tekstury albo z własnej palety."],
-   "en": ["Fixed: closing the program right after starting it ended in a crash.",
-          "Trench from objects: ready-made modules laid along a line you draw (needs the izmash_pack set).",
-          "Sky in the 3D view, and the sun placed where you look.",
-          "Detail painting with colour from the texture or from your own palette."]
+   "pl": [
+    "Naprawione: program zamknięty tuż po uruchomieniu kończył się awarią.",
+    "Okop z obiektów: gotowe moduły układane wzdłuż narysowanej linii (wymaga zestawu izmash_pack).",
+    "Niebo w podglądzie 3D i słońce ustawiane tam, gdzie patrzysz.",
+    "Malowanie detalem z kolorem z tekstury albo z własnej palety."
+   ],
+   "en": [
+    "Fixed: closing the program right after starting it ended in a crash.",
+    "Trench from objects: ready-made modules laid along a line you draw (needs the izmash_pack set).",
+    "Sky in the 3D view, and the sun placed where you look.",
+    "Detail painting with colour from the texture or from your own palette."
+   ]
   },
   {
    "wersja": "1.0.0",
-   "pl": ["Program sam sprawdza, czy jest nowsza wersja, i aktualizuje się jednym kliknięciem.", "Angielska wersja językowa.", "Ikona koparki i skrót na pulpit."],
-   "en": ["The program checks for a newer version and updates itself with one click.", "English version.", "Excavator icon and desktop shortcut."]
+   "pl": [
+    "Program sam sprawdza, czy jest nowsza wersja, i aktualizuje się jednym kliknięciem.",
+    "Angielska wersja językowa.",
+    "Ikona koparki i skrót na pulpit."
+   ],
+   "en": [
+    "The program checks for a newer version and updates itself with one click.",
+    "English version.",
+    "Excavator icon and desktop shortcut."
+   ]
   }
  ]
 }
