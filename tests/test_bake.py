@@ -170,6 +170,19 @@ def test_sun_and_water_settings():
     assert abs(int(r.ground[9, 9, 0]) - 64) <= 1 and abs(int(r.ground[9, 9, 1]) - 228) <= 2
 
 
+def test_process_ends_with_the_editor(tmp_path):
+    """The baking process stops when the program that started it is gone."""
+    import pickle, subprocess, sys, time
+    (tmp_path / "job").write_bytes(pickle.dumps({}))
+    root = Path(bake.__file__).resolve().parents[1]
+    code = "import sys, time; from pathlib import Path; from bf2map import bake; bake.work = lambda j, say: time.sleep(60); bake.main(Path(sys.argv[1]))"
+    p = subprocess.Popen([sys.executable, "-c", code, str(tmp_path)], cwd=root, stdin=subprocess.PIPE)
+    time.sleep(2)
+    assert p.poll() is None
+    p.stdin.close()
+    assert p.wait(10) == 1 and not (tmp_path / "job").exists()
+
+
 def test_directions():
     s = bake.dome(96)
     assert np.allclose(np.linalg.norm(s, axis=1), 1) and s[:, 1].min() > 0 and np.abs(s.mean(0)[[0, 2]]).max() < .03

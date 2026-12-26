@@ -771,12 +771,15 @@ def work(j: dict, say=lambda s: None) -> Result:
 
 def start(j: dict, say=lambda s: None, stop=lambda: False) -> Result:
     """Bakes in another process: whatever happens to the graphics driver there, the editor and its 3D view stay alive."""
-    d = Path(tempfile.mkdtemp(prefix="bake_"))
+    for old in Path(tempfile.gettempdir()).glob("bf2pme_bake_*"):                     # left by an editor that did not close properly
+        if time.time() - old.stat().st_mtime > 86400:
+            shutil.rmtree(old, ignore_errors=True)
+    d = Path(tempfile.mkdtemp(prefix="bf2pme_bake_"))
     p = None
     try:
         with open(d / "job", "wb") as f:
             pickle.dump(j, f, 5)
-        p = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "bf2map.bake", str(d)], cwd=Path(__file__).resolve().parents[1], stdin=subprocess.DEVNULL,
+        p = subprocess.Popen([sys.executable, "-X", "utf8", "-m", "bf2map.bake", str(d)], cwd=Path(__file__).resolve().parents[1], stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0))
         lines, last = queue.Queue(), []
@@ -800,6 +803,8 @@ def start(j: dict, say=lambda s: None, stop=lambda: False) -> Result:
         if p and p.poll() is None:
             p.kill()
             p.wait()
+        if p:
+            p.stdin.close()
         for _ in range(20):                             # Windows lets go of the files a moment later
             shutil.rmtree(d, ignore_errors=True)
             if not d.exists():
@@ -812,6 +817,12 @@ def main(d: Path) -> None:
     with open(d / "job", "rb") as f:
         j = pickle.load(f)
     said = [0.0]
+
+    def alone():                                        # the editor is gone when its end of the pipe closes
+        sys.stdin.buffer.read()
+        shutil.rmtree(d, ignore_errors=True)
+        os._exit(1)
+    threading.Thread(target=alone, daemon=True).start()
 
     def say(s):
         if time.monotonic() - said[0] > .1:
