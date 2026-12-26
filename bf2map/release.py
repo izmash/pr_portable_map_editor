@@ -260,7 +260,7 @@ def plan(lv: Level) -> Plan:
     if "terrain.con" not in S or not any(re.fullmatch(r"terraindata\w*\.raw", k) for k in C):
         say("The terrain is not compiled. Compile the map first (Ctrl+B)")
     if not any(k.startswith("lightmaps/objects/") for k in C):
-        say("There are no lightmaps of objects, so buildings will have no baked shadows")
+        say("There are no lightmaps of objects, so buildings will have no baked shadows. Finish > Bake shadows makes them")
     if "hud/minimap/ingamemap.dds" not in C:
         say("There is no minimap. Make one in Finish → Minimap")
     if not any(k.endswith(".desc") for k in I):

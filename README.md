@@ -3,7 +3,7 @@
 # PR Portable Map Editor
 
 A standalone Windows program for making Battlefield 2 / Project Reality maps: terrain, roads with junctions, fields, plants, objects,
-gameplay, sky, sounds and minimap. It also compiles the terrain, its textures and the plant atlases. BF2Editor is needed only for lightmaps.
+gameplay, sky, sounds and minimap. It also compiles the terrain, its textures and the plant atlases, and bakes the lightmaps.
 
 ## Download and start
 
@@ -46,7 +46,7 @@ Versions up to 1.5 used Polish file names. The program renames its own files at 
 9. Sounds, and finally sky, fog and minimap (see below).
 10. **Shadows** (Shift+F8) show how the light will fall, without baking. **Profiler** (Ctrl+P) shows what costs the most frames.
 11. **Check map** on the top bar (Ctrl+K): hanging and buried objects, buildings on roads, flag errors, missing sounds.
-12. **Ctrl+S** saves the map and compiles it for the game (see below). Lightmaps are made in BF2Editor or Blender.
+12. **Ctrl+S** saves the map and compiles it for the game (see below). The shadows in the game are made in **Finish > Bake shadows** (see below).
 13. **Finish > Pack for players** makes the archives of the finished map (see below).
 
 Controls are described in the program under F12.
@@ -60,7 +60,7 @@ Controls are described in the program under F12.
 - **“Whole map”** at the bottom of the panel holds commands for the entire map, e.g. roads from OpenStreetMap. They are in the Map menu too.
 - **Top**: save (orange when there are unsaved changes), undo, view switches, map check and minimap.
 - **Ctrl+F** finds a tool by name or word, e.g. “elevator”, “forest”, “spawn”.
-- **Finish** leads you step by step through completing the map, including what has to be done in BF2Editor.
+- **Finish** leads you step by step through completing the map, from the sky and shadows to the archives for players.
 
 ## Saving and compiling
 
@@ -76,7 +76,7 @@ Controls are described in the program under F12.
 | Overgrowth atlas and collisions | `Overgrowth/OvergrowthAtlas*`, `OvergrowthCollision.con` |
 | Undergrowth atlas | `Undergrowth.dat`, `UndergrowthAtlas*` |
 
-The results were compared with files that BF2Editor compiled for PR maps. Lightmaps are not made here. If a set uses a grass model that your
+The results were compared with files that BF2Editor compiled for PR maps. Lightmaps are baked separately, because it takes longer (see “Baking lightmaps”). If a set uses a grass model that your
 BF2Editor does not have, the old undergrowth files stay and the program says which model is missing.
 
 When a map is opened, the program checks whether the files of the game are older than what was painted, for example after saving in a version
@@ -151,7 +151,7 @@ The 3D view shows the result. The minimap does not use this texture.
 - BF2Editor does not show these junctions, and when saving it may remove `run Junctions.con` from `Init.con`.
   Open the map here afterwards: the program notices this and puts the entry back when you save.
 - **Corner radius** is meant for a right angle. In a sharp fork the point between the roads is rounded more tightly, like a real kerb.
-- **Lightmaps**: junctions take no part in making them, neither in BF2Editor nor in the BF2 add-on for Blender, so they leave no black patches.
+- **Lightmaps**: junctions take no part in making them, neither here, in BF2Editor nor in the BF2 add-on for Blender, so they leave no black patches.
   BF2Editor does not load them, because `Junctions.con` stands only in the part of `Init.con` for the game. If the entry ever gets into the part
   for BF2Editor, the program warns you and saving moves it back.
 - Saving rebuilds the meshes made by older versions of the program, and says so when the map is opened.
@@ -256,7 +256,7 @@ faction in AAS Alt.
 
 The objects are saved to a separate file, e.g. `StaticObjects_aas32.con`, which `Init_aas32.con` loads only in this mode. That is how PR maps
 do it (`Factions/setLayerMode.tweak`). A layer can add objects, but it cannot remove those that stand in all modes.
-Lightmaps of such objects also have to be calculated in BF2Editor.
+Baking gives such objects their own lightmaps. They throw shadows only on objects of the same layer, because the terrain is shared by all modes.
 
 ### Smoke and fire
 
@@ -338,7 +338,7 @@ For all sets:
 ## Sky, fog and water
 
 **Finish > Sky, sun, fog and water**. All settings can be taken from another PR map. F8 turns on the in-game sky, light and fog
-outside this window too. After changing the sun recalculate the lightmaps in BF2Editor.
+outside this window too. After changing the sun bake the lightmaps again.
 
 - **Sun where I look** puts the sun at the cross in the middle of the 3D view. The right mouse button turns the view.
   **Show the sun** turns the view towards it.
@@ -359,9 +359,37 @@ outside this window too. After changing the sun recalculate the lightmaps in BF2
 
 - A quick preview of what the lightmaps will look like: the graphics card draws the shadows of terrain, buildings and trees live, from the
   sun set for the map. They follow every change at once. It costs about 1 ms a frame, and nothing when turned off.
-- Crops throw no shadows, only receive them. The same holds for baking: BF2Editor and the Blender tools do not load the fields of this program.
+- Crops throw no shadows, only receive them. The same holds for baking, here and in BF2Editor or Blender.
 - Shadows are sharp near the camera and coarser up to about 700 m away. Reflected light and darker corners are not shown.
-- Nothing is saved: the game uses lightmaps, and those still have to be baked in BF2Editor or in Blender with BF2 tools.
+- Nothing is saved: the game uses lightmaps, which are baked separately.
+
+### Baking lightmaps
+
+**Finish > Bake shadows** counts the shadows for the game on the graphics card. Do it when terrain, buildings, trees and the sun are ready.
+
+1. Choose what to bake and press **Bake**. You can go on working meanwhile, or press **Stop**. A 2 km map with 9000 objects takes about 1 to 3
+   minutes on a Radeon RX 6800. A slower card needs more time; start with **Quick look**.
+2. The result appears in the 3D view at once. **View > Baked lightmaps** (Ctrl+F8) turns it on and off, also for the lightmaps already in the map.
+3. If it looks right, press **Save into the map**. Only then do the files change. The old ones go to the backups.
+
+| File | Contents |
+|---|---|
+| `Lightmaps/tx##x##.dds` | terrain: green the sun, blue the sky, red the depth of water |
+| `Lightmaps/Objects/LightmapAtlas*.dds` | objects: green the sun, blue the sky, red lamps (empty) |
+| `Lightmaps/Objects/LightmapAtlas.tai` | where the lightmap of each object lies in the atlases |
+
+All pictures are DXT1 with mipmaps. Every version of a model for further away gets its own lightmap, and so do wrecks.
+
+- **One tile of terrain**: automatic gives two pixels a metre, as in Rhino's guide “Advanced 3DsMax Lightmapping” from the PR forum. Tiles of plain sea
+  are saved as 8 × 8 pixels.
+- **Size for objects**: automatic starts from the sizes set in the models (`.samples`) and makes small things smaller, until all fit in 40 atlases.
+- **Light in closed places** brightens interiors. **Strength of the sun** above 1 suits very sunny maps. **Water is clear down to** sets how deep the bottom is seen.
+- Shadows are thrown by terrain, objects and overgrowth, and light passes between leaves. Crops, roads and junctions throw none.
+- **The surroundings are not baked.** They throw shadows on the map, but their own light stays as it was (`Editor/Lightmaps/tx_s*.dds`).
+- **Lamps are not baked.** Light of lamps inside buildings from an earlier baking in BF2Editor, 3ds Max or Blender disappears.
+- Baking runs in a separate process, so a failure of the graphics driver there does not close the editor.
+- Compared with the lightmaps BF2Editor made for `muttrah_city_2`: names, places and rotation agree, the correlation of sunlight is 0.97 on the terrain and
+  0.90 for a typical object. The light of the sky differs more, because every map had its own settings. It has not been checked in the game.
 
 ## Reflections (environment maps)
 
@@ -442,6 +470,7 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - objects: `StaticObjects.con`, of one mode: `StaticObjects_<mode>.con` and `Init_<mode>.con`
 - moving objects: `TriggerableTemplates.con`, `Triggerables.con`, `objects/staticobjects/moving/`, `Editor/bf2pme_moving.json`, sounds in `common/sound`
 - gameplay: `Editor/GamePlayObjects.con`, `Editor/Layer.con`, `GameModes/*/*/GamePlayObjects.con`, `Info/<map>.desc`, `Init.con`
+- lightmaps: `Lightmaps/tx*.dds`, `Lightmaps/Objects/LightmapAtlas*.dds` and `.tai`, only from the baking window
 - reflections: `Envmaps/*.dds`, `Envmaps/EnvironmentMapInfo.emi`
 - sky, water and wind: `Sky.con`, `Water.con`, `tmp.con`; view distance and texture suffix: `Init.con`; sounds: `AmbientObjects.con`
 - minimap: `Hud/Minimap/*.dds`, `Editor/minimap.dds`

@@ -28,6 +28,7 @@ float soft(sampler2DShadow m, vec3 q){
   for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) s += textureLod(m, vec3(q.xy + vec2(i, j) * d, q.z), 0.0);
   return s / 9.0;
 }
+uniform int baked;                                     // lightmaps instead of light counted live
 float sunlit(vec3 p, vec3 N){                          // 0 in the shadow, 1 in the sun
   if (shadows == 0) return 1.0;
   if (dot(N, shade_dir) < 0.0) N = -N;
@@ -54,7 +55,7 @@ uniform sampler2D w1, w2; uniform sampler2DArray dmap; uniform int has_detail; u
 uniform float tiling[6]; uniform vec3 side[6];
 uniform sampler2D gmap; uniform int growth; uniform vec3 pal[16];
 uniform vec3 sun_dir, sun_col, sky_col, fog_col, fog;
-uniform float overlay; uniform vec3 far_pal[3];            // where which detail lies
+uniform sampler2D bmap; uniform float overlay; uniform vec3 far_pal[3];            // where which detail lies
 uniform sampler2D smap, ltex; uniform int low_on, far_brush; uniform vec3 far_tile; uniform float low_type[6];
 uniform vec3 brush; uniform float hard; uniform int show_brush, grid, primary; uniform vec2 hrange; uniform vec3 eye;
 """ + _SHADE + """vec3 detail(vec2 p, vec3 N){
@@ -86,6 +87,7 @@ void main(){
   vec2 uv = (p * (n - 1.0) + 0.5) / n; float d = 1.0 / n;
   vec3 N = normalize(vec3(H(uv - vec2(d,0)) - H(uv + vec2(d,0)), 2.0 * step_m, H(uv - vec2(0,d)) - H(uv + vec2(0,d))));
   vec3 light = 0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0) * sunlit(wp, N);
+  if (baked == 1 && primary == 1) { vec2 q = texture(bmap, p).rg; light = 0.48 * sky_col * q.y + 0.88 * sun_col * q.x; }
   vec3 c = texture(cmap, p).rgb;
   float dist = length(wp - eye);
   if (primary == 0 && mode < 2) {
@@ -192,7 +194,7 @@ void main(){
   frag = vec4(mix(mix(c.rgb * shade, vec3(1.0, 0.75, 0.2), sel * 0.25), fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0), k); }"""
 # Trawa jak w Undergrowth.fx: kolor z terenu pod kępą, podstawa na ziemi, a na końcu zasięgu kępy maleją do zera.
 _GVS = """#version 330
-uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, range; uniform vec3 eye, sun_dir, sun_col, sky_col;
+uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, range; uniform vec3 eye, sun_dir, sun_col, sky_col; uniform sampler2D bmap;
 uniform float time, sway;
 in vec3 pos; in vec2 uv; in float bend; in vec4 inst; in vec3 more; out vec2 t, p; out vec3 wp, light; flat out float own;
 """ + _SHADE + _GUST + """float H(vec2 w){ float n = float(textureSize(hmap, 0).x); return texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r; }
@@ -211,7 +213,8 @@ void main(){
   wp = vec3(w.x, h + more.y + blade * grow, w.y); gl_Position = grow > 0.0 ? mvp * vec4(wp, 1) : vec4(2, 2, 2, 1);
   vec3 N = normalize(vec3(H(w - vec2(1, 0)) - H(w + vec2(1, 0)), 2.0, H(w - vec2(0, 1)) - H(w + vec2(0, 1))));
   light = (0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0) * sunlit(wp, N)) * shade;
-  t = uv; p = (w0 + half_size) / (2.0 * half_size); own = more.x;
+  p = (w0 + half_size) / (2.0 * half_size); if (baked == 1) { vec2 k = textureLod(bmap, p, 0.0).rg; light = (0.48 * sky_col * k.y + 0.88 * sun_col * k.x) * shade; }
+  t = uv; own = more.x;
 }"""
 _GFS = """#version 330
 uniform sampler2D tex, cmap; uniform vec3 fog_col, fog, eye; in vec2 t, p; in vec3 wp, light; flat in float own; out vec4 frag;
@@ -229,32 +232,35 @@ void main(){
   gl_Position = mvp * vec4(wp, 1); t = uv; a = alpha; if (max(abs(pos.x), abs(pos.y)) > half_size) a = 0.0;
 }"""
 _RFS = """#version 330
-uniform sampler2D t0, t1; uniform vec3 fog_col, fog, eye; uniform float blend; uniform int sel; in vec4 t; in float a; in vec3 wp; out vec4 frag;""" + _SHADE + """
+uniform sampler2D bmap; uniform float half_size; uniform sampler2D t0, t1; uniform vec3 fog_col, fog, eye; uniform float blend; uniform int sel; in vec4 t; in float a; in vec3 wp; out vec4 frag;""" + _SHADE + """
 void main(){
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp))); if (N.y < 0.0) N = -N;
   float light = 0.45 + 0.75 * max(dot(N, normalize(vec3(0.45, 0.65, -0.61))), 0.0) * sunlit(wp, N);
+  if (baked == 1) { vec2 q = texture(bmap, (wp.xz + half_size) / (2.0 * half_size)).rg; light = 0.45 * q.y + 0.75 * q.x; }
   vec4 c0 = texture(t0, t.xy); vec3 c = mix(texture(t1, t.zw * 0.1).rgb, c0.rgb, blend) * light;   // jak RoadCompiled.fx
   c = mix(mix(c, vec3(1.0, 0.75, 0.2), float(sel) * 0.18), fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0);
   frag = vec4(c, c0.a * clamp(a, 0.0, 1.0));
 }"""
 _OVS = """#version 330
-uniform mat4 mvp; in vec3 pos, nrm; in vec2 uv0, uv1, uv2; in vec4 r0, r1, r2; in float tint;
-out vec2 a, b, d; out vec3 N, wp; flat out float sel;
+uniform mat4 mvp; in vec3 pos, nrm; in vec2 uv0, uv1, uv2, uv3; in vec4 r0, r1, r2, spot; in float tint, sheet;
+out vec2 a, b, d; out vec3 N, wp, lm; flat out float sel;
 """ + _WIND + _GUST + """void main(){
   bool blow = gust.w >= 0.0; vec4 p = vec4(blow ? pos : wind(pos), 1); wp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
   if (blow && girth > 0.0) wp.xz += crown(pos, girth, vec2(r0.w, r2.w));
   N = vec3(dot(r0.xyz, nrm), dot(r1.xyz, nrm), dot(r2.xyz, nrm)); a = uv0; b = uv1; d = uv2; sel = tint;
+  lm = vec3(spot.xy + uv3 * spot.zw, uv3.x < -8.0 ? -9.0 : sheet);
   gl_Position = mvp * vec4(wp, 1);
 }"""
 _OFS = """#version 330
-uniform sampler2D t0, t1, t2; uniform int cut; uniform vec3 sun_col, sky_col, fog_col, fog, eye;
-in vec2 a, b, d; in vec3 N, wp; flat in float sel; out vec4 frag;""" + _SHADE + _LEAF + """
+uniform sampler2D t0, t1, t2; uniform sampler2DArray sheets; uniform int cut; uniform vec3 sun_col, sky_col, fog_col, fog, eye;
+in vec2 a, b, d; in vec3 N, wp, lm; flat in float sel; out vec4 frag;""" + _SHADE + _LEAF + """
 void main(){
   vec4 c = texture(t0, a, cut == 3 ? 1.0 : 0.0), q = texture(t1, b); vec3 e = c.rgb * q.rgb * texture(t2, d).rgb;      // jak RaShaderSTM.fx
   float k = cut == 0 ? 1.0 : cover(cut == 1 ? q.a : cut == 3 ? c.a * dense : c.a, cut == 3 ? 0.25 : 0.4); if (k <= 0.0) discard;
   vec3 n = normalize(N); float s = sunlit(wp, cut == 3 ? vec3(0) : n), l = max(dot(n, sun_dir), 0.0) * s;
+  float o = 1.0; if (baked == 1 && lm.z > -0.5) { vec2 q = texture(sheets, lm).rg; o = q.y; l = max(dot(n, sun_dir), 0.0) * q.x; }
   if (cut == 3) e = leaf(c.rgb, N, s);
-  else { e *= (0.75 + 0.25 * n.y) * 0.85 * sky_col + 1.15 * sun_col * l; e = sqrt(clamp(e, 0.0, 1.0)) * 0.35 + e * 0.75; }
+  else { e *= (0.75 + 0.25 * n.y) * 0.85 * o * sky_col + 1.15 * sun_col * l; e = sqrt(clamp(e, 0.0, 1.0)) * 0.35 + e * 0.75; }
   float dist = length(wp - eye);
   if (sel > 0.5) e = mix(e, sel > 1.5 ? vec3(0.35, 0.8, 1.0) : vec3(1.0, 0.75, 0.2), 0.45);
   frag = vec4(mix(e, fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, dist) : 0.55 * smoothstep(1500.0, 9000.0, dist)), k);
@@ -457,11 +463,51 @@ class View3D(QOpenGLWidget):
         self._wait, self._ready, self._pool = set(), deque(), ThreadPoolExecutor(3)
         self._obj_dirty, self._obj_eye, self._batches = True, None, []
         self.shadows_on, self._shade_use, self._shade_new, self._shade = False, False, 0, []     # live shadows, a counter of changes
+        self.baked_on, self._lights, self._light_tex, self._spots = False, None, None, None       # lightmaps shown on the map
         self.overlay = Overlay(self)
 
     def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self.overlay.setGeometry(self.rect())
+
+    def set_lights(self, lights) -> None:
+        """Lightmaps to show (bake.Lights) or None."""
+        self._lights, self._spots, self._obj_dirty = lights, None, True
+        if self._light_tex:
+            self.makeCurrent()
+            for t in self._light_tex:
+                t.release()
+        self._light_tex = None
+        self.update()
+
+    def _light_textures(self):
+        if self._light_tex is None:
+            g, s = self._lights.ground, self._lights.sheets
+            g = np.full((1, 1, 2), 255, np.uint8) if g is None else g
+            s = s if len(s) else np.full((1, 1, 1, 2), 255, np.uint8)
+            a = self.ctx.texture((g.shape[1], g.shape[0]), 2, np.ascontiguousarray(g).tobytes(), alignment=1)
+            b = self.ctx.texture_array((s.shape[2], s.shape[1], len(s)), 2, np.ascontiguousarray(s).tobytes(), alignment=1)
+            a.build_mipmaps()
+            a.repeat_x = a.repeat_y = b.repeat_x = b.repeat_y = False
+            b.filter = moderngl.LINEAR, moderngl.LINEAR
+            self._light_tex = a, b
+        return self._light_tex
+
+    def _light_spots(self) -> np.ndarray:
+        """(n, 2, 5): where the lightmap of every object lies, for its near and far model. Sheet -9: it has none."""
+        if self._spots is None or self._spots[0] is not self._obj[0] or self._spots[1] is not self._obj[1]:
+            pose, kind, names = self._obj[:3]
+            W, out, lib = self._lights.where, np.tile(np.float32([0, 0, 0, 0, -9]), (len(pose), 2, 1)), self._models and self._models.lib
+            files = [lib.parts(n)[:1] for n in names] if lib else [()] * len(names)
+            stem = [f[0][0].replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0].lower() if f else "" for f in files]
+            for i, (p, k) in enumerate(zip(pose[:, :3].tolist(), kind.tolist())):
+                q = tuple(int(v) for v in p)
+                a = W.get((stem[k], 0, *q))
+                if a:
+                    b = next((W[t] for t in ((stem[k], j, *q) for j in range(6, 0, -1)) if t in W), a)
+                    out[i] = (*a[1:], a[0]), (*b[1:], b[0])
+            self._spots = self._obj[0], self._obj[1], out
+        return self._spots[2]
 
     # ---- obiekty ----
     def set_models(self, models) -> None:
@@ -672,7 +718,7 @@ class View3D(QOpenGLWidget):
                 continue
             self._wait.discard(name)
             out, lo, hi = [], np.full(3, np.inf), np.full(3, -np.inf)
-            ins = [self.ctx.buffer(reserve=52, dynamic=True) for _ in lods]
+            ins = [self.ctx.buffer(reserve=72, dynamic=True) for _ in lods]
             tris = []
             for i, lod in enumerate(lods):
                 parts = []
@@ -682,8 +728,8 @@ class View3D(QOpenGLWidget):
                         tris.append(V[idx, :3].reshape(-1, 3, 3))
                     vb, ib = self.ctx.buffer(V.tobytes()), self.ctx.buffer(idx.tobytes())
                     vao = self.ctx.vertex_array(self.oprog, [
-                        (vb, "3f 3f 2f 2f 2f", "pos", "nrm", "uv0", "uv1", "uv2"),
-                        (ins[i], "4f 4f 4f 1f/i", "r0", "r1", "r2", "tint")], index_buffer=ib, index_element_size=4)
+                        (vb, "3f 3f 2f 2f 2f 2f", "pos", "nrm", "uv0", "uv1", "uv2", "uv3"),
+                        (ins[i], "4f 4f 4f 1f 4f 1f/i", "r0", "r1", "r2", "tint", "spot", "sheet")], index_buffer=ib, index_element_size=4)
                     cut = 3 if alpha == ob.LEAF else (2 if not tex[1] else 1) if alpha else 0
                     hole = {3: 0, 2: 0, 1: 1}.get(cut)         # która tekstura materiału ma dziury
                     parts.append((vao, [self._texture(q, budget, (LEAF_REF if cut == 3 else 0.4) if j == hole and q else 0.0)
@@ -705,7 +751,8 @@ class View3D(QOpenGLWidget):
             ghost, tint = tint is not self._obj[3], np.broadcast_to(np.float32(tint), len(pose))
             d = np.linalg.norm(pose[:, :3] - self.eye, axis=1)
             M = np.concatenate([ob.rotation(*pose[:, 3:6].T), pose[:, :3, None]], 2).reshape(-1, 12)
-            I = np.concatenate([M, tint[:, None]], 1).astype(np.float32)
+            I = np.concatenate([M, tint[:, None], np.tile(np.float32([0, 0, 0, 0, -9]), (len(pose), 1))], 1).astype(np.float32)
+            L = self._light_spots() if self.baked_on and self._lights is not None and pose is self._obj[0] else None
             order = np.argsort(kind, kind="stable")
             cut = np.searchsorted(kind[order], np.arange(len(names) + 1))
             for k in np.argsort([d[order[a:b]].min() if b > a else 1e9 for a, b in zip(cut[:-1], cut[1:])]):
@@ -721,6 +768,8 @@ class View3D(QOpenGLWidget):
                 if self._all_near:                          # widok z góry: wszystko, prostszym modelem
                     near[:] = not parts[1]
                 for i, s in enumerate((ids[near], ids[~near & (self._all_near | (d[ids] < r * 260))])):
+                    if L is not None:
+                        I[s, 13:] = L[s, i]
                     if len(s) and parts[i]:
                         self._batches.append((parts[i], ins[i], I[s].tobytes(), len(s), r, names[k].lower() in self._crops))
 
@@ -814,6 +863,12 @@ class View3D(QOpenGLWidget):
                      ("tree_sun", e.get("tree_sun", (1.0, .94, .80))), ("tree_amb", e.get("tree_amb", (.90, .90, .80)))):
             if k in P:
                 P[k].value = tuple(map(float, v))
+        if "baked" in P:
+            on = self.baked_on and self._lights is not None and not self._all_near
+            P["baked"].value = int(on and (P is self.oprog or self._lights.ground is not None))
+            if on:
+                a, b = self._light_textures()
+                a.use(12), b.use(13)
         if "shadows" in P:
             P["shadows"].value = int(self._shade_use)
             if self._shade_use:
@@ -859,7 +914,7 @@ class View3D(QOpenGLWidget):
         self.eye, self.env = eye, env
         for i in range(3):
             O[f"t{i}"].value = i + 1
-        I = np.array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0], np.float32).tobytes()
+        I = np.array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, -9], np.float32).tobytes()
         ins[0].orphan(len(I))
         ins[0].write(I)
         self._soft(True)
@@ -995,6 +1050,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._pending.clear()
         self.lines, self.marks, self._road_data, self.labels, self.band = [], [], {}, [], None
         self._tree_data, self.growth, self._growth_dirty = {}, None, True
+        self.set_lights(None)
         if lv:
             y = float(lv.height.max())
             self.eye = np.array([0.0, y + lv.world * 0.35, -lv.world * 0.6])
@@ -1184,7 +1240,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.lprog = c.program(vertex_shader=_LVS, fragment_shader=_LFS)
         self.oprog = c.program(vertex_shader=_OVS, fragment_shader=_OFS)
         self.sprog = c.program(vertex_shader=_SVS, fragment_shader=_SFS)
-        self.svao, self._sky_tex, self._shade = c.vertex_array(self.sprog, []), {}, []
+        self.svao, self._sky_tex, self._shade, self._light_tex = c.vertex_array(self.sprog, []), {}, [], None
         self._kinds, self._otex, self._obj_dirty = {}, {}, True
         self.rprog = c.program(vertex_shader=_RVS, fragment_shader=_RFS)
         self.gprog = c.program(vertex_shader=_GVS, fragment_shader=_GFS)
@@ -1193,6 +1249,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._fx_vao = c.vertex_array(self.pprog, [(self._fx_buf, effects.FORMAT, *({"mix": "mix_", "flat": "flat_"}.get(n, n) for n in effects.NAMES))])
         for P in (self.prog, self.cprog, self.oprog, self.rprog, self.gprog):          # two kinds of samplers must not share a place
             P["near_map"].value, P["far_map"].value = 10, 11
+        self.prog["bmap"].value = self.rprog["bmap"].value = self.gprog["bmap"].value = 12
+        self.oprog["sheets"].value = 13
         self.prog["dmap"].value = 5
         self._grass, self._grass_eye = {}, None
         self.dtex = self.gtex = self.ltex = None

@@ -3,7 +3,7 @@
 
 The sources are the files in the Editor folder and the heights, plants and settings of the level. What was saved but not compiled
 yet is remembered in the map itself (Editor/bf2pme_uncompiled.json), so nothing is lost when the program is closed in between.
-Lightmaps are not made here: they stay a job for BF2Editor.
+Lightmaps are not made here, but in bake.py.
 """
 from __future__ import annotations
 

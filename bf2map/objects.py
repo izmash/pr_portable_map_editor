@@ -862,7 +862,7 @@ class Models:
         return None
 
     def load(self, name: str) -> list[list[tuple]]:
-        """[szczegółowy, uproszczony]: listy (wierzchołki (n, 12), indeksy, (mapa, detal, brud), przezroczystość)."""
+        """[szczegółowy, uproszczony]: listy (wierzchołki (n, 14), indeksy, (mapa, detal, brud), przezroczystość)."""
         lods = [[], []]
         t = self.lib.templates.get(name)
         car = t is not None and t.type == "playercontrolobject"
@@ -881,6 +881,8 @@ class Models:
             if f.lower().endswith(".bundledmesh"):
                 k = m.offset(2)                             # numer ruchomej części
                 part = m.vertices[:, k].copy().view(np.uint8).reshape(-1, 4)[:, 0] if k is not None else None
+            from .bake import light_uv
+            lm = light_uv(m) if part is None and f is whole[0][0] and np.allclose(M, np.eye(4)) else None      # where its lightmap lies
             for i, lod in enumerate((g[0], g[-1])):
                 for t in lod.materials:
                     if not t.inum:
@@ -895,7 +897,8 @@ class Models:
                         idx = tri[np.isin(own[tri], list(rig)).all(1)].reshape(-1)
                     if not len(idx) or idx.max() >= len(v):
                         continue
-                    V = np.zeros((len(v), 12), np.float32)
+                    V = np.zeros((len(v), 14), np.float32)
+                    V[:, 12:14] = v[:, lm:lm + 2] if lm is not None else -9
                     v = np.nan_to_num(v, posinf=0.0, neginf=0.0)      # część modeli PR ma zepsute normalne
                     V[:, :3] = v[:, p:p + 3] @ M[:3, :3].T + M[:3, 3]
                     V[:, 3:6] = v[:, nr:nr + 3] @ M[:3, :3].T if nr is not None else (0, 1, 0)

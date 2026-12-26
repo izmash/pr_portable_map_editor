@@ -328,8 +328,8 @@ class FinishTools(Ext):
                                           "Previous versions of the files go to the backups."),
                  [("Save map", self.win.save), ("Save selected parts…", self.win.save_as_parts),
                   ("Compile everything…", lambda: self.win.save_as_parts(True)), ("Show map folder", self.folder)]),
-                ("Lightmaps in BF2Editor", ("Only the lightmaps are still made there. Calculate them after changing buildings, terrain or "
-                                            "the sun."), []),
+                ("Lightmaps", "The shadows in the game. Bake them after changing buildings, terrain or the sun.",
+                 [("Bake shadows…", self.lightmaps), ("Show or hide baked lightmaps", lambda: self.win.a_baked.trigger())]),
                 ("Once more here", ("If you saved the map in BF2Editor, open it in this program and save it again. BF2Editor may remove "
                                     "the junctions and fields entries from Init.con, and this save restores them."), []),
                 ("Pack for players", ("Makes the archives of a finished PR map, together with the custom objects it uses, ready to copy to "
@@ -354,6 +354,26 @@ class FinishTools(Ext):
         else:
             self.dlg = EnvDialog(self.win)
             self.dlg.show()
+
+    bake_dlg = None
+
+    def stop(self):
+        w = self.bake_dlg and self.bake_dlg.worker
+        if w:
+            w.requestInterruption()
+            w.wait()
+
+    def lightmaps(self):
+        from .ui_bake import BakeDialog
+        if not self.lv:
+            self.say("First open or create a map")
+        elif self.win.ext[0].lib is None:
+            self.say("Object models are still loading")
+        else:
+            if self.bake_dlg is None:
+                self.bake_dlg = BakeDialog(self.win)
+            self.bake_dlg.show()
+            self.bake_dlg.raise_()
 
     def profile(self):
         from .ui_profile import ProfileDialog

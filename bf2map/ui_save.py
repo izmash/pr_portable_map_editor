@@ -68,7 +68,7 @@ class SaveDialog(QDialog):
             C[k].toggled.connect(link)
             link(C[k].isChecked())
         lay.addWidget(QLabel("A new map is always saved whole." if win.new_level else
-                             "Previous versions of the files go to the backups. Lightmaps are still calculated in BF2Editor.", wordWrap=True))
+                             "Previous versions of the files go to the backups. Lightmaps are baked separately, in Finish > Bake shadows.", wordWrap=True))
         b = QDialogButtonBox()
         b.addButton("Save" if not compile_all else "Compile", QDialogButtonBox.AcceptRole)
         b.addButton("Cancel", QDialogButtonBox.RejectRole)

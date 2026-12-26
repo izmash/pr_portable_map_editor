@@ -95,7 +95,7 @@ WORDS = {"raise": "up down hill sculpt surroundings surrounding secondary", "smo
                                                                                                                                                                                                                               "pylon"), "objpipes": "pipe pipes gas oil bend elbow valve",
          "objgroup": "farm set prefab", "gp": "flag vehicle spawn delete", "gpflag": "aas insurgency cp cap base main", "gpcar": "tank crate truck",
          "gpspawn": "spawn respawn", "gparea": "combat area no entry dome", "snd": "ambient", "sndadd": "ambient forest river", "mech": "elevator lift gate",
-         "mechadd": "elevator lift gate door barrier bridge", "mechbtn": "elevator gate switch trigger", "finish": "bf2editor lightmaps compile zip pack release archive profiler performance fps lag draw calls materials memory", "gpdrop": "paradrop plane paratrooper airborne"}
+         "mechadd": "elevator lift gate door barrier bridge", "mechbtn": "elevator gate switch trigger", "finish": "bf2editor lightmaps lightmap bake baking shadows shadow atlas compile zip pack release archive profiler performance fps lag draw calls materials memory", "gpdrop": "paradrop plane paratrooper airborne"}
 
 
 class Worker(QThread):
@@ -867,7 +867,7 @@ class MainWindow(QMainWindow, Saving):
                 "Plants": [("Remove plants from roads and fields", self.clear_growth)],
                 "Objects": [("Place buildings from OpenStreetMap…", O.osm_buildings)],
                 "Sounds": [("Place sounds automatically…", D.auto)],
-                "Finish": [("Sky, sun, fog and water…", S.open), ("Check map…", O.check), ("Profiler…", self.ext[-1].profile), ("Reflections…", self.ext[-1].reflections), ("Minimap…", M.open),
+                "Finish": [("Sky, sun, fog and water…", S.open), ("Check map…", O.check), ("Profiler…", self.ext[-1].profile), ("Reflections…", self.ext[-1].reflections), ("Lightmaps…", self.ext[-1].lightmaps), ("Minimap…", M.open),
                            ("Pack map for the game…", self.ext[-1].pack)]}
 
     def _build_menu(self):
@@ -943,6 +943,8 @@ class MainWindow(QMainWindow, Saving):
         self.a_sound = act(m, "Ambient sounds", self.ext[4].hear, "M", on=False)
         self.a_shade = act(m, "Shadows of the sun (preview only)", self._shade_toggled, "Shift+F8", on=False)
         self.a_shade.setToolTip("Quick shadows drawn live, without baking lightmaps. They are not saved in the map.")
+        self.a_baked = act(m, "Baked lightmaps", self._baked_toggled, "Ctrl+F8", on=False)
+        self.a_baked.setToolTip("The shadows the game will show: from the files of the map or from the last baking.")
         S.a_on = act(m, "In-game lighting", S.show_env, "F8", "swiatlo", False)
         a_grid = act(m, "Grid", lambda on: (setattr(self.view, "grid", on), self.view.update()), "G", "siatka", True)
         m.addSeparator()
@@ -2944,7 +2946,31 @@ class MainWindow(QMainWindow, Saving):
             self.ext[2].a_on.setChecked(True)            # the sun of the map, not the plain light of the editor
         self.view.update()
         if on:
-            self.statusBar().showMessage("Shadows are only a preview. Those in the game are lightmaps: bake them in BF2Editor or Blender")
+            self.statusBar().showMessage("Shadows are only a preview. Those in the game are lightmaps: Finish > Lightmaps bakes them")
+
+    def show_lightmaps(self, on: bool) -> None:
+        """Turns the view of lightmaps on or off without reading the files again."""
+        self.a_baked.blockSignals(True)
+        self.a_baked.setChecked(on)
+        self.a_baked.blockSignals(False)
+        self.view.baked_on, self.view._obj_dirty = on, True
+        if on and not self.ext[2].a_on.isChecked():
+            self.ext[2].a_on.setChecked(True)
+        self.view.update()
+
+    def _baked_toggled(self, on: bool) -> None:
+        if not on or self.view._lights is not None or self.lv is None:
+            self.show_lightmaps(on)
+            return
+        from . import bake
+        lv = self.lv
+
+        def ok(r):
+            if lv is self.lv and r is not None:
+                self.view.set_lights(r)
+            self.show_lightmaps(lv is self.lv and r is not None)
+            self.statusBar().showMessage("Lightmaps from the files of the map. They do not follow later changes" if r else "This map has no lightmaps yet. Finish > Lightmaps bakes them")
+        self._run("Reading lightmaps…", lambda say: bake.read(lv.path), ok)
 
     def _trees_toggled(self, on):
         self.trees_on = on
@@ -3300,7 +3326,7 @@ class MainWindow(QMainWindow, Saving):
              "objects, F8: in-game light and fog, Shift+F8: shadows, F9: grass, Shift+F9: sway, M: ambient sounds, G: grid, T: top view\nC: walk as a soldier where the centre of the "
              "view points. W A S D, mouse, Shift sprint, Space jump, Ctrl crouch, Z prone, Esc ends\nCtrl+Z / Ctrl+Y: undo / "
              "redo\n\nCtrl+S saves what has changed and compiles it for the game. Ctrl+Shift+S: only chosen parts, Ctrl+B: "
-             "compile everything. Lightmaps are still calculated in BF2Editor.\n\n")
+             "compile everything. Finish > Lightmaps bakes the shadows.\n\n")
             + geo.ATTRIBUTION + "\n" + osm.ATTRIBUTION))
 
 
