@@ -6,10 +6,10 @@ import unicodedata
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSize, QStringListModel, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QComboBox, QCompleter, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton,
+    QAbstractSpinBox, QApplication, QComboBox, QCompleter, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton,
     QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from . import updates
@@ -39,6 +39,26 @@ QToolButton#fold:hover {{background: rgba(127, 140, 155, 45);}}
 QLabel#head {{font-size: 17px; font-weight: bold;}}
 QLabel#hint {{color: #a9b2bc;}}
 """
+LIGHT = f"""
+QLabel#hint {{color: #4b545e;}}
+QToolBar QToolButton:checked {{background: {BLUE}; color: white;}}
+QSlider::groove:horizontal {{background: #a4abb3;}}
+QSlider::handle:horizontal {{background: #59626c;}}
+"""
+
+
+def dark() -> bool:
+    """Whether Windows shows programs in the dark theme."""
+    return QApplication.palette().color(QPalette.Window).lightness() < 128
+
+
+def style() -> str:
+    return STYLE + ("" if dark() else LIGHT)
+
+
+def amber() -> str:
+    """Orange that can be read on the present background."""
+    return "#ffb347" if dark() else "#b04e00"
 
 ICONS = {
     "Terrain": "M2 19 L9 7 L13 13 L16 9 L22 19 Z",
@@ -65,10 +85,11 @@ ICONS = {
     "widok": "M2 12 c5 -8 15 -8 20 0 c-5 8 -15 8 -20 0 M12 9 a3 3 0 1 0 .01 0"}
 
 
-def icon(name: str, color: str = "#d5dae0", on: str = "#ffffff") -> QIcon:
-    """Ikona rysowana kreską; po włączeniu przycisku biała, wyłączona przygaszona."""
+def icon(name: str, color: str = "", on: str = "#ffffff") -> QIcon:
+    """Ikona rysowana kreską, jasna albo ciemna zależnie od motywu; po włączeniu przycisku biała, wyłączona przygaszona."""
     out = QIcon()
-    for c, mode, state in ((color, QIcon.Normal, QIcon.Off), (on, QIcon.Normal, QIcon.On), ("#6d737a", QIcon.Disabled, QIcon.Off)):
+    color = color or ("#d5dae0" if dark() else "#262c33")
+    for c, mode, state in ((color, QIcon.Normal, QIcon.Off), (on, QIcon.Normal, QIcon.On), ("#6d737a" if dark() else "#a0a7af", QIcon.Disabled, QIcon.Off)):
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{ICONS[name]}" fill="none" stroke="{c}" '
                'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>')
         px = QPixmap(64, 64)
@@ -127,7 +148,8 @@ class Fold(QWidget):
     def mark(self, on: bool) -> None:
         """Zaznacza, że w środku jest włączone coś, co działa także po zwinięciu."""
         self.head.setText(self.title + ("   ● on" if on else ""))
-        self.head.setStyleSheet("color: #ffb347" if on else "")
+        self.marked = on
+        self.head.setStyleSheet("color: " + amber() if on else "")
 
 
 class Pages(QWidget):
@@ -242,6 +264,7 @@ class StartPage(QWidget):
                 ("nowa", "New blank map", "A level plain that you sculpt from scratch.", win.new_blank),
                 ("otworz", "Open an existing map", "You choose the map folder in levels.", win.open_dialog)):
             b = QPushButton(icon(name), "  " + text)
+            b.setProperty("pic", name)
             b.setIconSize(QSize(26, 26))
             b.setStyleSheet("text-align: left; padding: 10px; font-size: 15px; font-weight: bold")
             b.clicked.connect(lambda _=0, fn=fn: fn())
@@ -266,7 +289,7 @@ class StartPage(QWidget):
             if q:
                 q.deleteLater()
         if not self.win.crops:
-            self.recent.addWidget(QLabel("No Project Reality files found in {0}.".format(self.win.mod), wordWrap=True, styleSheet="color: #ffb347"))
+            self.recent.addWidget(QLabel("No Project Reality files found in {0}.".format(self.win.mod), wordWrap=True, styleSheet="color: " + amber()))
             self.recent.addWidget(QPushButton("Choose the mod folder (mods/pr_repo)…", clicked=lambda: self.win.choose_mod()))
         R = self.win.recent()
         if R:

@@ -17,7 +17,7 @@ out.mkdir(parents=True, exist_ok=True)
 A.SETTINGS, A.BACKUPS = out / "u.json", out / "bk"
 A.SETTINGS.unlink(missing_ok=True)
 q = QApplication([])
-q.setStyle("Fusion"), q.setStyleSheet(A.STYLE)
+q.setStyle("Fusion"), q.setStyleSheet(A.style())
 told = []
 QMessageBox.information = staticmethod(lambda *a: told.append(a[-1]))
 QMessageBox.critical = staticmethod(lambda *a: (print("ERROR", a[-1]), sys.exit(1)))

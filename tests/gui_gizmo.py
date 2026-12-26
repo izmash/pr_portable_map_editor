@@ -17,7 +17,7 @@ out.mkdir(exist_ok=True)
 A.BACKUPS, A.SETTINGS, ui_objects.GROUPS = out / "kopie", out / "settings.json", out / "grupy"
 q = QApplication([])
 q.setStyle("Fusion")
-q.setStyleSheet(A.STYLE)
+q.setStyleSheet(A.style())
 w = A.MainWindow()
 w.resize(1500, 900)
 w.show()

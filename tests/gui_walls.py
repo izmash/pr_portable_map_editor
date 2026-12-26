@@ -13,7 +13,7 @@ L, out = Path(sys.argv[1]), Path(sys.argv[2])
 assert "Project Reality BF2" not in str(L), "Give a copy of the map, not the original"
 out.mkdir(exist_ok=True, parents=True)
 A.SETTINGS, A.BACKUPS, U.GROUPS = out / "s.json", out / "backups", out / "groups"
-q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE)
+q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.style())
 QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 w = A.MainWindow(); w.resize(1600, 950); w.show(); V, T = w.view, w.ext[0]
 X = w.owner["objtrench"]

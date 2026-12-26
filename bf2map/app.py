@@ -19,7 +19,7 @@ from PySide6.QtCore import QPoint, QPointF, QProcess, QSize, QStandardPaths, Qt,
 from PySide6.QtGui import (QAction, QActionGroup, QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPainter, QPalette,
                            QPen, QPixmap, QPolygonF, QShortcut)
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
+    QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDockWidget,
     QDoubleSpinBox, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QVBoxLayout, QWidget)
@@ -36,13 +36,13 @@ from .ui_preview import AreaPreview
 from .ui_roads import BIG, PictureBox, RoadBox, Thumbs
 from .ui_around import LowDetailDialog
 from .ui_gizmo import Gizmo
-from .ui_shell import STYLE, FinishTools, Fold, NoWheel, Pages, Search, StartPage, bold_keys, fit, group, icon
+from .ui_shell import FinishTools, Fold, NoWheel, Pages, Search, StartPage, amber, bold_keys, fit, group, icon, style
 from .ui_palette import Palette
 from .ui_save import Saving
 from .ui_sound import SoundTools
 from .ui_trench import TrenchTools
 from .ui_lines import LineTools
-from .view3d import LAYER_COLORS, View3D
+from .view3d import View3D
 
 ROOT = Path(__file__).resolve().parents[1]
 SETTINGS = ROOT / "settings.json"
@@ -194,7 +194,7 @@ class BlankDialog(QDialog):
         self.sea_on.toggled.connect(self.sea.setEnabled)
         f.addRow(self.sea_on, self.sea)
         note = QLabel("You get a level plain. Add hills, roads and everything else with the tools.", wordWrap=True)
-        note.setStyleSheet("color:gray")
+        note.setObjectName("hint")
         f.addRow(note)
         f.addRow(buttons(self, "Create map"))
         self.name.selectAll()
@@ -295,7 +295,7 @@ class LocationDialog(QDialog):
             self._resized()
             note = QLabel(("Poland: 1 m terrain and orthophoto from Geoportal.\nRest of the world: approx. 10–30 m, Sentinel-2 "
                            "imagery."))
-            note.setStyleSheet("color:gray")
+            note.setObjectName("hint")
             f.addRow("", note)
         f.addRow(buttons(self, "Create map"))
 
@@ -502,7 +502,7 @@ class OsmDialog(QDialog):
         self.replace.setVisible(bool(self.old))
         left.addWidget(self.replace)
         note = QLabel(osm.ATTRIBUTION + ". Credit this source in the map description.", wordWrap=True)
-        note.setStyleSheet("color:gray")
+        note.setObjectName("hint")
         left.addWidget(note)
         left.addStretch(1)
         self.box = buttons(self, "Load roads")
@@ -805,6 +805,7 @@ class MainWindow(QMainWindow, Saving):
             p.setColor(role, QColor("#2f7dd1"))
         p.setColor(QPalette.HighlightedText, QColor("white"))
         QApplication.setPalette(p)
+        QApplication.styleHints().colorSchemeChanged.connect(lambda *_: QTimer.singleShot(0, self.retheme))
         self.cfg = json.loads(SETTINGS.read_text("utf-8")) if SETTINGS.exists() else {}
         self.mod = Path(self.cfg.get("mod", DEFAULT_MOD))
         self.lv, self.history, self.stroke = None, edit.History(), None
@@ -882,6 +883,7 @@ class MainWindow(QMainWindow, Saving):
                 a.setToolTip(f"{text.rstrip('…')} ({key})")
             if pic:
                 a.setIcon(icon(pic))
+                a.setProperty("pic", pic)
             menu.addAction(a)
             return a
         S = self.ext[2]
@@ -918,6 +920,11 @@ class MainWindow(QMainWindow, Saving):
             a = act(m, t, lambda on, i=i: on and self._mode(i), f"F{k + 1}", on=i == 0)
             g.addAction(a)
             modes.append(a)
+        self.a_overlay = act(m, "Colours of detail layers", lambda on: None, "Shift+F3", on=False)
+        try:
+            self.view.set_layer_colors(np.reshape(self.cfg["layer_colors"], (6, 3)))
+        except (KeyError, TypeError, ValueError):
+            pass
         m.addSeparator()
         self.toggles = []
         self.a_trees = act(m, "Trees", self._trees_toggled, "F6", "Plants", True)
@@ -959,6 +966,7 @@ class MainWindow(QMainWindow, Saving):
 
         def drop(text, pic, *acts, menu=None, main=None):
             b = QToolButton(text=text, icon=icon(pic), toolButtonStyle=Qt.ToolButtonTextBesideIcon)
+            b.setProperty("pic", pic)
             if main:
                 b.setPopupMode(QToolButton.MenuButtonPopup)
                 b.clicked.connect(main.trigger)
@@ -985,7 +993,7 @@ class MainWindow(QMainWindow, Saving):
         q = QWidget()
         q.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         bar.addWidget(q)
-        self.map_only = [self.a_save, a_parts, a_comp, self.b_mode, self.a_trees, self.a_grass, a_objs, S.a_on, a_grid, a_top, self.a_walk, *modes, *self.a_whole.values()]
+        self.map_only = [self.a_save, a_parts, a_comp, self.b_mode, self.a_trees, self.a_grass, a_objs, S.a_on, a_grid, a_top, self.a_walk, self.a_overlay, *modes, *self.a_whole.values()]
         self.bar = bar
 
     def _build_panel(self):
@@ -1007,6 +1015,7 @@ class MainWindow(QMainWindow, Saving):
         grp, self.sec_btns = QActionGroup(self), {}
         for i, n in enumerate(self.sections):
             a = QAction(icon(n), n, self, checkable=True)
+            a.setProperty("pic", n)
             a.setShortcut(QKeySequence(str((i + 1) % 10)))
             a.setToolTip("{0}: {1} (key {2})".format(n, ABOUT.get(n, ''), (i + 1) % 10))
             a.triggered.connect(lambda _=0, n=n: self._select_tool(self.last_tool.get(n, self.sections[n][0])))
@@ -1062,6 +1071,19 @@ class MainWindow(QMainWindow, Saving):
         self.layer_list.setIconSize(QSize(38, 30))
         self.layer_list.currentRowChanged.connect(self._layer_changed)
         f.addRow(self.layer_list)
+        row = QHBoxLayout()
+        c = QCheckBox("Show on the map")
+        c.setToolTip("Colours the ground by detail layer, in the colours from the list above (Shift+F3)")
+        c.toggled.connect(self.a_overlay.setChecked), self.a_overlay.toggled.connect(c.setChecked)
+        self.overlay_strength = QSlider(Qt.Horizontal, minimum=10, maximum=100, value=int(self.cfg.get("layer_overlay", 50)))
+        self.overlay_strength.setToolTip("How strongly the colours cover the ground: left see-through, right solid")
+        self.overlay_strength.setEnabled(False)
+        self.overlay_strength.valueChanged.connect(self._overlay), self.overlay_strength.sliderReleased.connect(self._overlay_kept)
+        self.a_overlay.toggled.connect(self._overlay)
+        b = QPushButton("Colour…", clicked=self.layer_color)
+        b.setToolTip("Changes the preview colour of the selected layer. The map itself does not change.")
+        row.addWidget(c), row.addWidget(self.overlay_strength, 1), row.addWidget(b)
+        f.addRow(row)
         self.paint_what = QComboBox()
         self.paint_what.addItems(["Detail and colour", "Detail only", "Colour only"])
         f.addRow("Paint", self.paint_what)
@@ -1555,6 +1577,43 @@ class MainWindow(QMainWindow, Saving):
         self.view.brush_radius, self.view.brush_hard = self.radius.value(), self.hard.value() / 100
         self.view.update()
 
+    def retheme(self):
+        """Icons and colours for the light or the dark theme, also when Windows changes it while the program runs."""
+        QApplication.instance().setStyleSheet(style())
+        for b in (*self.findChildren(QAction), *self.findChildren(QToolButton), *self.findChildren(QPushButton)):
+            if b.property("pic"):
+                b.setIcon(icon(b.property("pic")))
+        for f in self.findChildren(Fold):
+            if getattr(f, "marked", False):
+                f.mark(True)
+        self._star = None                                   # the colour of the save icon
+        self._title()
+
+    def _overlay(self, *_):
+        """Colours of the detail layers over the ground."""
+        self.view.layer_tint = self.overlay_strength.value() / 100 if self.a_overlay.isChecked() else 0.0
+        self.overlay_strength.setEnabled(self.a_overlay.isChecked())
+        self.view.update()
+
+    def _overlay_kept(self):
+        self.cfg["layer_overlay"] = self.overlay_strength.value()
+        self._save_cfg()
+
+    def layer_color(self):
+        """Colour of the selected layer in the preview, kept for all maps."""
+        i = self.layer_list.currentRow()
+        if not self.lv or i < 0:
+            return
+        c = QColorDialog.getColor(QColor(*self.view.layer_colors[i].astype(int).tolist()), self, "Colour of the layer in the preview")
+        if c.isValid():
+            a = self.view.layer_colors.copy()
+            a[i] = c.red(), c.green(), c.blue()
+            self.view.set_layer_colors(a)
+            self.cfg["layer_colors"] = a.astype(int).tolist()
+            self._save_cfg()
+            self._refresh_layers(i)
+            self.a_overlay.setChecked(True)
+
     def _mode(self, i):
         self.view.mode = i
         self.view.update()
@@ -1594,7 +1653,7 @@ class MainWindow(QMainWindow, Saving):
         self.on_layer.addItem("any")
         for i, l in enumerate(lv.layers):
             img = np.asarray(Image.fromarray(self._detail_image(l.detail_name)).resize((60, 60)).convert("RGB")).copy()
-            img = np.concatenate([np.tile(LAYER_COLORS[i].astype(np.uint8), (60, 14, 1)), img], 1)
+            img = np.concatenate([np.tile(self.view.layer_colors[i].astype(np.uint8), (60, 14, 1)), img], 1)
             text = f"{re.sub('(?i)^detail_', '', l.detail_name)}  ({l.material})"
             self.layer_list.addItem(QListWidgetItem(QIcon(pixmap(img, 38)), text))
             self.road_layer.addItem(text), self.dig_layer.addItem(text), self.on_layer.addItem(text)
@@ -1718,7 +1777,7 @@ class MainWindow(QMainWindow, Saving):
         self.a_undo.setEnabled(bool(self.history.undo_stack)), self.a_redo.setEnabled(bool(self.history.redo_stack))
         if bool(star) != getattr(self, "_star", None):       # niezapisane zmiany widać też na pasku
             self._star = bool(star)
-            self.a_save.setIcon(icon("zapisz", "#ffb347" if star else "#d5dae0"))
+            self.a_save.setIcon(icon("zapisz", amber() if star else ""))
         self.start.setVisible(not on)
 
     @property
@@ -1843,12 +1902,12 @@ class MainWindow(QMainWindow, Saving):
         self.junctions = [] if new else junctions.load_state(lv)
         self._road_sync()
         if not new and junctions.hook_missing(lv):
-            lv.warnings.append(("BF2Editor removed the junctions entry from Init.con. Save the map here once more to bring it "
-                                "back."))
+            lv.warnings.append(("The junctions entry in Init.con is missing, BF2Editor may have removed it, or it is outside the part for the game. "
+                                "Save the map here once more to put it right."))
             lv.dirty.add("junctions")
         if not new and junctions.outdated(lv):
             lv.warnings.append(("The junctions on this map have meshes from an older version of the editor, with wedges at "
-                                "bends. Save the map to fix them."))
+                                "bends or sharp forks paved too far. Save the map to fix them."))
             lv.dirty.add("junctions")
         if not new and fields.hook_missing(lv):
             lv.warnings.append("BF2Editor removed the fields entry from Init.con. Save the map here once more to bring it back.")
@@ -3255,7 +3314,7 @@ def main():
     app = QApplication(sys.argv)
     app.setWindowIcon(QIcon(str(ICON)))
     app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
+    app.setStyleSheet(style())
     w = MainWindow()
     w.show()
     w.watch_updates()

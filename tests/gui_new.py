@@ -8,7 +8,7 @@ from bf2map import app as A, gameplay as G, level, minimap as mm, objects as ob,
 
 out = Path(sys.argv[1]); out.mkdir(exist_ok=True); L = out / "levels" / "nowa_mapa"
 A.SETTINGS, A.BACKUPS = out / "u.json", out / "kopie"
-q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE)
+q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.style())
 QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 QMessageBox.critical = staticmethod(lambda *a, **k: sys.exit(f"błąd zapisu: {a[2]}"))
 w = A.MainWindow(); w.show()

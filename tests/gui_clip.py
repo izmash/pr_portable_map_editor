@@ -19,7 +19,7 @@ clip = [""]                                             # bez ruszania prawdziwe
 ui_objects.clip_get, ui_objects.clip_set = lambda: clip[0], lambda t: clip.__setitem__(0, t)
 q = QApplication([])
 q.setStyle("Fusion")
-q.setStyleSheet(A.STYLE)
+q.setStyleSheet(A.style())
 w = A.MainWindow()
 w.resize(1500, 900)
 w.show()

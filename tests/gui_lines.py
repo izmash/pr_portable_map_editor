@@ -11,7 +11,7 @@ from bf2map import app as A, objects as ob, ui_objects, wires as W, pipes as P
 lvl, out = Path(sys.argv[1]), Path(sys.argv[2]); out.mkdir(exist_ok=True)
 A.BACKUPS, A.SETTINGS, ui_objects.GROUPS = out / "kopie", out / "settings.json", out / "grupy"
 QMessageBox.information = staticmethod(lambda *a, **k: None)
-q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE)
+q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.style())
 w = A.MainWindow(); w.resize(1500, 900); w.show()
 V, O, T = w.view, w.ext[0], w.ext[7]
 

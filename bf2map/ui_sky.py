@@ -207,7 +207,7 @@ class SkyDialog(QDialog):
         note = QLabel(("The yellow circle in the 3D view is the sun. It should cover the sun painted on the sky. Clouds do not "
                        "move in the preview and moving water shows only in the game. After changing the sun, compute the "
                        "lightmaps again in BF2Editor. It is not known yet what the wind moves in the game: certainly not the grass."), wordWrap=True)
-        note.setStyleSheet("color:gray")
+        note.setObjectName("hint")
         outer.addWidget(note)
         outer.addWidget(buttons(self, "Apply"))
         self.fill()

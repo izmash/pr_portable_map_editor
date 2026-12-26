@@ -1345,7 +1345,7 @@ class BuildingsDialog(QDialog):
             left.addWidget(c)
         left.addWidget(self.info)
         note = QLabel("Outlines: © OpenStreetMap contributors, ODbL licence. Credit this source in the map description.", wordWrap=True)
-        note.setStyleSheet("color:gray")
+        note.setObjectName("hint")
         left.addWidget(note)
         self.box = buttons(self, "Place buildings")
         self.box.button(QDialogButtonBox.Ok).setEnabled(False)

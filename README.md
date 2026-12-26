@@ -94,6 +94,10 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
 - A slope or height condition limits the brush, e.g. rock only on slopes above 25°.
   The button under the conditions applies the layer to the whole map at once.
 - The detail texture, its size and the in-game surface can be changed for every layer. Ctrl+Z does not undo this change.
+- **Show on the map** under the list of layers (Shift+F3) colours the ground by detail layer, so you see which detail lies where. It is off
+  until you turn it on and works with every tool. The slider sets how see-through the colours are, **Colour** changes the colour of the
+  selected layer: at first red, green, yellow, blue, purple and cyan from the top of the list. The surroundings show their type of ground in the
+  colour of the first layer of that type. None of this is saved to the map.
 - F1 shows colour with detail, F2 colour alone, F3 the layer layout.
 
 ## Surroundings (surrounding terrain)
@@ -105,7 +109,7 @@ The eight tiles around the playable area are shaped and painted with the same to
 - **Terrain > Smooth the surroundings** and **Fit the surroundings to the map edges** work on all of them at once.
 - **Ground > Only in chosen places > Apply to the surroundings** paints them by slope or height, e.g. rock on steep slopes.
 - The game draws no detail textures there. A painted layer leaves its colour and its **Seen from afar** type: smooth, slightly bumpy or rocky.
-  F3 shows the types as black, green and grey. The type is a setting of the layer, under **Change the selected layer on the whole map**.
+  F3 shows the types in the colours of the layers. The type is a setting of the layer, under **Change the selected layer on the whole map**.
 - The surroundings are coarse: on a 2 km map one grid square is 8 m, one pixel of colour 4 m and one step of height usually below 1 m.
 
 ### Low detail texture
@@ -144,7 +148,11 @@ The 3D view shows the result. The minimap does not use this texture.
 - A red point marks a place where the roads no longer meet or there is too little room.
 - BF2Editor does not show these junctions, and when saving it may remove `run Junctions.con` from `Init.con`.
   Open the map here afterwards: the program notices this and puts the entry back when you save.
-- Saving in version 1.3 rebuilds meshes from older versions: bends no longer leave wedges next to the corners.
+- **Corner radius** is meant for a right angle. In a sharp fork the point between the roads is rounded more tightly, like a real kerb.
+- **Lightmaps**: junctions take no part in making them, neither in BF2Editor nor in the BF2 add-on for Blender, so they leave no black patches.
+  BF2Editor does not load them, because `Junctions.con` stands only in the part of `Init.con` for the game. If the entry ever gets into the part
+  for BF2Editor, the program warns you and saving moves it back.
+- Saving rebuilds the meshes made by older versions of the program, and says so when the map is opened.
 
 ### Roads from OpenStreetMap
 

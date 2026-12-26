@@ -19,7 +19,7 @@ from .level import Backup, Level, state_file
 
 STATE_FILE, CON = "Editor/bf2pme_junctions.json", "Junctions.con"
 PREFIX = "junction_"
-VERSION = 2                                     # rośnie, gdy zmienia się sposób liczenia siatek
+VERSION = 3                                     # rośnie, gdy zmienia się sposób liczenia siatek
 FADE = 2.5                                      # metry, na których łata przechodzi w drogę
 
 
@@ -262,8 +262,17 @@ def _corner(a: Arm, b: Arm, gap: float, radius: float, ha: float, hb: float):
     ta, tb = max(ta, 0.0), max(tb, 0.0)
     if ta + 0.8 > a.limit - 0.5 or tb + 0.8 > b.limit - 0.5 or max(ta, tb) > 45:
         raise TooTight
-    leg = min(radius / np.tan(gap / 2), a.limit - 0.5 - ta, b.limit - 0.5 - tb, 40)
-    return ta + max(leg, 0.8), tb + max(leg, 0.8)
+    # The radius is meant for a right angle. A curve that touches both edges would run far up a sharp fork and pave it over,
+    # so there it gets tighter, like a real kerb, and at a wide angle it gets gentler.
+    room = min(a.limit - 0.5 - ta, b.limit - 0.5 - tb, 40)
+    leg = max(min(radius * float(np.clip(1 / np.tan(gap / 2), 0.7, 1)), room), 0.8)
+    if at:                                                          # roads that part slowly: the point between them starts where it is wide enough to see
+        k = np.arange(leg, max(room, leg) + 0.25, 0.5)
+        wide = np.hypot(*(a.edge(ta + k, 1, ha) - b.edge(tb + k, -1, hb)).T) >= min(radius, 1.2)
+        if not wide.any():
+            raise TooTight
+        leg = float(k[wide.argmax()])
+    return ta + leg, tb + leg
 
 
 def _offset(E: np.ndarray, b: float) -> np.ndarray:
@@ -360,7 +369,7 @@ def build(j: Junction, net: Network, nodes=(), templates=None, looks=lambda name
         if la > 0 and lb > 0:
             phi = np.pi - gaps[i]
             k = 4 / 3 * np.tan(phi / 4) / np.tan(phi / 2)
-            la, lb = la * k, lb * k
+            la, lb = min(la * k, chord * 0.6), min(lb * k, chord * 0.6)       # a long handle would make a bump on the road
         else:
             la = lb = chord / 3
         q = np.linspace(0, 1, max(int(chord / 0.8), 6) + 1)[:, None]
@@ -550,17 +559,29 @@ def holes(sh: dict[Junction, Shape]) -> dict[str, list[np.ndarray]]:
 _HOOK = re.compile(r"^[ \t]*run[ \t]+/?(?:Skrzyzowania|Junctions)\.con", re.I | re.M)
 
 
+def _game_part(t: str) -> tuple[int, int]:
+    """Where Init.con keeps the lines that only the game runs: the else part of the BF2Editor condition."""
+    m = re.search(r"^[ \t]*if\s+v_arg1\s*==\s*BF2Editor\b.*?^[ \t]*else\b(.*?)(?=^[ \t]*endif\b)", t, re.I | re.M | re.S)
+    return m.span(1) if m else (0, 0)
+
+
 def hook_missing(lv: Level) -> bool:
-    """BF2Editor pisze Init.con od nowa i gubi wpis o skrzyżowaniach."""
+    """BF2Editor pisze Init.con od nowa i gubi wpis o skrzyżowaniach. The entry may stand only in the part for the game: run in
+    BF2Editor, the junctions would lie over the ground while the lightmaps are made and leave black patches under them."""
     f = lv.path / "Init.con"
-    return state_file(lv.path, CON).exists() and f.exists() and not _HOOK.search(f.read_bytes().decode("latin-1"))
+    if not state_file(lv.path, CON).exists() or not f.exists():
+        return False
+    t = f.read_bytes().decode("latin-1")
+    a, b = _game_part(t)
+    at = [m.start() for m in _HOOK.finditer(t)]
+    return not at or b > 0 and not all(a <= k < b for k in at)
 
 
 def hook(lv: Level, bk: Backup) -> bool:
     f = lv.path / "Init.con"
     if not hook_missing(lv):
         return False
-    t = f.read_bytes().decode("latin-1")
+    t = re.sub(_HOOK.pattern + r"[^\r\n]*(?:\r?\n)?", "", f.read_bytes().decode("latin-1"), flags=re.I | re.M)
     m = re.search(r"^else\b.*?^run\s+CompiledRoads\.con[^\r\n]*", t, re.I | re.M | re.S)
     if not m:
         return False

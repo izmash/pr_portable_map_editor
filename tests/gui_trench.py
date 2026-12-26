@@ -15,7 +15,7 @@ out.mkdir(exist_ok=True)
 A.SETTINGS, A.BACKUPS, U.GROUPS = out / "u.json", out / "kopie", out / "grupy"
 if len(sys.argv) > 3:
     U.CACHE = Path(sys.argv[3])
-q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE)
+q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.style())
 QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 w = A.MainWindow(); w.resize(1600, 950); w.show(); V, T = w.view, w.ext[0]
 X = w.owner["objtrench"]

@@ -12,7 +12,7 @@ L, out = Path(sys.argv[1]), Path(sys.argv[2])
 assert "Project Reality BF2" not in str(L), "Podaj kopię mapy, nie oryginał"
 out.mkdir(exist_ok=True)
 A.SETTINGS, A.BACKUPS = out / "u.json", out / "kopie"; A.SETTINGS.unlink(missing_ok=True)
-q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE)
+q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.style())
 QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
 w = A.MainWindow(); w.resize(1600, 950); w.show(); V = w.view
 

@@ -12,7 +12,7 @@ from bf2map import app as A
 L, out = Path(sys.argv[1]), Path(sys.argv[2]); out.mkdir(exist_ok=True)
 A.SETTINGS, A.BACKUPS = out / "u.json", out / "kopie"
 A.SETTINGS.write_text(json.dumps({"last": str(L)}), "utf-8")
-q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.STYLE)
+q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.style())
 w = A.MainWindow(); w.resize(1500, 900); w.show()
 def spin(s):
     t = time.time()

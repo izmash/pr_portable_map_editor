@@ -18,7 +18,7 @@ out.mkdir(exist_ok=True)
 A.BACKUPS, A.SETTINGS = out / "kopie", out / "settings.json"
 q = QApplication([])
 q.setStyle("Fusion")
-q.setStyleSheet(A.STYLE)
+q.setStyleSheet(A.style())
 QMessageBox.critical = staticmethod(lambda *a, **k: print("BŁĄD:", a[1:]))
 QMessageBox.warning = staticmethod(lambda *a, **k: print("UWAGA:", a[1:]))
 w = A.MainWindow()

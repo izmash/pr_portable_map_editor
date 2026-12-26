@@ -17,8 +17,8 @@ from PySide6.QtWidgets import QWidget
 from . import around, dds, effects, objects as ob, walk
 from .level import SECONDARY, Level
 
-LAYER_COLORS = np.array([[150, 150, 160], [80, 160, 60], [220, 180, 90], [60, 60, 70], [190, 110, 90],
-                         [110, 70, 40]], np.float32)
+# of the detail layers in the preview: red, green, yellow, blue, purple, cyan, far apart so that they show through the ground
+LAYER_COLORS = np.array([[225, 45, 40], [60, 190, 60], [245, 205, 40], [50, 110, 240], [205, 70, 215], [40, 210, 215]], np.float32)
 
 _VS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size; uniform float step_m; uniform int tiles;
@@ -37,6 +37,7 @@ uniform sampler2D w1, w2; uniform sampler2DArray dmap; uniform int has_detail; u
 uniform float tiling[6]; uniform vec3 side[6];
 uniform sampler2D gmap; uniform int growth; uniform vec3 pal[16];
 uniform vec3 sun_dir, sun_col, sky_col, fog_col, fog;
+uniform float overlay; uniform vec3 far_pal[3];            // where which detail lies
 uniform sampler2D smap, ltex; uniform int low_on, far_brush; uniform vec3 far_tile; uniform float low_type[6];
 uniform vec3 brush; uniform float hard; uniform int show_brush, grid, primary; uniform vec2 hrange; uniform vec3 eye;
 vec3 detail(vec2 p, vec3 N){
@@ -72,8 +73,9 @@ void main(){
   float dist = length(wp - eye);
   if (primary == 0 && mode < 2) {
     vec2 s = texture(smap, p).rb;
-    if (mode == 1) c = mix(vec3(.25, .27, .3) * (1.0 - min(s.x + s.y, 1.0)) + vec3(.31, .63, .24) * s.x + vec3(.59, .59, .63) * s.y, c, 0.15);
-    else c *= low_on == 1 ? low(s, N) : 0.8;
+    vec3 o = far_pal[0] * (1.0 - min(s.x + s.y, 1.0)) + far_pal[1] * s.x + far_pal[2] * s.y;
+    if (mode == 1) c = mix(o, c, 0.15);
+    else c = mix(c * (low_on == 1 ? low(s, N) : 0.8), o, overlay);
   } else if (mode == 0) {
     float far = smoothstep(250.0, 900.0, dist);
     vec3 f = vec3(1);
@@ -91,6 +93,7 @@ void main(){
     float s = max((hrange.y - hrange.x) / 25.0, 1.0); s = s > 7.5 ? 10.0 : (s > 3.5 ? 5.0 : (s > 1.5 ? 2.0 : 1.0));
     float q = wp.y / s; c *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 1.5, abs(fract(q - 0.5) - 0.5) / fwidth(q)));
   } else if (mode == 3) c = vec3(0.62);              // 4: sam kolor
+  if (primary == 1 && mode != 1) c = mix(c, texture(lmap, p).rgb, overlay);
   if (primary == 1 && growth == 1) {
     vec2 n = vec2(textureSize(gmap, 0)); int id = int(texelFetch(gmap, ivec2((wp.xz + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5), 0).r * 255.0 + 0.5);
     if (id > 0) c = mix(c, pal[id & 15], 0.5);
@@ -419,6 +422,7 @@ class View3D(QOpenGLWidget):
         self.band = None                                             # ramka zaznaczania: dwa punkty ekranu
         self.gizmo = None                                            # uchwyty zaznaczonych obiektów (ui_gizmo.Gizmo)
         self.far = False                                             # the brush reaches the surroundings
+        self.layer_tint, self.layer_colors = 0.0, LAYER_COLORS.copy()       # 0-1: how strongly the colours of the layers cover the ground
         self._low, self._low_dirty, self.low_on, self.low_types = None, False, True, [0.0] * 6      # low detail texture and its size
         self.sky_clicks = False                                      # klik ponad horyzontem też coś znaczy
         self.env = {"sun_dir": (0.45, 0.65, -0.61), "sun": (0.91, 0.85, 0.72), "sky": (0.97, 0.93, 0.84),
@@ -964,6 +968,18 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     _details_dirty = False
 
+    def set_layer_colors(self, a) -> None:
+        self.layer_colors = np.array(a, np.float32)
+        if self.lv is not None:
+            n = self.lv.color.shape[0]
+            self.invalidate("weights", 0, n, 0, n)
+        self.update()
+
+    def _far_colors(self) -> list[tuple]:
+        """The surroundings know only the type of ground, so each type has the colour of the first layer that leaves it there."""
+        kinds = [int(k) if k in (1, 2) else 0 for k in self.low_types]
+        return [tuple(float(v) / 255 for v in (self.layer_colors[kinds.index(k)] if k in kinds else (64, 69, 77))) for k in range(3)]
+
     def set_low(self, img: np.ndarray | None, tiling=((2.0, 2.0), 16.0)) -> None:
         """Low detail texture (n, n, 3) and its repeats on a terrain tile: on slopes, on flat ground."""
         self._low, self._low_dirty = (img, (*map(float, tiling[0]), float(tiling[1]))), True
@@ -1135,7 +1151,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def _layer_rgb(self, r0, r1, c0, c1) -> np.ndarray:
         w = self.lv.weights[r0:r1:4, c0:c1:4].astype(np.float32) / 255
-        return np.ascontiguousarray((w @ LAYER_COLORS).astype(np.uint8))
+        return np.ascontiguousarray((w @ self.layer_colors).astype(np.uint8))
 
     def _upload_all(self) -> None:
         c, lv = self.ctx, self.lv
@@ -1365,7 +1381,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self._low_dirty:
             self._upload_low()
         u("ltex", 7), u("smap", 8), u("low_on", int(self.low_on and self.ltex is not None)), u("low_type", [float(v) for v in self.low_types])
-        u("far_brush", int(self.far))
+        u("far_brush", int(self.far)), u("overlay", float(self.layer_tint)), u("far_pal", self._far_colors())
         if self.ltex:
             self.ltex.use(7)
             u("far_tile", self._low[1])
@@ -1432,7 +1448,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             return None
         lv, c = self.lv, self.ctx
         keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "objects_on", "_tree_data",
-                                              "_tree_range", "_ghost", "_extra", "low_on", "far")}
+                                              "_tree_range", "_ghost", "_extra", "low_on", "far", "layer_tint")}
         H = lv.half
         M = np.array([[1 / H, 0, 0, 0], [0, 0, 1 / H, 0], [0, -1 / 5000, 0, 0], [0, 0, 0, 1]], float)
         self.makeCurrent()
@@ -1441,7 +1457,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         try:
             none = np.zeros((0, 6)), np.zeros(0, int), []
             self.env = {**self.env, **(light or {}), "fog_on": False}
-            self.grid, self.mode, self.brush_visible, self.growth, self._growth_dirty = False, 0, False, None, True
+            self.grid, self.mode, self.brush_visible, self.growth, self._growth_dirty, self.layer_tint = False, 0, False, None, True, 0.0
             self.objects_on, self._ghost, self._extra, self._tree_range = objects, none, none, 1e9
             self.low_on = self.far = False                     # the minimap keeps the plain colour of the ground
             if not trees:
@@ -1490,14 +1506,14 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.ctx is None or self.lv is None:
             return None
         c = self.ctx
-        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on", "far")}
+        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on", "far", "layer_tint")}
         self.far = False
         self.makeCurrent()
         old = c.detect_framebuffer(self.defaultFramebufferObject())
         out, none = [], (np.zeros((0, 6)), np.zeros(0, int), [])
         try:
             self.env = {**self.env, **(light or {})}
-            self.grid, self.mode, self.brush_visible, self.growth, self._growth_dirty = False, 0, False, None, True
+            self.grid, self.mode, self.brush_visible, self.growth, self._growth_dirty, self.layer_tint = False, 0, False, None, True, 0.0
             self._ghost, self._extra, self.grass_on, self.sway_on, self.effects_on, self.objects_on = none, none, False, False, False, True
             self.eye = np.array(at, float)
             self._obj_dirty = True

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 
 from . import edit, mechanisms as me, objects as ob
 from .ext import Ext
-from .ui_shell import Fold
+from .ui_shell import Fold, amber
 
 HOT, COLD, BTN = (1, .85, .1, 1), (1, .55, .2, 1), (.35, .9, 1, 1)
 LOOKS = [("Box with a switch", "xp1_airtower_elevator_switch"), ("Small button", "xp1_airtower_elevator_button"),
@@ -253,7 +253,7 @@ class MechTools(Ext):
             x, turn = self.box(m), m.kind == me.TURN
             n = sum(m.name.lower() in {t.lower() for t in q.targets} for q in self.g.buttons)
             self.info.setText(f"<b>{m.model or 'model entered by hand in the file'}</b><br>{me.short(m.name)}<br>" +
-                              ("Buttons: {0}".format(n) if n else "<span style='color:#ff9060'>No button yet</span>"))
+                              ("Buttons: {0}".format(n) if n else "<span style='color:" + amber() + "'>No button yet</span>"))
             for q, on in ((self.dir, not turn), (self.dist, not turn), (self.how, turn), (self.hinge, turn), (self.deg, turn),
                           (self.wait, m.cycles > 1)):
                 self.mf.setRowVisible(q, on)

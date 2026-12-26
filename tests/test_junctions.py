@@ -163,3 +163,39 @@ def test_two_in_one_place_and_old_meshes(tmp_path):
     assert [j.x for j in J.load_state(lv)] == [1, 50] and not J.outdated(lv)
     (lv.path / J.CON).write_text("rem *** Skrzyzowania z edytora map ***\nobject.geometry.loadMesh x\n")
     assert J.outdated(lv)
+
+
+@pytest.mark.parametrize("deg", (25, 35, 60, 90))
+def test_sharp_fork_is_not_paved_over(templates, deg):
+    """The point between two roads starts about a radius after their edges part, however sharp the angle."""
+    a = np.radians(deg / 2)
+    ray = lambda s: [(d * np.cos(a), s * d * np.sin(a)) for d in (0, 20, 40, 60)]
+    R = [N("a", "RR_Suburbs_XP2", [(-60, 0), *ray(1)]), N("b", "RR_Suburbs_XP2", ray(-1))]
+    s = J.build(J.Junction(0, 0, 6), J.Network(R, templates), (), templates, looks)
+    t = templates["rr_suburbs_xp2"]
+    part = (t.width / 2 - 0.5) / np.tan(a)                                       # where the visible edges meet, along a road
+    ends = [e for arm, e in zip(s.arms, s.ends) if arm.at(5)[0][0] > 0]
+    assert len(ends) == 2 and max(ends) < part + 8
+    assert min(ends) > part + 2
+
+
+def test_junctions_never_load_in_bf2editor(tmp_path, templates):
+    """In BF2Editor they would lie over the ground while the lightmaps are made."""
+    lv = level.blank(tmp_path / "test_map", 257, 2)
+    newlevel.write_skeleton(lv)
+    bk = level.save(lv, tmp_path / "bk")
+    R = CASES["X"]
+    js, _ = J.find(R, templates)
+    J.export(lv, js, J.shapes(js, R, templates, looks)[0], looks, bk)
+    init = lv.path / "Init.con"
+    good = init.read_bytes().decode()
+    a, b = J._game_part(good)
+    assert not J.hook_missing(lv) and a < good.index("run Junctions.con") < b
+    clean = good.replace("run Junctions.con\r\n", "")
+    for wrong in (clean.replace("run StaticObjects.con BF2Editor", "run StaticObjects.con BF2Editor\r\nrun Junctions.con", 1), "run Junctions.con\r\n" + good,
+                  clean + "\r\nrun /Junctions.con\r\n"):
+        assert wrong != good
+        init.write_bytes(wrong.encode())
+        assert J.hook_missing(lv) and J.hook(lv, bk) and not J.hook_missing(lv)
+        assert init.read_bytes().decode().count("Junctions.con") == 1
+    assert "unctions" not in (lv.path / "StaticObjects.con").read_text("latin-1")
