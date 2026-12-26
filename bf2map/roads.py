@@ -80,8 +80,11 @@ def surface_kind(t: Template) -> tuple[str, ...]:
     return "tarmac", "rock", "gravel"
 
 
-def texture_file(mod: Path, tex: str) -> Path:
-    return Path(mod, tex.replace("\\", "/") + ("" if tex.lower().endswith(".dds") else ".dds"))
+def texture_file(mod: Path, tex: str, suffix: str = "") -> Path:
+    """suffix: the custom texture suffix of the map, used where the texture has such a version."""
+    f = Path(mod, tex.replace("\\", "/") + ("" if tex.lower().endswith(".dds") else ".dds"))
+    v = f.with_name(f"{f.stem}_{suffix}.dds")
+    return v if suffix and v.is_file() else f
 
 
 # ---------------------------------------------------------------- droga

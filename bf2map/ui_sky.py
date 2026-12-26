@@ -1,19 +1,47 @@
 """Okno nieba, słońca, mgły i wody z podglądem na żywo."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor
+import threading
+from dataclasses import replace
+
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout,
     QWidget)
 
 from . import sky as sk
+from . import gameplay as gp
 from .ext import Ext
+from .ui_roads import PictureBox
+from .ui_shell import amber
 
 LIGHT = [("terrain.sunColor", "Sun on terrain"), ("terrain.GIColor", "Shade on terrain"),
          ("Lightmanager.staticSunColor", "Sun on buildings"), ("Lightmanager.staticSkyColor", "Shade on buildings"),
          ("Lightmanager.sunColor", "Sun on soldiers and vehicles"), ("Lightmanager.ambientcolor", "Shade on soldiers and vehicles"),
          ("Lightmanager.treeSunColor", "Sun on trees"), ("Lightmanager.treeAmbientColor", "Shade on trees")]
+
+
+class SkyThumbs:
+    """Pictures of sky or cloud textures. The key is the name of the texture as Sky.con has it."""
+
+    def __init__(self, mod, level, cloud: bool):
+        self.mod, self.level, self.cloud, self.done = mod, level, cloud, {}
+        self.small, self.big = (96, 28), ((420, 210) if cloud else (480, 135))
+
+    def get(self, key, size):
+        if not key:
+            return None
+        if (key, size) not in self.done:
+            f, px = sk.texture(self.mod, self.level, key), None
+            try:
+                a = sk.picture(f, size, self.cloud) if f else None
+            except (OSError, ValueError):
+                a = None
+            if a is not None:
+                px = QPixmap.fromImage(QImage(a.tobytes(), a.shape[1], a.shape[0], a.shape[1] * 3, QImage.Format_RGB888).copy())
+            self.done[key, size] = px
+        return self.done[key, size]
 
 
 class SkyTools(Ext):
@@ -29,6 +57,7 @@ class SkyTools(Ext):
     def show_env(self, on=None):
         self.on = self.on if on is None else on
         if self.lv:
+            self.win.set_suffix(self.look[1])
             self.view.env = {**sk.env(*self.t[:2]), "dome": sk.dome(self.t[0], self.win.mod, self.lv.path)} if self.on and self.t[0] else dict(self.plain)
             self.view.wind = sk.wind(self.t[2])
             self.view.update()
@@ -39,15 +68,27 @@ class SkyTools(Ext):
         self.t = self.saved = r("Sky.con", _SKY), r("Water.con", _WATER), r("tmp.con", "rem Extra settings of this map, run by Init.con\r\n")
         self.show_env()
 
+    # The view distance and the texture suffix stand in Init.con next to the factions, so the gameplay tools keep them
+    @property
+    def look(self) -> tuple[int, str]:
+        s = self.win.ext[1].setup
+        return s.view, s.suffix
+
+    @look.setter
+    def look(self, v: tuple[int, str]):
+        g = self.win.ext[1]
+        g.setup = replace(g.setup, view=int(v[0]), suffix=v[1])
+
     @property
     def dirty(self):
-        return self.t != self.saved
+        s = self.win.ext[1].setup0
+        return self.t != self.saved or self.look != (s.view, s.suffix)
 
     def state(self):
-        return self.t
+        return self.t, self.look
 
     def restore(self, s):
-        self.t = s
+        self.t, self.look = s
         self.show_env()
 
     def save(self, bk):
@@ -56,6 +97,13 @@ class SkyTools(Ext):
             if a != b:
                 bk.keep(p / n).write_bytes(a.replace("\r\n", "\n").replace("\n", "\r\n").encode("latin-1", "replace"))
                 out = " Saved sky, water and wind."
+        g = self.win.ext[1]
+        if self.look != (g.setup0.view, g.setup0.suffix):
+            f, new = p / "Init.con", replace(g.setup0, view=self.look[0], suffix=self.look[1])
+            t = f.read_bytes().decode("latin-1")
+            bk.keep(f).write_bytes(gp.write_setup(t, new).encode("latin-1"))
+            g.setup0 = new
+            out += f" View distance {new.view} m, texture suffix: {new.suffix or 'none'}."
         if self.t[2] != self.saved[2] and (p / "Init.con").exists():
             t = (p / "Init.con").read_bytes().decode("latin-1")
             if sk.hook_tmp(t) != t:
@@ -67,7 +115,7 @@ class SkyTools(Ext):
         if not self.lv:
             self.say("First open or create a map")
             return
-        before, was = self.t, self.on
+        before, was = self.state(), self.on
         self.a_on.setChecked(True)
         d = self.dlg = SkyDialog(self)
 
@@ -77,8 +125,8 @@ class SkyTools(Ext):
             self.dlg, self.view.sun_mark = None, False
             d.watch.stop()
             if not ok:
-                self.t = before
-            elif self.t != before:
+                self.t, self.look = before
+            elif self.state() != before:
                 self.push(before)
             self.a_on.setChecked(was)
             self.show_env(was)
@@ -96,6 +144,8 @@ class SkyTools(Ext):
 
 
 class SkyDialog(QDialog):
+    counted = Signal(object)
+
     def __init__(self, tools: SkyTools):
         from .app import buttons, spin
         super().__init__(tools.win)
@@ -146,20 +196,41 @@ class SkyDialog(QDialog):
             f.addRow(name, self._color(0, key, 1))
         a.addWidget(g)
 
-        g = QGroupBox("Fog and sky")
+        g = QGroupBox("Textures of objects, vehicles and roads")
         f = QFormLayout(g)
+        self.sfx = QComboBox(editable=True, insertPolicy=QComboBox.NoInsert)
+        self.sfx.lineEdit().setPlaceholderText("none")
+        self.sfx.setToolTip("customTextureSuffix in Init.con. With “woodland” the game takes house_c_woodland.dds instead of house_c.dds, "
+                            "but only where the mod has such a file.")
+        f.addRow("Texture suffix", self.sfx)
+        self.sfx_t = QLabel(objectName="hint", wordWrap=True)
+        f.addRow(self.sfx_t)
+        self.counts = None
+        self.counted.connect(self._counted)
+        self._counted(None)
+        a.addWidget(g)
+        threading.Thread(target=self._count, args=(tools.win.mod,), daemon=True).start()
+
+        g = QGroupBox("View distance, fog and sky")
+        f = QFormLayout(g)
+        self.far = spin(0, 100, max(5000, tools.look[0]), 25, 0, " m")
+        self.far.setToolTip("GameLogic.MaximumLevelViewDistance in Init.con: nothing further away is drawn. A mode with its own file, "
+                            "e.g. Init_night.con, can have another one.")
+        f.addRow("View distance", self.far)
         f.addRow("Fog colour", self._color(0, "Renderer.fogColor", 255))
         self.f0, self.f1 = spin(0, 0, 5000, 10, 0, " m"), spin(0, 1, 9000, 25, 0, " m")
         f.addRow("Fog starts at", self.f0)
         f.addRow("Nothing visible from", self.f1)
-        self.view_t = QLabel()
+        self.view_t = QLabel(wordWrap=True)
         f.addRow(self.view_t)
-        self.dome = QComboBox()
-        self.dome.addItems([f"common\\textures\\sky\\{n}" for n in sk.textures(tools.win.mod, "sky")])
+        self.dome, self.cloud = PictureBox(), PictureBox()
+        for c, sub in ((self.dome, "sky"), (self.cloud, "cloud")):
+            c.setIconSize(QSize(64, 19))
+            for n in sk.textures(tools.win.mod, sub):
+                c.addItem(n, f"common\\textures\\{sub}\\{n}")
+            c.set_thumbs(SkyThumbs(tools.win.mod, tools.lv.path, sub == "cloud"))
         self.turn = spin(0, 0, 360, 5, 0, "°")
         self.cloud_on = QCheckBox("Moving clouds")
-        self.cloud = QComboBox()
-        self.cloud.addItems([f"common\\textures\\cloud\\{n}" for n in sk.textures(tools.win.mod, "cloud")])
         f.addRow("Sky texture", self.dome)
         f.addRow("Sky rotation", self.turn)
         f.addRow(self.cloud_on)
@@ -198,6 +269,7 @@ class SkyDialog(QDialog):
         b.addStretch(1)
         g.toggled.connect(self._wind), self.wind_v.valueChanged.connect(self._wind), self.wind_a.valueChanged.connect(self._wind)
         a.addStretch(1)
+        self.far.valueChanged.connect(self._look), self.sfx.currentTextChanged.connect(self._look)
         for w in (self.f0, self.f1, self.turn, self.shine, self.speed, self.sx, self.sy):
             w.valueChanged.connect(self._values)
         for w in (self.dome, self.cloud):
@@ -256,13 +328,15 @@ class SkyDialog(QDialog):
         self._sun_text()
         f = sk.nums(s, "Renderer.fogStartEndAndBase", (100, 750, 0, 1))
         self.f0.setValue(f[0]), self.f1.setValue(f[1])
-        v = self.k.win.ext[1].setup.view
-        self.view_t.setText("Map view distance: {0} m. The fog should end there at the latest.".format(v) if v else "")
+        v, x = self.k.look
+        self.far.setValue(v or 700)
+        self.sfx.setCurrentText(x)
+        self._look_text()
         for c, key in ((self.dome, "Skydome.skyTexture"), (self.cloud, "Skydome.cloudTexture")):
             n = (sk.get(s, key) or "").lower().replace("/", "\\").removesuffix(".dds")
-            if c.findText(n) < 0:
-                c.addItem(n)
-            c.setCurrentIndex(c.findText(n))
+            if c.findData(n) < 0:
+                c.addItem(n, n)
+            c.setCurrentIndex(c.findData(n))
         self.turn.setValue((sk.nums(s, "Skydome.domeRotation", (0,)) or (0,))[0])
         self.cloud_on.setChecked(sk.get(s, "Skydome.hasCloudLayer") == "1")
         self.shine.setValue((sk.nums(w, "renderer.waterSpecularPower", (2,)) or (2,))[0])
@@ -317,11 +391,48 @@ class SkyDialog(QDialog):
         s = upd(s, "Skydome.domeRotation", self.turn.value(), (sk.nums(s, "Skydome.domeRotation", (0,)) or (0,))[0])
         s = upd(s, "Skydome.hasCloudLayer", int(self.cloud_on.isChecked()), int(sk.get(s, "Skydome.hasCloudLayer") == "1"))
         for c, key in ((self.dome, "Skydome.skyTexture"), (self.cloud, "Skydome.cloudTexture")):
-            s = upd(s, key, c.currentText(), (sk.get(s, key) or "").lower().replace("/", "\\").removesuffix(".dds"))
+            s = upd(s, key, c.currentData(), (sk.get(s, key) or "").lower().replace("/", "\\").removesuffix(".dds"))
         w = upd(w, "renderer.waterSpecularPower", self.shine.value(), (sk.nums(w, "renderer.waterSpecularPower", (2,)) or (2,))[0])
         w = upd(w, "renderer.waterAnimSpeed", self.speed.value(), (sk.nums(w, "renderer.waterAnimSpeed", (100,)) or (100,))[0])
         w = upd(w, "renderer.waterScroll", (self.sx.value(), self.sy.value()), sk.nums(w, "renderer.waterScroll", (0, 0)))
         self._store(0, s), self._store(1, w)
+        self._look_text()
+
+    def _look(self, *_):
+        if not self.busy:
+            x = "".join(c for c in self.sfx.currentText().split(" ")[0] if c.isalnum() or c == "_")
+            v = int(self.far.value())
+            old = self.k.look
+            self.k.look = v if old[0] or v != 700 else 0, old[1] if x.lower() == old[1].lower() else x
+            self.k.show_env()
+            self._look_text()
+
+    def _look_text(self):
+        far, x = int(self.far.value()), self.k.look[1].lower()
+        late = self.f1.value() > far * 1.05
+        self.view_t.setText(f"The fog ends {self.f1.value() - far:.0f} m behind the view distance, so you will see where the terrain ends." if late
+                            else "The fog hides the end of the view.")
+        self.view_t.setStyleSheet(f"color: {amber()}" if late else "")
+        n = None if self.counts is None else self.counts.get(x, 0)
+        self.sfx_t.setText("Every texture as it is." if not x else f"Textures with “_{x}” at the end, where there are any." if n is None else
+                           f"{n} textures of the mod have a version with “_{x}”." if n else f"No texture of the mod has a version with “_{x}”.")
+
+    def _count(self, mod):
+        try:
+            n = sk.suffixes(mod)
+            self.counted.emit(n)
+        except (OSError, RuntimeError):                     # the window may be closed by now
+            pass
+
+    def _counted(self, counts):
+        self.counts, was, self.busy = counts, self.busy, True
+        self.sfx.clear()
+        for n in ["", *(counts or ("woodland", "snow"))]:
+            self.sfx.addItem(n)
+        self.sfx.setCurrentText(self.k.look[1])
+        self.busy = was
+        if counts is not None:
+            self._look_text()
 
     def copy(self):
         d = self.maps.currentData()
@@ -332,4 +443,8 @@ class SkyDialog(QDialog):
                     self._store(i, sk.adopt(self.k.t[i], (d / name).read_bytes().decode("latin-1"), n))
             f = d / "tmp.con"
             self._store(2, sk.set_wind(self.k.t[2], sk.wind(f.read_bytes().decode("latin-1")) if f.exists() else None))
+            f = d / "Init.con"                              # the fog of that map fits its view distance. The suffix stays
+            v = gp.read_setup(f.read_bytes().decode("latin-1")).view if f.exists() else 0
+            self.k.look = v or self.k.look[0], self.k.look[1]
+            self.far.setMaximum(max(self.far.maximum(), v))
             self.fill()

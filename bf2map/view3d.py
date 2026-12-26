@@ -452,6 +452,30 @@ class View3D(QOpenGLWidget):
         self._otex, self._obj_dirty = {}, True
         self.update()
 
+    def set_suffix(self, suffix: str) -> None:
+        """Another custom texture suffix of the map: only the textures that have such a version are read again."""
+        m = self._models
+        if m is None or m.suffix == suffix:
+            return
+        was, m.suffix = m.suffix, suffix
+        self._fx_names, self._fx_dirty = [], True
+        if self.ctx is None:
+            return
+        self.makeCurrent()
+        new = {}
+        for k in [k for k in self._otex if k.split("|")[0]]:
+            name, _, ref = k.partition("|")
+            if m.file(name, was) != m.file(name, suffix):
+                old = self._otex.pop(k)
+                new[old] = self._texture(name, [0], float(ref or 0))
+        for parts, *_ in self._kinds.values() if new else ():
+            for lod in parts:
+                for _, tex, _ in lod:
+                    tex[:] = [new.get(t, t) for t in tex]
+        for t in new:
+            t.release()
+        self.update()
+
     def set_objects(self, pose: np.ndarray, kind: np.ndarray, names: list[str], tint: np.ndarray) -> None:
         """pose: (n, 6) x, y, z, yaw, pitch, roll; kind: numer nazwy w names; tint: 1 = zaznaczony."""
         self._obj, self._obj_dirty, self._fx_dirty = (pose, kind, names, tint), True, True
@@ -1287,6 +1311,11 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 b = self.ctx.buffer(np.ascontiguousarray(V, np.float32).tobytes())
                 vao = self.ctx.vertex_array(self.rprog, [(b, "2f 4f 1f 1f", "pos", "uv", "alpha", "high")])
                 self._roads[k] = (vao, b, tri)
+
+    def drop_roads(self) -> None:
+        """Road textures will be read again."""
+        self._road_tex.clear()
+        self.update()
 
     def _road_textures(self, tpl: str):
         if tpl not in self._road_tex:

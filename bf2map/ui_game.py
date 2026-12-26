@@ -840,7 +840,7 @@ class SetupDialog(QDialog):
         self.b = [spin(v, 0, 1000, 5, 0, " per minute") for v in s.bleed]
         f.addRow("Team 1 ticket loss", self.b[0])
         f.addRow("Team 2 ticket loss", self.b[1])
-        self.v = spin(s.view or 700, 100, 3000, 50, 0, " m")
+        self.v = spin(s.view or 700, 100, max(5000, s.view), 25, 0, " m")
         f.addRow("View distance", self.v)
         self.one = None
         if l and len(l.modes) == 1 and len(l.sizes) == 1:
@@ -867,7 +867,7 @@ class SetupDialog(QDialog):
 
     def result_setup(self) -> tuple[gp.Setup, tuple]:
         s = gp.Setup(tuple(map(self._code, self.f)), {k: int(q.value()) for k, q in self.t.items()},
-                     tuple(int(q.value()) for q in self.b), int(self.v.value()))
+                     tuple(int(q.value()) for q in self.b), int(self.v.value()), self.old.suffix)
         s = replace(s, manual=tuple("" if a else m for a, m in zip(s.faction, self.old.manual)))
         M = self.modes
         if self.one:

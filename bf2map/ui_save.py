@@ -19,7 +19,7 @@ PARTS = {"terrain": ("Terrain", "Heights, surroundings and water level"),
          "objects": ("Objects", "Static objects of all modes"),
          "moving": ("Moving objects", "Elevators, gates, doors and buttons"),
          "gameplay": ("Gameplay", "Flags, spawners, combat areas, factions and tickets"),
-         "sky": ("Sky, fog and water", "Light, fog, sky and the look of water"),
+         "sky": ("Sky, fog and water", "Light, fog, sky, view distance, texture suffix and the look of water"),
          "sounds": ("Sounds", "Ambient sounds")}
 COMPILED = {"terrain": ("Compiled terrain", "terraindata.raw: what the game draws and what soldiers walk on"),
             "textures": ("Compiled terrain textures", "Colormaps, Detailmaps and LowDetailmaps"),

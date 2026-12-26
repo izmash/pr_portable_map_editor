@@ -88,6 +88,25 @@ def test_dome_reads_clouds_and_level_textures(tmp_path):
     assert sk.dome("Skydome.skyTexture \n", mod, lvl) is None and sk.dome("Skydome.skyTexture x\\y\n", mod, lvl) is None
 
 
+def test_pictures_of_every_sky_and_cloud():
+    if not (MOD / "common").exists():
+        pytest.skip()
+    for sub, size in (("sky", (480, 135)), ("cloud", (420, 210))):
+        L = [sk.picture(sk.texture(MOD, None, f"common/textures/{sub}/{n}"), size, sub == "cloud") for n in sk.textures(MOD, sub)]
+        assert L and all(a.shape == (size[1], size[0], 3) for a in L) and len({a.tobytes() for a in L}) > len(L) * 0.7
+
+
+def test_suffixes(tmp_path):
+    for i, s in enumerate(("Woodland", "", "none")):
+        (tmp_path / "levels" / str(i)).mkdir(parents=True)
+        (tmp_path / "levels" / str(i) / "Init.con").write_text(f'texturemanager.customTextureSuffix "{s}"\n')
+    d = tmp_path / "objects" / "a" / "textures"
+    d.mkdir(parents=True)
+    for n in ("x_c", "x_c_woodland", "y_woodland", "z", "Z_Woodland"):
+        (d / f"{n}.dds").write_bytes(b"")
+    assert sk.suffixes(tmp_path) == {"woodland": 2}             # y has no plain version, nothing ends with _none
+
+
 def test_wind():
     assert sk.wind("rem nothing\r\n") is None
     s, a = sk.wind("windmanager.globalWindSpeed 0.15\r\nwindmanager.globalWinddirection -20/0/0\r\n")          # as on Dovre Winter

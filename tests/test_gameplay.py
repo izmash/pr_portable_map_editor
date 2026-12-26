@@ -153,6 +153,37 @@ def test_props_keep_editor_order():
     assert bad <= n * 0.05, (bad, n)
 
 
+@pytest.mark.parametrize("nl", ("\n", "\r\n"))
+def test_texture_suffix_and_view_distance(nl):
+    t = nl.join(('if v_arg1 == BF2Editor', 'LevelSettings.CustomTextureSuffix "Woodland"', 'else', 'texturemanager.customTextureSuffix "Woodland"', 'endIf',
+                 'GameLogic.MaximumLevelViewDistance 800', 'if v_arg2 == x', 'texturemanager.customTextureSuffix "fsab"', 'endIf', ''))
+    s = G.read_setup(t)
+    assert s.suffix == "Woodland" and s.view == 800 and G.write_setup(t, s) == t
+    assert G.write_setup(t, replace(s, suffix="woodland")) == t         # the game does not tell them apart
+    u = G.write_setup(t, replace(s, suffix="snow", view=650))
+    assert u == t.replace("Woodland", "snow").replace("800", "650")     # the line of a single mode stays
+    v = G.write_setup(u, replace(s, suffix="", view=650))
+    assert G.read_setup(v).suffix == "" and v.count('Suffix ""') == 2 and G.write_setup(v, replace(s, view=800)) == t
+    bare = "GameLogic.MaximumLevelViewDistance 800" + nl
+    w = G.write_setup(bare, G.Setup(view=800, suffix="snow"))
+    assert G.read_setup(w).suffix == "snow" and w.endswith(bare) and "BF2Editor" in w and G.write_setup(bare, G.read_setup(bare)) == bare
+
+
+def test_suffix_of_every_map():
+    if not MAPS:
+        pytest.skip()
+    n = 0
+    for f in LEVELS.glob("*/Init.con"):
+        t = f.read_bytes().decode("latin-1")
+        s, n = G.read_setup(t), n + 1
+        new = "snow" if s.suffix.lower() != "snow" else "woodland"
+        u = G.write_setup(t, replace(s, suffix=new))
+        assert G.read_setup(u) == replace(s, suffix=new), f
+        a, b = t.replace("\r\n", "\n").split("\n"), u.replace("\r\n", "\n").split("\n")
+        assert len(a) == len(b) and all("texturesuffix" in q.lower() for p, q in zip(a, b) if p != q) or "texturesuffix" not in t.lower(), f
+    assert n > 30
+
+
 def test_setup():
     if not MAPS:
         pytest.skip()

@@ -4,10 +4,14 @@ Lightmanager.sunDirection to kierunek, w którym biegnie światło, więc słoń
 """
 from __future__ import annotations
 
+import os
 import re
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+
+from . import dds
 
 # wartości, które w pliku mają dwa zapisy: dla edytora i dla gry
 PAIRS = {"terrain.sunColor": "LightSettings.TerrainSunColor", "terrain.GIColor": "LightSettings.TerrainSkyColor"}
@@ -136,6 +140,38 @@ def dome(text: str, mod: Path, level: Path | None = None) -> dict | None:
     clouds = [(texture(mod, level, get(text, f"Skydome.cloudTexture{k}")), q) for k, q, i in zip(("", "2"), w, on) if i]
     fade = (nums(text, "Skydome.fadeCloudsDistances", (1000, 1100)) + (1100, 1100))[:2]
     return {"sky": f, "rot": (nums(text, "Skydome.domeRotation", (0,)) or (0,))[0], "clouds": [c for c in clouds if c[0]], "fade": fade}
+
+
+def picture(f: Path, size: tuple[int, int], cloud: bool) -> np.ndarray:
+    """(h, w, 3) for a list. A sky is the whole panorama with the horizon at the bottom, clouds lie on blue as they do in the game."""
+    a = dds.read_small(f, max(size)).astype(np.float32)
+    w, h = size
+    if cloud:                                               # a strip of the tile, not a squeezed one
+        n = max(round(a.shape[1] * h / w), 1)
+        a = np.tile(a, (-(-n // a.shape[0]), 1, 1))[:n]
+        al = np.clip(a[..., 3:] / 255 * 1.6, 0, 1)
+        a = a[..., :3] * al + np.float32([84, 128, 178]) * (1 - al)
+    y, x = (np.arange(h) + 0.5) * a.shape[0] / h, (np.arange(w) + 0.5) * a.shape[1] / w
+    return np.ascontiguousarray(a[y.astype(int)][:, x.astype(int), :3].clip(0, 255).astype(np.uint8))
+
+
+@lru_cache(4)
+def suffixes(mod: Path) -> dict[str, int]:
+    """Custom texture suffixes that PR maps use -> how many textures of the mod have such a version. Takes a second or two."""
+    used = set()
+    for f in (Path(mod) / "levels").glob("*/[Ii]nit.con"):
+        try:
+            used.update(m.lower() for m in re.findall(r'(?im)^[ \t]*texturemanager\.customTextureSuffix[ \t]+"?(\w+)', f.read_text("latin-1")))
+        except OSError:
+            pass
+    count = dict.fromkeys(used, 0)
+    for _, _, files in os.walk(Path(mod) / "objects"):
+        names = {f[:-4].lower() for f in files if f[-4:].lower() == ".dds"}
+        for n in names:
+            for k, c in enumerate(n):
+                if c == "_" and n[k + 1:] in count and n[:k] in names:
+                    count[n[k + 1:]] += 1
+    return dict(sorted(((k, v) for k, v in count.items() if v), key=lambda i: (-i[1], i[0])))
 
 
 def textures(mod: Path, sub: str) -> list[str]:

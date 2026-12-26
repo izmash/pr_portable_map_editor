@@ -599,7 +599,27 @@ class Setup:
     tickets: dict = field(default_factory=dict)         # (rozmiar, drużyna) -> liczba
     bleed: tuple[int, int] = (10, 10)
     view: int = 0
+    suffix: str = ""                                    # "woodland": the game takes x_woodland.dds instead of x.dds where there is one
     manual: tuple[str, str] = field(default=("", ""), compare=False)                  # team names of BF2 written by hand, when there is no PR faction
+
+
+_SUFFIX = re.compile(r'(?im)^([ \t]*texturemanager\.customTextureSuffix[ \t]+)"?([^"\s]*)"?')
+_SUFFIX_ED = re.compile(r'(?im)^([ \t]*LevelSettings\.CustomTextureSuffix[ \t]+)"?([^"\s]*)"?')
+
+
+def _put_suffix(text: str, s: str) -> str:
+    """The first line for the game and the first one for BF2Editor. Later ones stand in conditions of single modes and stay."""
+    if not _SUFFIX.search(text):
+        text = _SUFFIX_ED.sub(lambda m: "rem " + m[0], text)
+        m = re.search(r"(?im)^[ \t]*GameLogic\.MaximumLevelViewDistance", text)
+        if not m and not text.endswith("\n"):
+            text += "\n"
+        at = m.start() if m else len(text)
+        return text[:at] + (f'if v_arg1 == BF2Editor\nLevelSettings.CustomTextureSuffix "{s}"\nelse\n'
+                            f'texturemanager.customTextureSuffix "{s}"\nendIf\n\n') + text[at:]
+    for rx in (_SUFFIX, _SUFFIX_ED):
+        text = rx.sub(lambda m: f'{m[1]}"{s}"', text, count=1)
+    return text
 
 
 def read_setup(text: str) -> Setup:
@@ -608,7 +628,8 @@ def read_setup(text: str) -> Setup:
     T = {(a, int(b)): int(c) for a, b, c in re.findall(r"(?im)^[ \t]*gameLogic\.setDefaultNumberOfTicketsEx[ \t]+(\d+)[ \t]+([12])[ \t]+(\d+)", text)}
     B = dict(re.findall(r"(?im)^[ \t]*gameLogic\.setTicketLossPerMin[ \t]+([12])[ \t]+(\d+)", text))
     v = re.search(r"(?im)^[ \t]*GameLogic\.MaximumLevelViewDistance[ \t]+(\d+)", text)
-    return Setup((F.get("1", ""), F.get("2", "")), T, (int(B.get("1", 10)), int(B.get("2", 10))), int(v[1]) if v else 0,
+    s = _SUFFIX.search(text)
+    return Setup((F.get("1", ""), F.get("2", "")), T, (int(B.get("1", 10)), int(B.get("2", 10))), int(v[1]) if v else 0, s[2] if s else "",
                  tuple("" if F.get(t) else N.get(t, "") for t in "12"))
 
 
@@ -649,4 +670,6 @@ def write_setup(text: str, s: Setup) -> str:
             text = put(text, "gameLogic.setTicketLossPerMin", (t,), s.bleed[t - 1])
     if s.view and s.view != old.view:
         text = put(text, "GameLogic.MaximumLevelViewDistance", (), s.view)
+    if s.suffix.lower() != old.suffix.lower():
+        text = _put_suffix(text, s.suffix)
     return text.replace("\n", nl)

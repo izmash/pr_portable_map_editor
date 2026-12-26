@@ -337,6 +337,13 @@ outside this window too. After changing the sun recalculate the lightmaps in BF2
   **Show the sun** turns the view towards it.
 - The yellow circle is the sun that the light comes from. It should cover the sun painted on the sky. After changing the sky rotation
   or texture, set the sun again.
+- **View distance** (`GameLogic.MaximumLevelViewDistance` in `Init.con`) stands above the fog, and a line below warns when the fog ends behind
+  it. The same value is in **Factions and tickets**. A mode with its own file, e.g. `Init_night.con`, can have another distance, which this
+  window does not change. Taking the settings of another map takes its view distance too.
+- The lists of skies and clouds have pictures, with a big one next to the list. Clouds are shown on blue.
+- **Texture suffix** (`customTextureSuffix` in `Init.con`): with `woodland` the game takes `x_woodland.dds` instead of `x.dds` wherever the mod
+  has such a file. The list has the suffixes used on PR maps, with the number of textures under it, and you can type another one. Objects,
+  vehicles, roads and effects in the 3D view change at once. Lines with a suffix for a single mode stay as they are.
 - The sky is mapped as in `SkyDome.fx` and on the dome mesh of the game. Clouds do not move in the preview.
 - **Wind set on this map** writes `windManager.globalWindSpeed` and `globalWindDirection` to `tmp.con`, as a few PR maps do. It also steers the
   gusts in the preview. What it moves in the game has not been checked. It is not the grass.
@@ -397,7 +404,7 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - moving objects: `TriggerableTemplates.con`, `Triggerables.con`, `objects/staticobjects/moving/`, `Editor/bf2pme_moving.json`, sounds in `common/sound`
 - gameplay: `Editor/GamePlayObjects.con`, `Editor/Layer.con`, `GameModes/*/*/GamePlayObjects.con`, `Info/<map>.desc`, `Init.con`
 - reflections: `Envmaps/*.dds`, `Envmaps/EnvironmentMapInfo.emi`
-- sky, water and wind: `Sky.con`, `Water.con`, `tmp.con`; sounds: `AmbientObjects.con`
+- sky, water and wind: `Sky.con`, `Water.con`, `tmp.con`; view distance and texture suffix: `Init.con`; sounds: `AmbientObjects.con`
 - minimap: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
 - `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, scales in `Heightdata.con` and `Terrain.con`
 - only the changed tiles in `Editor/Colormaps` and `Editor/Detailmaps`; of the surroundings (`tx_s*.dds`) in `Editor/Colormaps` and `Editor/LowDetailmaps`

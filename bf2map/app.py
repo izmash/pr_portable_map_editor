@@ -820,6 +820,7 @@ class MainWindow(QMainWindow, Saving):
         self.junctions: list[junctions.Junction] = []
         self.junc_disk, self._shapes, self._looks, self.junc_sel = {}, {}, {}, None
         self.growth: dict[str, growth.Growth] = {}
+        self.suffix = ""                                    # customTextureSuffix of the open map
         self.forest, self.meshes, self._block, self.trees_on = Forest(), None, {}, True
         self._grown, self._growing = None, False
         self.trees_ready.connect(self._trees_done)
@@ -1452,7 +1453,7 @@ class MainWindow(QMainWindow, Saving):
         self._filling = False
         self.templates = roads.load_templates(self.mod / "objects")
         self.view._road_tex.clear()
-        self.thumbs = Thumbs(self.mod, self.templates)
+        self.thumbs = Thumbs(self.mod, self.templates, self.suffix)
         self.road_type.set_thumbs(self.thumbs)
         self._fill_road_types()
         self._filling = True
@@ -1496,12 +1497,22 @@ class MainWindow(QMainWindow, Saving):
                 self._tex_cache[key] = np.full((512, 512, 3), 128, np.uint8)
         return self._tex_cache[key]
 
-    def _road_images(self, name: str):
+    def set_suffix(self, suffix: str):
+        """Shows the textures the game takes with this custom texture suffix."""
+        suffix = suffix.lower()
+        if suffix != self.suffix:
+            self.suffix = suffix
+            self.view.set_suffix(suffix)
+            self.view.drop_roads()
+            self.thumbs.suffix, self.thumbs.done = suffix, {}
+            self.road_type.redraw(), self.junc_type.redraw()
+
+    def _road_images(self, name: str, shown: bool = True):
         t = self.templates.get(name)
         out = []
         for tex in t.tex if t else (None, None):
             try:
-                out.append(dds.read(roads.texture_file(self.mod, tex)))
+                out.append(dds.read(roads.texture_file(self.mod, tex, self.suffix if shown else "")))
             except (OSError, ValueError, TypeError):
                 out.append(None)
         return (*out, t.blend if t else 1.0)
@@ -1509,7 +1520,7 @@ class MainWindow(QMainWindow, Saving):
     def look(self, name: str) -> junctions.Look:
         """Czysty pasek i marginesy tekstury drogi, liczone raz."""
         if name not in self._looks:
-            self._looks[name] = junctions.look(self._road_images(name)[0], self.templates[name])
+            self._looks[name] = junctions.look(self._road_images(name, False)[0], self.templates[name])
         return self._looks[name]
 
     def _show_tex(self, name, label):

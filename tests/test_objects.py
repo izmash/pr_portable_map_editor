@@ -249,3 +249,18 @@ def test_place_with_bank(lv):
     assert (o.yaw, o.pitch, o.roll) == (20, 90, 15) and abs(o.y - O.rest(lv, o, -1.0) - 0.5) < 2e-3
     flat, bank = O.place(lv, "x", 3, 4, 20, 0, True), O.place(lv, "x", 3, 4, 20, 0, True, bank=(0, 30))
     assert np.allclose(O.rotation(bank.yaw, bank.pitch, bank.roll), O.rotation(flat.yaw, flat.pitch, flat.roll) @ O.rotation(0, 0, 30), atol=1e-4)
+
+
+def test_custom_texture_suffix(tmp_path):
+    """Like the game: name_suffix.dds instead of name.dds, but only where it is there."""
+    d = tmp_path / "objects" / "a" / "textures"
+    d.mkdir(parents=True)
+    for n in ("x_c", "x_c_snow", "y_c"):
+        (d / f"{n}.dds").write_bytes(b"")
+    m = O.Models(None, tmp_path)
+    x, y = "Objects\\a\\textures\\X_c.dds", "objects/a/textures/y_c.dds"
+    assert m.file(x).name.lower() == "x_c.dds" and m.file(x, "Snow").name == "x_c_snow.dds"
+    assert m.file(y, "snow") == m.file(y) and m.file(x, "desert") == m.file(x) and m.file("objects/none.dds", "snow") is None
+    from bf2map import roads
+    assert roads.texture_file(tmp_path, "objects/a/textures/x_c", "snow").name == "x_c_snow.dds"
+    assert roads.texture_file(tmp_path, "objects/a/textures/y_c", "snow").name == "y_c.dds"

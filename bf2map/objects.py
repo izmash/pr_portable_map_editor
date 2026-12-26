@@ -825,26 +825,40 @@ LEAF = 3                                                 # numer materiału liś
 class Models:
     """Siatki i tekstury do karty graficznej. load() można wołać z innego wątku."""
 
-    def __init__(self, lib: Library, mod: Path, level: Path | None = None):
-        self.lib, self.mod, self.level = lib, Path(mod), level
-        self.images: dict[str, np.ndarray | None] = {}
+    def __init__(self, lib: Library, mod: Path, level: Path | None = None, suffix: str = ""):
+        self.lib, self.mod, self.level, self.suffix = lib, Path(mod), level, suffix
+        self.images: dict[Path, np.ndarray | None] = {}
+        self.files: dict[tuple[str, str], Path | None] = {}
 
     def image(self, name: str, limit: int = 256) -> np.ndarray | None:
-        k = name.replace("\\", "/").lower().lstrip("/")
-        if limit != 256:
-            return self._find(k, limit)
-        if k not in self.images:
-            self.images[k] = self._find(k, limit)
-        return self.images[k]
+        f = self.file(name, self.suffix)
+        if f is None:
+            return None
+        if limit == 256 and f in self.images:
+            return self.images[f]
+        try:
+            img = dds.read_small(f, limit)
+        except (OSError, ValueError):
+            img = None
+        if limit == 256:
+            self.images[f] = img
+        return img
 
-    def _find(self, k: str, limit: int) -> np.ndarray | None:
+    def file(self, name: str, suffix: str = "") -> Path | None:
+        """The file of a texture. Like the game it prefers name_suffix.dds next to name.dds."""
+        k = name.replace("\\", "/").lower().lstrip("/")
+        if (k, suffix) not in self.files:
+            self.files[k, suffix] = self._variant(k, suffix) or self._find(k)
+        return self.files[k, suffix]
+
+    def _variant(self, k: str, suffix: str) -> Path | None:
+        return self._find(f"{k.removesuffix('.dds')}_{suffix.lower()}.dds") if suffix else None
+
+    def _find(self, k: str) -> Path | None:
         for root in (self.level, self.level and self.level / "objects", self.mod, self.mod / "objects"):
             for q in (k, k.removeprefix("objects/")) if root else ():
                 if (root / q).is_file():
-                    try:
-                        return dds.read_small(root / q, limit)
-                    except (OSError, ValueError):
-                        break
+                    return root / q
         return None
 
     def load(self, name: str) -> list[list[tuple]]:

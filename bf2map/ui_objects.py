@@ -267,7 +267,7 @@ class ObjectTools(ObjectLayers, Ext):
             return
         path = self.lv.path if self.lv else None
         self.lib.set_level(path)
-        self.view.set_models(ob.Models(self.lib, self.win.mod, path))
+        self.view.set_models(ob.Models(self.lib, self.win.mod, path, self.win.suffix))
         self.view.set_effects(effects.Source(self.lib))
         self.all = sorted(self.lib.placeable(), key=lambda t: (-self.lib.usage[t.name.lower()], t.name.lower()))
         cats = {}

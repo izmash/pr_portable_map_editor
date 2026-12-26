@@ -45,7 +45,7 @@ assert apart(b[0], look[0]) < .01 and abs(b[1] - look[1]) < .01 and d.az.value()
 V.face(200, -20); spin(.2); keep = T.t; press("Sun where I look"); assert T.t == keep; print(w.statusBar().currentMessage(), "|", d.look.text())
 # obrót nieba i inne tekstury z chmurami
 V.face(120, 25); r = pixels(); d.turn.setValue((d.turn.value() + 90) % 360); assert np.abs(pixels() - r).mean() > 2
-n = d.dome.findText("common\\textures\\sky\\skysunset11"); d.dome.setCurrentIndex(max(n, 0)); d.cloud_on.setChecked(True); d.cloud.setCurrentIndex(2); d.cloud_on.setChecked(True); spin(.3); print(V.env["dome"]["clouds"]); shot("4_chmury")
+n = d.dome.findText("skysunset11"); d.dome.setCurrentIndex(max(n, 0)); d.cloud_on.setChecked(True); d.cloud.setCurrentIndex(2); d.cloud_on.setChecked(True); spin(.3); print(V.env["dome"]["clouds"]); shot("4_chmury")
 t = time.time()
 for k in range(12): d.dome.setCurrentIndex(k * 4 % d.dome.count()); V.repaint(); q.processEvents()
 print("zmiana tekstury %.0f ms, w pamięci %d" % ((time.time() - t) / 12 * 1000, len(V._sky_tex))); assert len(V._sky_tex) < 6

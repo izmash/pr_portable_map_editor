@@ -42,8 +42,8 @@ class Thumbs:
     """Obrazki dróg robione dopiero wtedy, gdy mają się pokazać."""
     small, big = SMALL, BIG
 
-    def __init__(self, mod: Path, templates: dict[str, roads.Template]):
-        self.mod, self.templates, self.done = mod, templates, {}
+    def __init__(self, mod: Path, templates: dict[str, roads.Template], suffix: str = ""):
+        self.mod, self.templates, self.suffix, self.done = mod, templates, suffix, {}
 
     def get(self, key: str, size: tuple[int, int]) -> QPixmap | None:
         t = self.templates.get(key or "")
@@ -53,7 +53,7 @@ class Thumbs:
             tex = []
             for f in t.tex:
                 try:
-                    tex.append(dds.read_small(roads.texture_file(self.mod, f), 128 if size == SMALL else 512))
+                    tex.append(dds.read_small(roads.texture_file(self.mod, f, self.suffix), 128 if size == SMALL else 512))
                 except (OSError, ValueError):
                     tex.append(None)
             a = np.ascontiguousarray(strip(t, tex, *size, sharp=3 if size == SMALL else 2))
@@ -112,6 +112,12 @@ class PictureBox(QComboBox):
 
     def key(self, i: int):
         return self.itemData(i)
+
+    def redraw(self):
+        """The pictures have changed, the items have not."""
+        for i in range(self.count()):
+            self.setItemIcon(i, QIcon())
+        self._mark()
 
     def set_thumbs(self, thumbs):
         self.thumbs = thumbs
