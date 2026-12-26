@@ -1,6 +1,21 @@
 {
  "historia": [
   {
+   "wersja": "2.5.0",
+   "pl": [
+    "Kolory warstw detalu: „Show on the map” w Ground > Paint detail (Shift+F3) pokazuje, gdzie leży jaki detal. Suwak ustawia przezroczystość, a każda warstwa może mieć własny kolor. Po uruchomieniu podgląd jest wyłączony.",
+    "Skrzyżowania wyglądają naturalniej: przy ostrym rozwidleniu nawierzchnia nie zalewa już miejsca daleko między drogami. Otwórz mapę ze skrzyżowaniami i zapisz ją jeszcze raz (Ctrl+S), żeby się przeliczyły.",
+    "Skrzyżowania nie biorą udziału w wypalaniu cieni: program pilnuje, żeby wczytywały się tylko w grze, a nie w BF2Editorze, więc nie zostawiają czarnych plam.",
+    "Ikony, podpowiedzi i ostrzeżenia są czytelne także w jasnym motywie."
+   ],
+   "en": [
+    "Colours of detail layers: Show on the map in Ground > Paint detail (Shift+F3) shows which detail lies where. The slider sets how see-through the colours are and every layer can have its own colour. It is off at the start.",
+    "Junctions look more natural: in a sharp fork the surface no longer fills the space far between the two roads. Open a map with junctions and save it again (Ctrl+S) to rebuild them.",
+    "Junctions stay out of lightmaps: the program makes sure that they load only in the game and not in BF2Editor, so they leave no black patches.",
+    "Icons, hints and warnings are easy to read in the light theme too."
+   ]
+  },
+  {
    "wersja": "2.4.0",
    "pl": [
     "Rzeźbienie i malowanie otoczenia: pędzle terenu i podłoża działają teraz także za krawędzią mapy. Całe otoczenie można wygładzić, dopasować do krawędzi mapy albo pomalować według zboczy i wysokości.",
