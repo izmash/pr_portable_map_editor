@@ -1,6 +1,18 @@
 {
  "history": [
   {
+   "version": "2.8.0",
+   "changes": [
+    "New map from a real place: choose the scale, so that a larger or smaller area fits, turn it by 45 degrees, and take terrain and imagery from other sources, your own GeoTIFF files (e.g. from QGIS) or your own map server.",
+    "Brush shapes: the brushes for terrain, ground and plants can have the shape of a picture or of a Photoshop brush (.abr). Fence in Objects: 36 kinds from PR with broken pieces, openings and gates.",
+    "Objects: Own pivot (Ctrl+5) lets you move and rotate them around any place you click, Replace (Ctrl+H) swaps the selected ones or all of a kind for others.",
+    "Roads: Delete removes the selected point, Fewer points takes away the ones that are not needed.",
+    "The mouse wheel now sets how fast you fly instead of moving the view. All keys for flying, walking, the menu and the tools can be changed in Help > Change keys.",
+    "Baking lightmaps also counts lamps and the surroundings of the map. The light of lamps shows only if their colour in the sky window is not black.",
+    "Not checked in the game yet, so start with a copy of your map."
+   ]
+  },
+  {
    "version": "2.7.0",
    "changes": [
     "Baking lightmaps: Finish > Bake shadows makes the shadows of terrain and objects on the graphics card and packs them into atlases. You see them in the 3D view first, and the files change only when you save them. Lamps inside buildings and the surroundings of the map are not baked.",

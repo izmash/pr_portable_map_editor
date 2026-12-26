@@ -1,6 +1,27 @@
 {
  "historia": [
   {
+   "wersja": "2.8.0",
+   "pl": [
+    "Nowa mapa z prawdziwego miejsca: wybierasz skalę, żeby zmieścić większy albo mniejszy obszar, obracasz ją co 45 stopni, a teren i zdjęcia bierzesz z innych źródeł, własnych plików GeoTIFF (np. z QGIS) albo własnego serwera map.",
+    "Kształty pędzli: pędzle terenu, podłoża i roślin mogą mieć kształt obrazka albo pędzla z Photoshopa (.abr). Płot (Fence) w dziale Objects: 36 rodzajów z PR, z uszkodzonymi kawałkami, przejściami i bramami.",
+    "Obiekty: Own pivot (Ctrl+5) pozwala przesuwać i obracać je wokół dowolnie klikniętego miejsca, a Replace (Ctrl+H) zamienia zaznaczone albo wszystkie tego samego rodzaju na inne.",
+    "Drogi: Delete usuwa zaznaczony punkt, a Fewer points te, które nie są potrzebne.",
+    "Kółko myszy ustawia teraz prędkość lotu, zamiast przesuwać widok. Wszystkie klawisze lotu, chodzenia, menu i narzędzi zmienisz w Help > Change keys.",
+    "Wypalanie cieni liczy też lampy i otoczenie mapy. Światło lamp widać tylko wtedy, gdy ich kolor w oknie nieba nie jest czarny.",
+    "Nie sprawdzano tego jeszcze w grze, więc zacznij od kopii mapy."
+   ],
+   "en": [
+    "New map from a real place: choose the scale, so that a larger or smaller area fits, turn it by 45 degrees, and take terrain and imagery from other sources, your own GeoTIFF files (e.g. from QGIS) or your own map server.",
+    "Brush shapes: the brushes for terrain, ground and plants can have the shape of a picture or of a Photoshop brush (.abr). Fence in Objects: 36 kinds from PR with broken pieces, openings and gates.",
+    "Objects: Own pivot (Ctrl+5) lets you move and rotate them around any place you click, Replace (Ctrl+H) swaps the selected ones or all of a kind for others.",
+    "Roads: Delete removes the selected point, Fewer points takes away the ones that are not needed.",
+    "The mouse wheel now sets how fast you fly instead of moving the view. All keys for flying, walking, the menu and the tools can be changed in Help > Change keys.",
+    "Baking lightmaps also counts lamps and the surroundings of the map. The light of lamps shows only if their colour in the sky window is not black.",
+    "Not checked in the game yet, so start with a copy of your map."
+   ]
+  },
+  {
    "wersja": "2.7.0",
    "pl": [
     "Wypalanie cieni: Finish > Bake shadows liczy na karcie graficznej cienie terenu i obiektów i pakuje je w atlasy. Najpierw widać je w widoku 3D, a pliki zmieniają się dopiero po zapisaniu. Lampy w budynkach i otoczenie mapy nie są wypalane.",
