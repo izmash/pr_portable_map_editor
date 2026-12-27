@@ -1,6 +1,19 @@
 {
  "historia": [
   {
+   "wersja": "2.8.1",
+   "pl": [
+    "Latanie klawiszami W A S D nie przestaje już działać. Klawisze działają teraz także po kliknięciu w panelu po prawej i na klawiaturach z innym alfabetem, np. rosyjskim albo greckim.",
+    "Klawisz, którego puszczenia program nie zauważył, nie blokuje już lotu w przeciwną stronę.",
+    "Najmniejsza prędkość lotu jest większa. Przy wolnym locie na mapie widać prędkość i podpowiedź, żeby kręcić kółkiem w górę."
+   ],
+   "en": [
+    "Flying with W A S D no longer stops working. The keys now also work after a click in the panel on the right, and with keyboards of other alphabets, e.g. Russian or Greek.",
+    "A key whose release the program missed no longer blocks flying the other way.",
+    "The slowest flying speed is higher. When you fly slowly, the speed shows on the map with a hint to turn the wheel up."
+   ]
+  },
+  {
    "wersja": "2.8.0",
    "pl": [
     "Nowa mapa z prawdziwego miejsca: wybierasz skalę, żeby zmieścić większy albo mniejszy obszar, obracasz ją co 45 stopni, a teren i zdjęcia bierzesz z innych źródeł, własnych plików GeoTIFF (np. z QGIS) albo własnego serwera map.",

@@ -1,6 +1,14 @@
 {
  "history": [
   {
+   "version": "2.8.1",
+   "changes": [
+    "Flying with W A S D no longer stops working. The keys now also work after a click in the panel on the right, and with keyboards of other alphabets, e.g. Russian or Greek.",
+    "A key whose release the program missed no longer blocks flying the other way.",
+    "The slowest flying speed is higher. When you fly slowly, the speed shows on the map with a hint to turn the wheel up."
+   ]
+  },
+  {
    "version": "2.8.0",
    "changes": [
     "New map from a real place: choose the scale, so that a larger or smaller area fits, turn it by 45 degrees, and take terrain and imagery from other sources, your own GeoTIFF files (e.g. from QGIS) or your own map server.",
