@@ -9,10 +9,12 @@ from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSize, QStringLi
 from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QApplication, QComboBox, QCompleter, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton,
-    QSlider, QToolButton, QVBoxLayout, QWidget)
+    QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QCompleter, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPlainTextEdit,
+    QPushButton, QSlider, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
-from . import updates
+from shiboken6 import isValid
+
+from . import keys, updates
 from .ext import Ext
 
 BLUE = "#2f7dd1"
@@ -188,6 +190,38 @@ class NoWheel(QObject):
             for w in root.findChildren(kind):
                 w.setFocusPolicy(Qt.StrongFocus)
                 w.installEventFilter(self)
+
+
+class FlyKeys(QObject):
+    """W A S D fly over the map also after a click in the panel. Without it the keys would go to the list or number clicked last."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win, self.on = win, None
+        QApplication.instance().focusChanged.connect(self.moved)
+
+    def moved(self, old, new) -> None:
+        if old is not None and old is self.on and isValid(old):
+            old.removeEventFilter(self)
+        self.on = None
+        if isinstance(new, QWidget) and new is not self.win.view and new.window() is self.win:
+            self.win.view._keys.clear()                     # a key still held comes back with its repeats
+            new.installEventFilter(self)
+            self.on = new
+
+    @staticmethod
+    def wants(w, e) -> bool:
+        """Whether the widget needs this key itself."""
+        if isinstance(w, (QLineEdit, QTextEdit, QPlainTextEdit)) or isinstance(w, QComboBox) and w.isEditable():
+            return True
+        return isinstance(w, (QAbstractSpinBox, QComboBox, QAbstractItemView, QSlider)) and not Qt.Key_A <= keys.pressed(e) <= Qt.Key_Z
+
+    def eventFilter(self, w, e):
+        if e.type() == QEvent.KeyPress:
+            return not self.wants(w, e) and self.win.view.fly_key(e)
+        if e.type() == QEvent.KeyRelease:
+            self.win.view.keyReleaseEvent(e)
+        return False
 
 
 def plain(t: str) -> str:

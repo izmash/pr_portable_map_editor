@@ -55,7 +55,8 @@ Controls are described in the program under F12.
 ### Flying and keys
 
 - W A S D and Q E fly, the right mouse button turns the view. **The wheel sets how fast you fly**, and the program remembers it.
-  Shift + wheel still changes the brush size.
+  Shift + wheel still changes the brush size. When it is set very slow, the speed shows on the map while you fly.
+- The keys also work after a click in the panel on the right, except while you type in a text field, and with keyboards of other alphabets.
 - **Help > Change keys** sets every key: flying, walking as a soldier, rotating objects, the menu and any tool. Double-click a row and press the
   new key. If something else used it, the window says what has lost its key. Esc, Enter, Backspace, Delete and copying stay as they are.
 

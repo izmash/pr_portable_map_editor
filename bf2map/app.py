@@ -39,7 +39,7 @@ from .ui_around import LowDetailDialog
 from .ui_keys import KeysDialog
 from .ui_brush import SHAPED, BrushShape
 from .ui_gizmo import Gizmo
-from .ui_shell import FinishTools, Fold, NoWheel, Pages, Search, StartPage, amber, bold_keys, fit, group, icon, style
+from .ui_shell import FinishTools, FlyKeys, Fold, NoWheel, Pages, Search, StartPage, amber, bold_keys, fit, group, icon, style
 from .ui_palette import Palette
 from .ui_save import Saving
 from .ui_sound import SoundTools
@@ -887,6 +887,7 @@ class MainWindow(QMainWindow, Saving):
         self._load_mod()
         self.wheel = NoWheel(self)
         self.wheel.cover(self.dock)
+        self.fly_keys = FlyKeys(self)
         for q in self.dock.findChildren(QListWidget):
             q.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._select_tool("raise")
@@ -1486,6 +1487,18 @@ class MainWindow(QMainWindow, Saving):
                     q.setToolTip(tip + (f" ({b.key})" if b.key else ""))
         self.view.keymap = keys.Map(self.binds)
         self.view._keys.clear()
+
+    def _latin(self, key, mods) -> bool:
+        """A shortcut pressed with a keyboard of another alphabet, when Qt did not recognise it."""
+        n = keys.name(key, mods)
+        b = next((b for b in self.binds if n and b.key == n and b.id in self.bound), None)
+        if b:
+            t = self.bound[b.id][0]
+            t.trigger() if isinstance(t, QAction) else t.activated.emit()
+        return b is not None
+
+    def keyReleaseEvent(self, e):
+        self.view.keyReleaseEvent(e)
 
     def key_of(self, id: str) -> str:
         return next((b.key for b in self.binds if b.id == id), "") or "no key"
@@ -3351,7 +3364,12 @@ class MainWindow(QMainWindow, Saving):
             self.save()
 
     def keyPressEvent(self, e):
-        k = self.view.keymap(e.key())
+        if self.view.fly_key(e):                            # nothing else has the keyboard
+            return
+        q = keys.pressed(e)
+        if q != e.key() and self._latin(q, e.modifiers()):
+            return
+        k = self.view.keymap(q)
         if k != e.key():                                    # the tools know only the default keys
             e = QKeyEvent(e.type(), int(k), e.modifiers(), e.text(), e.isAutoRepeat(), e.count())
         done = e.key() in (Qt.Key_Return, Qt.Key_Enter)

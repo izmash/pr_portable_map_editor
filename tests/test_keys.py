@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pytest
 from PySide6.QtCore import Qt
 
 from bf2map import keys as K
@@ -68,3 +69,17 @@ def test_conflicts_and_forbidden():
     assert get(b, "fly_forward").key == "" and get(b, "grid").key == ""
     K.restore(b, "broken")
     assert f.key == "W"
+
+
+def event(key, vk=0, kind=None, mods=Qt.NoModifier):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+    return QKeyEvent(kind or QEvent.KeyPress, int(key), mods, 0, vk, 0, "")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="codes of keys in Windows")
+def test_keyboards_of_other_alphabets():
+    assert K.pressed(event(0x426, 0x57)) == Key.Key_W and K.pressed(event(0x3A3, 0x53)) == Key.Key_S and K.pressed(event(0x5D9, 0x48)) == Key.Key_H
+    assert K.pressed(event(0x411, 0xBC)) == Key.Key_Comma and K.pressed(event(0x42E, 0xBE)) == Key.Key_Period
+    for k, vk in ((Key.Key_W, 0x57), (Key.Key_Z, 0x57), (Key.Key_Shift, 0x10), (Key.Key_F3, 0x72), (Key.Key_Delete, 0x2E), (0xD6, 0xC0), (0x426, 0)):
+        assert K.pressed(event(k, vk)) == k                # AZERTY keeps its own letters

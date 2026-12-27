@@ -3,6 +3,7 @@
 The rest of the program keeps asking for the default keys: Map turns the key that was pressed into the default one it stands for."""
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 from PySide6.QtCore import QKeyCombination, Qt
@@ -37,6 +38,17 @@ class Bind:
     @property
     def held(self) -> bool:
         return self.group != APP
+
+
+def pressed(e) -> int:
+    """The key of an event. With a Russian, Greek, Hebrew… keyboard Qt gives the letter of that alphabet, so the W key would
+    no longer be W: then the key is taken from its code in Windows, which stays the same."""
+    k, vk = int(e.key()), e.nativeVirtualKey()
+    if sys.platform == "win32" and 0x7F < k < 0x01000000:
+        if 0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A:
+            return K(vk)
+        return {0xBC: K.Key_Comma, 0xBE: K.Key_Period}.get(vk, e.key())
+    return e.key()
 
 
 def name(key, mods=Qt.NoModifier) -> str:

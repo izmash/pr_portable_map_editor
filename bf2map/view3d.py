@@ -1,7 +1,9 @@
 """Podgląd 3D terenu na OpenGL z kamerą, pędzlem i kępami pól."""
 from __future__ import annotations
 
+import ctypes
 import math
+import sys
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +18,12 @@ from PySide6.QtWidgets import QWidget
 
 from . import around, dds, effects, keys, objects as ob, walk
 from .level import SECONDARY, Level
+
+
+def _is_up(code: int) -> bool:
+    """Whether the key with this code of Windows is not held down now."""
+    return sys.platform == "win32" and not ctypes.windll.user32.GetAsyncKeyState(code) & 0x8000
+
 
 # of the detail layers in the preview: red, green, yellow, blue, purple, cyan, far apart so that they show through the ground
 LAYER_COLORS = np.array([[225, 45, 40], [60, 190, 60], [245, 205, 40], [50, 110, 240], [205, 70, 215], [40, 210, 215]], np.float32)
@@ -379,7 +387,7 @@ class Overlay(QWidget):
             self._hud(q, v.soldier)
         elif v._pace_seen > time.monotonic():
             m = v.fly_speed()
-            self._line(q, f"Flying speed × {v.pace:.2g}   ·   {m:.0f} m/s here" if m >= 10 else f"Flying speed × {v.pace:.2g}   ·   {m:.1f} m/s here")
+            self._line(q, f"Flying speed × {v.pace:.2g}   ·   {m:.{0 if m >= 10 else 1}f} m/s here" + ("   ·   wheel up: faster" if v.pace < .4 else ""))
         if v.labels:
             S, ok = v.screen(np.array([l[0] for l in v.labels], float))
             f = QFont(self.font())
@@ -443,6 +451,7 @@ class View3D(QOpenGLWidget):
         self._pprog = None
         self.road_loader = None                                      # nazwa szablonu -> (rgba0, rgba1, blend)
         self._keys: set[int] = set()
+        self._codes: dict[int, int] = {}                             # held key -> its code in Windows
         self.keymap = keys.Map()
         self._pending: dict[str, list[int]] = {}
         self._reload = False
@@ -2011,7 +2020,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def set_pace(self, k: float) -> None:
         """How much faster than usual W A S D fly."""
-        k = float(np.clip(k, .04, 16))
+        k = float(np.clip(k, .1, 16))
         self.pace = 1.0 if abs(math.log(k)) < .02 else k
 
     def fly_speed(self) -> float:
@@ -2026,9 +2035,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def keyPressEvent(self, e) -> None:
         if self.soldier:
-            s, k = self.soldier, self.keymap(e.key(), "walk")
+            s, k = self.soldier, self.keymap(keys.pressed(e), "walk")
             if not e.isAutoRepeat():
-                self._keys.add(k)
+                self._hold(k, e)
                 if k == Qt.Key_Escape:
                     self.stop_walk()
                 elif k == Qt.Key_Space:
@@ -2043,15 +2052,30 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             return
         if e.key() == Qt.Key_Control:
             self.mods |= Qt.ControlModifier
-        k = self.keymap(e.key())
-        if k in self._MOVE and not e.modifiers() & Qt.ControlModifier:
-            self._keys.add(k)
-        else:
+        if not self.fly_key(e):
             super().keyPressEvent(e)
+
+    def fly_key(self, e) -> bool:
+        """Starts flying if this is one of its keys. Also called for keys pressed while the panel has the keyboard."""
+        k = self.keymap(keys.pressed(e))
+        if self.soldier or self.lv is None or k not in self._MOVE or e.modifiers() & Qt.ControlModifier:
+            return False
+        self._hold(k, e)
+        return True
+
+    def _hold(self, k: int, e) -> None:
+        self._keys.add(k)
+        self._codes[k] = e.nativeVirtualKey() if e.spontaneous() else 0
+
+    def _let_go(self) -> None:
+        """Forgets keys that are no longer down. Windows does not always tell that a key was released, e.g. when the layout of the
+        keyboard changes meanwhile, and a forgotten S would hold back W until the program is started again."""
+        for k in [k for k in self._keys if (c := self._codes.get(k)) and _is_up(c)]:
+            self._keys.discard(k)
 
     def keyReleaseEvent(self, e) -> None:
         if not e.isAutoRepeat():
-            self._keys.discard(self.keymap(e.key(), "walk" if self.soldier else "view"))
+            self._keys.discard(self.keymap(keys.pressed(e), "walk" if self.soldier else "view"))
             if e.key() == Qt.Key_Control:
                 self.mods &= ~Qt.ControlModifier
 
@@ -2062,6 +2086,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def _tick(self) -> None:
         dt = min(self._clock.restart() / 1000, 0.1)
+        if self._keys:
+            self._let_go()
         if self.soldier:
             self._walk(dt)
             return
@@ -2069,6 +2095,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self._clock_fx.restart()
             self.update()
         if self._keys and self.lv:
+            if self.pace < .4:                              # so slow that it may look as if the keys did not work
+                self._pace_seen = time.monotonic() + 1.5
+                self.overlay.update()
             r, _, f = self._axes()
             k = lambda a, b: (a in self._keys) - (b in self._keys)
             self.eye += (f * k(Qt.Key_W, Qt.Key_S) + r * k(Qt.Key_D, Qt.Key_A)

@@ -3,10 +3,10 @@ import json, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
-from PySide6.QtCore import QPoint, Qt, QTimer
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtGui import QAction, QKeyEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QMessageBox
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QComboBox, QDialogButtonBox, QLineEdit, QMessageBox, QWidget
 from bf2map import app as A, ui_objects, walk
 from bf2map.ui_keys import KeysDialog
 
@@ -29,6 +29,29 @@ assert w.a_save.shortcut().toString() == "Ctrl+S" and "(Ctrl+S)" in w.a_save.too
 def moved(key, s=.25):
     V.eye[:] = 0, 300, 0; V.yaw = V.pitch = 0; e = V.eye.copy(); V.setFocus(); QTest.keyPress(V, key); spin(s); QTest.keyRelease(V, key); d = V.eye - e; e = V.eye.copy(); spin(.05); assert (V.eye == e).all(); return d
 assert moved(Qt.Key_W)[2] > 3 and moved(Qt.Key_E)[1] > 3 and not moved(Qt.Key_Up).any()
+
+# flying works wherever the keyboard is: after clicks in the panel, with other alphabets and after a release that got lost
+def fly(key=Qt.Key_W, vk=0x57, text="w", mods=Qt.NoModifier):
+    V.eye[:] = 0, 300, 0; V.yaw = V.pitch = 0; e = V.eye.copy(); o = q.focusWidget() or w
+    ev = lambda t: q.sendEvent(o, QKeyEvent(t, int(key), mods, 17, vk, 0, text)); ev(QEvent.KeyPress); spin(.08); ev(QEvent.KeyRelease); d = V.eye - e; e = V.eye.copy(); spin(.04)
+    assert (V.eye == e).all() and not V._keys, "still flies"; return float(np.linalg.norm(d)) > 1
+V.setFocus(); assert fly() and fly(0x426, text="ц") and fly(0x3a3, text="ς") and fly(text="W", mods=Qt.ShiftModifier) and not fly(mods=Qt.ControlModifier)
+bad, seen = [], set()
+for sec, tools in w.sections.items():
+    for k in tools:
+        w._select_tool(k)
+        if w.tool_btns[k].isVisible(): V.setFocus(); QTest.mouseClick(w.tool_btns[k], Qt.LeftButton); bad += [] if fly() else [k]
+        for c in w.dock.findChildren(QWidget):
+            if type(c) not in seen and c.isVisible() and c.isEnabled() and c.focusPolicy() & Qt.ClickFocus:
+                c.setFocus()
+                if q.focusWidget() is c: seen.add(type(c)); types = isinstance(c, QLineEdit) or isinstance(c, QComboBox) and c.isEditable(); bad += [] if fly() != types else [type(c).__name__]
+print("keyboard in", sorted(t.__name__ for t in seen)); assert not bad, bad
+w._select_tool("raise"); s = next(c for c in w.dock.findChildren(QAbstractSpinBox) if c.isVisible()); s.setFocus(); s.selectAll(); QTest.keyClicks(s, "25"); assert s.value() == 25; assert fly() and s.value() == 25; QTest.keyClick(s, Qt.Key_Up); assert s.value() > 25
+w.search.setFocus(); QTest.keyClicks(w.search, "sawed"); assert w.search.text() == "sawed" and not V._keys; w.search.clear(); w.search.completer().popup().hide()
+if sys.platform == "win32":
+    V.setFocus(); V._keys.add(Qt.Key_S); V._codes[Qt.Key_S] = 0x87; assert fly(); print("a lost release does not hold back")   # F24: nobody presses it
+V.set_pace(.001); V._pace_seen = 0; assert V.pace == .1 and fly() and V._pace_seen > time.monotonic(); V.set_pace(1)
+grid = V.grid; q.sendEvent(w, QKeyEvent(QEvent.KeyPress, 0x41f, Qt.NoModifier, 0, 0x47, 0, "п")); assert V.grid != grid; q.sendEvent(w, QKeyEvent(QEvent.KeyPress, 0x41f, Qt.NoModifier, 0, 0x47, 0, "п")); assert V.grid == grid
 
 # the window: rows get keys by real key presses
 done = []

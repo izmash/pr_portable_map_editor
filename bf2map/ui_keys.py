@@ -103,9 +103,10 @@ class KeysDialog(QDialog):
         if self.wait is not None and e.type() in (QEvent.ShortcutOverride, QEvent.KeyPress, QEvent.KeyRelease):
             e.accept()
             if not e.isAutoRepeat():
-                alone = e.key() in keys.MODS            # Ctrl may be the beginning of a combination: it counts when released
+                k = keys.pressed(e)
+                alone = k in keys.MODS            # Ctrl may be the beginning of a combination: it counts when released
                 if e.type() == (QEvent.KeyRelease if alone else QEvent.KeyPress):
-                    self.pressed(e.key(), Qt.NoModifier if alone else e.modifiers())
+                    self.pressed(k, Qt.NoModifier if alone else e.modifiers())
             return True
         return super().eventFilter(o, e)
 
