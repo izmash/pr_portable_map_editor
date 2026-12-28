@@ -1,6 +1,15 @@
 {
  "history": [
   {
+   "version": "2.9.0",
+   "changes": [
+    "Edit plants, grass: the grid and the texture are now chosen from lists with pictures of the finished plant. A new grid also brings the texture that PR maps use with it, if yours does not suit it.",
+    "A plant without a grid (two crossed planes) is no longer turned into a hexagon when its set is edited.",
+    "Only in chosen places: explanations of what the conditions and the buttons do.",
+    "Ground: Compile them on every save can be turned off. Saving is then faster while you paint, and the textures are compiled when you go to another section, leave the map or press the button."
+   ]
+  },
+  {
    "version": "2.8.1",
    "changes": [
     "Flying with W A S D no longer stops working. The keys now also work after a click in the panel on the right, and with keyboards of other alphabets, e.g. Russian or Greek.",

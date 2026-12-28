@@ -1,6 +1,21 @@
 {
  "historia": [
   {
+   "wersja": "2.9.0",
+   "pl": [
+    "Edycja roślin, trawa: siatkę i teksturę wybiera się teraz z list z obrazkami gotowej rośliny. Nowa siatka przynosi też teksturę, której używają z nią mapy PR, jeśli obecna do niej nie pasuje.",
+    "Roślina bez siatki (dwie skrzyżowane płaszczyzny) nie zmienia się już w hexagon po edycji zestawu.",
+    "Only in chosen places: wyjaśnienia, co robią warunki i przyciski.",
+    "Ground: można wyłączyć kompilowanie tekstur przy każdym zapisie. Zapis podczas malowania jest wtedy szybszy, a tekstury kompilują się po przejściu do innego działu, wyjściu z mapy albo naciśnięciu przycisku."
+   ],
+   "en": [
+    "Edit plants, grass: the grid and the texture are now chosen from lists with pictures of the finished plant. A new grid also brings the texture that PR maps use with it, if yours does not suit it.",
+    "A plant without a grid (two crossed planes) is no longer turned into a hexagon when its set is edited.",
+    "Only in chosen places: explanations of what the conditions and the buttons do.",
+    "Ground: Compile them on every save can be turned off. Saving is then faster while you paint, and the textures are compiled when you go to another section, leave the map or press the button."
+   ]
+  },
+  {
    "wersja": "2.8.1",
    "pl": [
     "Latanie klawiszami W A S D nie przestaje już działać. Klawisze działają teraz także po kliknięciu w panelu po prawej i na klawiaturach z innym alfabetem, np. rosyjskim albo greckim.",
