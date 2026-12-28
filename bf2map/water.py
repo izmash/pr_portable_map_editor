@@ -213,7 +213,7 @@ class WaterView:
     def _draw_water(self, mvp: bytes) -> None:
         c, lv = self.ctx, self.lv
         planes = [b for b in self._batches if any(k == CUT for _, _, k in b[0])] if self.objects_on else []
-        sea = lv.sea_level > float(lv.height.min()) or any(lv.sea_level > float(a.min()) for a in lv.secondary.values())
+        sea = lv.sea_level > min(self._range[0], self._far_low)
         if not planes and not sea:
             return
         if sea:

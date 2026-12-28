@@ -28,20 +28,24 @@ def _is_up(code: int) -> bool:
 FOV, WALK_FOV, FOV_RANGE = 60.0, 63.0, (30.0, 110.0)   # degrees from the bottom to the top of the view; a soldier's is worldFOV 1.1
 
 
-def patches(n: int, low: int = 0, eye=None) -> np.ndarray:
+def patches(n: int, low: int = 0, eye=None, far: int = 0) -> np.ndarray:
     """Patches of 128 x 128 quads that cover n x n cells: (first column, first row, step, 0, steps of the neighbours: west, east, south, north).
-    With low, the side of the coarsest grid, those further from eye (in cells) take only every second or fourth vertex."""
-    m = n // 128
+    With low, the side of the coarsest grid, those further from eye (in cells) take only every second or fourth vertex.
+    With far, the biggest step there, also the eight tiles of the surroundings, as big as the map: three by three with the map in the middle."""
+    m = n * (3 if far else 1) // 128
     S = np.ones((m, m), np.int32)
-    if low:
-        k = n // low
+    if low or far:
+        k = max(far, n // low if low else 1)
         S[:] = k
         while k > 1:                                    # big patches near the eye are divided into four
             z, x = (np.arange(0, m, k) * 128 for _ in range(2))
             size = 128 * k
             far = lambda a, e: np.maximum(np.maximum(a - e, e - a - size), 0)
             d = np.hypot(np.hypot(far(x, eye[0])[None], far(z, eye[2])[:, None]), max(eye[1], 0))
-            on = np.kron(d < size * .75, np.ones((k, k), bool)) & (S == k)
+            near = d < size * .75
+            if far and k > (n // low if low else 1):    # the map itself never gets coarser than without the surroundings
+                near |= ((x >= n) & (x < 2 * n))[None] & ((z >= n) & (z < 2 * n))[:, None]
+            on = np.kron(near, np.ones((k, k), bool)) & (S == k)
             k //= 2
             S[on] = k
     r, c = np.mgrid[0:m, 0:m]
@@ -459,6 +463,7 @@ class View3D(water.WaterView, QOpenGLWidget):
     walking = Signal(bool)
     fov, walk_fov = FOV, WALK_FOV
     _range = 0.0, 1.0                        # lowest and highest point of the map
+    _far_low = 0.0                           # lowest point of the surroundings
     far_least = 0.0                          # smallest radius of the brush outside the map
 
     def __init__(self):
@@ -1337,7 +1342,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         g = np.arange(129 * 129, dtype=np.uint32).reshape(129, 129)
         a, b, d, e = g[:-1, :-1], g[:-1, 1:], g[1:, :-1], g[1:, 1:]
         ib = c.buffer(np.stack([a, d, b, b, d, e], -1).tobytes())
-        self._patch_index, self._patches = ib, {}
+        self._patch_index, self._patches, self._nine = ib, {}, [None, {}]
         self.lbuf = c.buffer(reserve=12 * 4096, dynamic=True)
         self.lvao = c.vertex_array(self.lprog, [(self.lbuf, "3f", "pos")])
         self.tex, self.sec = {}, []
@@ -1354,6 +1359,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.tex, self.sec = {}, []
         n, k = lv.n, lv.color.shape[0]
         self._range = float(lv.height.min()), float(lv.height.max())
+        self._far_low = min((float(a.min()) for a in lv.secondary.values()), default=self._range[0])
 
         def height(a):
             t = c.texture((a.shape[1], a.shape[0]), 1, np.ascontiguousarray(a, np.float32).tobytes(), dtype="f4", alignment=4)
@@ -1418,11 +1424,15 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             r, c = (z + 1) * k, (x + 1) * k
             n = k + (name == "sec_height")
             if r0 < r + n and r1 > r and c0 < c + n and c1 > c:
-                a = np.ascontiguousarray(getattr(self.lv, name)[r:r + n, c:c + n])
                 t = tex[("sec_height", "sec_color", "sec_low").index(name)]
-                t.write(a.tobytes(), alignment=4 if name == "sec_height" else 1)
-                if name != "sec_height":
-                    t.build_mipmaps()
+                if name == "sec_height":
+                    i0, i1, j0, j1 = max(r0, r), min(r1, r + n), max(c0, c), min(c1, c + n)
+                    a = np.ascontiguousarray(self.lv.sec_height[i0:i1, j0:j1])
+                    self._far_low = min(self._far_low, float(a.min()))
+                    t.write(a.tobytes(), viewport=(j0 - c, i0 - r, j1 - j0, i1 - i0), alignment=4)
+                    continue
+                t.write(np.ascontiguousarray(getattr(self.lv, name)[r:r + n, c:c + n]).tobytes(), alignment=1)
+                t.build_mipmaps()
 
     def _upload_low(self) -> None:
         if self.ltex:
@@ -1521,6 +1531,32 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
     def set_fov(self, fly: float, walk: float) -> None:
         self.fov, self.walk_fov = (float(np.clip(v, *FOV_RANGE)) for v in (fly, walk))
         self.update()
+
+    def _joined(self) -> bool:
+        """Whether the surroundings have the grid of the map, so that all nine tiles are divided together, without cracks between them."""
+        return len(self.sec) == 8 and all(s[4] == self.lv.n - 1 for s in self.sec) and self.lv.n > 257
+
+    def _tile(self, x: int, z: int) -> None:
+        """One of the nine tiles, its height map in use."""
+        n, low = self.lv.n - 1, max(self.lv.low_n - 1, 0)
+        key = (n, low, *(round(v / 8) for v in self.eye))
+        if self._nine[0] != key:
+            y = float(self.lv.height_at(self.eye[0], self.eye[2]))
+            a = patches(n, low, (self.eye + [3 * self.lv.half, -y, 3 * self.lv.half]) / self.lv.scale, min(16, n // 128))
+            at = a[:, 1] // n * 3 + a[:, 0] // n
+            a[:, :2] %= n
+            for i in range(9):
+                p = self._nine[1].get(i)
+                if p is None:
+                    buf = self.ctx.buffer(reserve=32, dynamic=True)
+                    p = self._nine[1][i] = [self.ctx.vertex_array(self.prog, [(buf, "4i 4i/i", "node", "side")], index_buffer=self._patch_index, index_element_size=4), buf, 0]
+                q = a[at == i]
+                p[1].orphan(max(q.nbytes, 32))
+                p[1].write(q.tobytes())
+                p[2] = len(q)
+            self._nine[0] = key
+        vao, _, count = self._nine[1][z * 3 + x + 4]
+        vao.render(moderngl.TRIANGLES, instances=count)
 
     def _ground(self, n: int, low: int = 0) -> None:
         """Draws n x n cells of the height map in use. low: side of the coarsest grid, for a map too fine to be drawn whole."""
@@ -1632,12 +1668,13 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         P["hmap"].value, P["half_size"].value = 0, lv.half
         self.tex["height"].use(0)
         P["step_m"].value, P["origin"].value, P["primary"].value, P["drop"].value = lv.scale, (0.0, 0.0), 1, 0.0
-        self._ground(lv.n - 1, max(lv.low_n - 1, 0))
-        P["primary"].value, P["drop"].value = 0, 0.3
+        one = self._joined()
+        self._tile(0, 0) if one else self._ground(lv.n - 1, max(lv.low_n - 1, 0))
+        P["primary"].value, P["drop"].value = 0, 0.0 if one else 0.3
         for h, _, _, (x, z), k in self.sec:
             h.use(0)
             P["origin"].value, P["step_m"].value = (x * lv.world, z * lv.world), lv.world / k
-            self._ground(k)
+            self._tile(x, z) if one else self._ground(k)
         self.tex["height"].use(0)
         C["mvp"].write(mvp)
         self._light(C)
@@ -1709,12 +1746,13 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self.gtex.use(6)
             u("pal", [tuple(map(float, v)) for v in self.palette])
         u("step_m", lv.scale), u("origin", (0.0, 0.0)), u("primary", 1), u("drop", 0.0)
-        self._ground(lv.n - 1, max(lv.low_n - 1, 0))
-        u("primary", 0), u("drop", 0.3)
+        one = self._joined()
+        self._tile(0, 0) if one else self._ground(lv.n - 1, max(lv.low_n - 1, 0))
+        u("primary", 0), u("drop", 0.0 if one else 0.3)
         for h, col, part, (x, z), k in self.sec:
             h.use(0), col.use(1), part.use(8)
             u("origin", (x * lv.world, z * lv.world)), u("step_m", lv.world / k)
-            self._ground(k)
+            self._tile(x, z) if one else self._ground(k)
         self.tex["height"].use(0)
         self._draw_roads(mvp)
         self.tex["height"].use(0)

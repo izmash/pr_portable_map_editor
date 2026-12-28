@@ -4,7 +4,7 @@ import re
 import numpy as np
 import pytest
 
-from bf2map import compiler, growth, highres, level, newlevel, terrain_compile
+from bf2map import around, compiler, edit, growth, highres, level, newlevel, terrain_compile
 from bf2map.view3d import patches
 
 
@@ -13,6 +13,8 @@ def made(tmp_path, n=2049, scale=1, name="fine"):
     lv = level.blank(tmp_path / name, n, scale, 50)
     t = np.linspace(0, 9, n)
     lv.height[:] = 60 + 20 * np.sin(t)[None] * np.cos(1.3 * t)[:, None]
+    if lv.low_sec:
+        level.extend_secondary(lv)
     lv.fit_height_range()
     growth.load(lv)
     newlevel.write_skeleton(lv)
@@ -43,12 +45,17 @@ def test_a_new_map_has_a_metre_grid_and_an_old_one(tmp_path, n):
     assert (big[::k, ::k] == small).all()
     text = (p / "legacy/Heightdata.con").read_text("latin-1")
     assert f"Levels/{lv.name}/legacy/HeightmapPrimary.raw".lower() in text.replace("\\", "/").lower()
-    assert "legacy" not in re.findall(r"(?i)\S*HeightmapSecondary\S*", text)[0].lower()
+    for t, size, bits, folder, step in ((text, 257, 8, "legacy/", 4 * k), ((p / "Heightdata.con").read_text("latin-1"), n, 16, "", 1)):
+        far = t.partition("loadHeightData")[2]
+        assert re.findall(r"(?i)setSize (\S+ \S+)", far) == [f"{size} {size}"] * 8 and re.findall(r"(?i)setBitResolution (\d+)", far) == [str(bits)] * 8
+        assert {s.split("/")[0] for s in re.findall(r"(?i)setScale (\S+)", far)} == {str(step)}
+        assert len(re.findall(rf"(?i)Levels/{lv.name}/{folder}HeightmapSecondary_\w+\.raw", far)) == 8
+        assert all((p / folder / f"HeightmapSecondary_{q}.raw").stat().st_size == size * size * bits // 8 for q in level.SECONDARY)
     assert "run legacy/Heightdata.con" in (p / "Init.con").read_text("latin-1")
     assert re.search(rf"(?i)primaryWorldScale {k}/\S+/{k}", (p / "Terrain.con").read_text("latin-1"))
     back = level.load(p)
-    assert (back.n, back.low_n, back.tiles, back.scale, back.fine_game) == (n, 1025, 8, 1, False) and not back.warnings and not back.dirty
-    assert np.abs(back.height - lv.height).max() < .01
+    assert (back.n, back.low_n, back.low_sec, back.tiles, back.scale, back.fine_game) == (n, 1025, 257, 8, 1, False) and not back.warnings and not back.dirty
+    assert np.abs(back.height - lv.height).max() < .01 and np.abs(around.heights(back) - around.heights(lv)).max() < .01
 
 
 def test_the_game_gets_the_old_grid(fine):
@@ -74,7 +81,7 @@ def test_a_heightmap_saved_by_an_old_editor_is_noticed(tmp_path):
         (p / f).write_bytes((p / "legacy" / f).read_bytes())
     (p / "Heightdata.con").write_bytes((p / "legacy/Heightdata.con").read_bytes().replace(b"legacy/", b"").replace(b"legacy\\", b""))
     old = level.load(p)
-    assert (old.n, old.low_n) == (1025, 0) and "height" in old.dirty and any("BF2Editor" in w for w in old.warnings)
+    assert (old.n, old.low_n, old.low_sec) == (1025, 0, 0) and "height" in old.dirty and any("BF2Editor" in w for w in old.warnings)
     level.save(old, tmp_path / "bk")
     assert not highres.runs_legacy(p) and not level.load(p).warnings
 
@@ -131,6 +138,104 @@ def test_which_grid_the_game_runs(tmp_path):
 def test_both_heightmaps_are_packed():
     from bf2map import release
     assert {release.place(f) for f in ("Heightdata.con", "HeightmapPrimary.raw", "legacy/Heightdata.con", "legacy/HeightmapPrimary.raw", "legacy/HeightmapPrimary.mat")} == {"server.zip"}
+
+
+def test_surroundings_join_the_map_without_a_step(tmp_path):
+    lv = made(tmp_path, 1025, 2, "old")
+    rng = np.random.default_rng(1)
+    lv.height += rng.uniform(0, 6, lv.height.shape).astype(np.float32)          # rough, so the old coarse edge misses it by metres
+    a = around.bind(lv)
+    a += rng.uniform(0, 3, a.shape).astype(np.float32)
+    a[256:513, 256:513] = lv.height[::4, ::4]
+    lv.dirty |= {"height", "secondary"}
+    level.save(lv, tmp_path / "bk")
+    lv = level.load(lv.path)
+    old, raw = around.heights(lv).copy(), {q: (lv.path / f"HeightmapSecondary_{q}.raw").read_bytes() for q in level.SECONDARY}
+    assert highres.far_target(lv) == 2049
+    highres.upgrade(lv)
+    a = around.heights(lv)
+    assert around.side(lv) == 2049 and lv.low_sec == 257 and not highres.far_target(lv) and all(np.shares_memory(a, s) for s in lv.secondary.values())
+    b, out = a[::8, ::8], np.ones((769, 769), bool)
+    out[256:513, 256:513] = False
+    assert (b[out] == old[out]).all()                                          # old points keep their heights
+    assert (a[2048:4097, 2048:4097] == lv.height).all()
+    inside, across = np.abs(np.diff(lv.height[:, -9:], axis=1)).max(), np.abs(np.diff(a[2048:4097, 4096:4106], axis=1)).max()
+    assert across < inside + 1                                                 # nothing like a wall at the edge
+    level.save(lv, tmp_path / "bk")
+    small = {q: np.frombuffer(raw[q], np.uint8).astype(int) - np.fromfile(lv.path / f"legacy/HeightmapSecondary_{q}.raw", np.uint8) for q in raw}
+    assert all(np.abs(d).max() <= 1 and (d.reshape(257, 257)[1:-1, 1:-1] == 0).all() for d in small.values())
+    back = level.load(lv.path)
+    assert np.abs(around.heights(back) - a).max() < .01 and not back.warnings and not back.dirty
+
+
+def test_only_the_surroundings_are_left_to_upgrade(tmp_path):
+    """A map from version 2.11.0: the fine map in the old surroundings. Also one of 1 km, which never had an old grid."""
+    for n in (2049, 1025):
+        lv = made(tmp_path, n, 1, f"m{n}")
+        lv.low_sec = 0
+        lv.secondary = {q: a[::(n - 1) // 256, ::(n - 1) // 256].copy() for q, a in lv.secondary.items()}
+        lv.sec_height, lv.sec_bound = None, False
+        for f in (lv.path / "legacy").glob("*Secondary*"):
+            f.unlink()
+        lv.dirty |= {"height", "secondary"}
+        level.save(lv, tmp_path / "bk")
+        lv = level.load(lv.path)
+        assert (around.side(lv), lv.low_sec, lv.low_n) == (257, 0, 1025 if n > 1025 else 0) and not lv.warnings
+        assert not highres.target(lv) and highres.far_target(lv) == n
+        h = lv.height.copy()
+        highres.upgrade(lv)
+        level.save(lv, tmp_path / "bk")
+        lv = level.load(lv.path)
+        assert (around.side(lv), lv.low_sec) == (n, 257) and np.abs(lv.height - h).max() < .01 and highres.runs_legacy(lv.path)
+        t = (lv.path / "legacy/Heightdata.con").read_text("latin-1")
+        assert ("legacy/HeightmapPrimary.raw" in t) == (n > 1025) and t.count("legacy/HeightmapSecondary") == 8
+        assert terrain_compile.compile_terrain(lv) == terrain_compile.compile_terrain(highres.coarse(lv))
+
+
+def test_damaged_surroundings_come_from_the_legacy_folder(tmp_path):
+    lv = made(tmp_path, 1025, 1)
+    (lv.path / "HeightmapSecondary_L1.raw").write_bytes(b"123")
+    old = level.load(lv.path)
+    assert around.side(old) == 257 and not old.low_sec and any("surroundings" in w for w in old.warnings)
+    old.dirty.add("height")
+    level.save(old, tmp_path / "bk")
+    back = level.load(lv.path)
+    assert around.side(back) == 257 and not back.warnings and not highres.runs_legacy(lv.path)
+
+
+def test_tools_on_fine_surroundings(tmp_path):
+    lv = made(tmp_path, 1025, 1)
+    H, a = lv.half, around.heights(lv)
+    before, st = a.copy(), edit.Stroke(lv)
+    for _ in range(30):
+        edit.sculpt(st, "raise", H, 100, 3, 6, .3)
+        around.sculpt(st, "raise", H, 100, 3, 6, .3)                           # three metres, across the edge
+    moved = np.argwhere(np.abs(a - before) > .05)
+    assert 20 < len(moved) < 60 and (a[1024:2049, 1024:2049] == lv.height).all() and around.least(lv) == 1.5
+    st = edit.Stroke(lv)
+    around.follow_edges(st, 100)
+    around.smooth(st)
+    assert (a[1024:2049, 1024:2049] == lv.height).all() and np.isfinite(a).all()
+    hist = edit.History()
+    hist.push(st)
+    hist.undo().apply(True)
+    lo, hi = float(lv.height.min()), float(lv.height.max())
+    v = around.ground_at(lv, H + 40, 7.0)
+    lv.remap_heights(20, 20 + 2 * (hi - lo))
+    assert abs(float(around.ground_at(lv, H + 40, 7.0)) - (20 + 2 * (float(v) - lo))) < .01
+
+
+def test_all_nine_tiles_are_divided_together():
+    for n, low, eye in ((2048, 1024, (3000, 20, 2100)), (4096, 1024, (9000, 5, 100)), (1024, 0, (1500, 300, 1500)), (512, 0, (0, 0, 0))):
+        p = patches(n, low, np.array(eye, float), min(16, n // 128))
+        S = np.zeros((3 * n // 128,) * 2, int)
+        for c, r, s in p[:, :3]:
+            b = np.s_[r // 128:r // 128 + s, c // 128:c // 128 + s]
+            assert (S[b] == 0).all() and c // n == (c + 128 * s - 1) // n and r // n == (r + 128 * s - 1) // n       # no patch lies on two tiles
+            S[b] = s
+        k = n // 128
+        assert S.all() and S[k:2 * k, k:2 * k].max() <= (n // low if low else 1) and len(p) < 700
+        print(n, len(p))
 
 
 def test_no_size_above_a_metre():

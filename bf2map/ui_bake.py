@@ -7,7 +7,7 @@ import time
 import numpy as np
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QVBoxLayout
 
-from . import bake, compiler, lamps, objects as ob
+from . import bake, compiler, highres, lamps, objects as ob
 from . import sky as sk
 from .level import Backup
 
@@ -113,7 +113,7 @@ class BakeDialog(QDialog):
                            "shrink": o.shrink, "ambient": self.ambient.value(), "softness": o.softness, "strength": o.strength, "clear": o.clear}
         win._save_cfg()
         sun = sk.env(*self.S.t[:2])["sun_dir"] if self.S.t[0] else win.view.sun()
-        lv = copy.copy(win.lv)                          # the map as it is now, so that work on it may go on
+        lv = copy.copy(highres.coarse(win.lv))          # the map as it is now, so that work on it may go on
         lv.height, lv.secondary, lv.over = lv.height.copy(), {k: np.array(v) for k, v in lv.secondary.items()}, lv.over.copy()
         j = bake.job(lv, sun, [ob.replace(q, where=O.layer) if q.where is None else q for q in (*O.objs, *O.away)], O.lib, copy.deepcopy(win.growth), win.mod, o)
         self.of, t0, box = win.lv, time.monotonic(), []

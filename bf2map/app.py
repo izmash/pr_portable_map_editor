@@ -435,8 +435,8 @@ def build_real(path, n, s, lat, lon, lo, hi, want_photo=True, want_cls=True, bri
     fit: scale and rotation as in geo.Frame, own: (terrain, imagery) of the user, see georaster.py."""
     lv, fr, w = level.blank(path, n, s), geo.Frame(lat, lon, *fit), (n - 1) * s
     h, src = geo.elevation(fr, -w / 2, -w / 2, w, n, progress, own=own[0])
-    m = level.SEC_N
-    big, _ = geo.elevation(fr, -1.5 * w, -1.5 * w, 3 * w, 3 * (m - 1) + 1, progress, False, own[0])
+    m = min(n, 513) if lv.low_sec else level.SEC_N        # a finer grid outside the map is filled in between below
+    big, _ = geo.elevation(fr, -1.5 * w, -1.5 * w, 3 * w, 3 * (m - 1) + 1, progress, bool(lv.low_sec), own[0])
     idx = np.linspace(0, n - 1, m).round().astype(int)
     coarse = h[np.ix_(idx, idx)]
     mid = big[m - 1:2 * m - 1, m - 1:2 * m - 1]
@@ -446,11 +446,17 @@ def build_real(path, n, s, lat, lon, lo, hi, want_photo=True, want_cls=True, bri
     dist = np.maximum(np.maximum((m - 1) - r, r - 2 * (m - 1)), 0)
     D = np.maximum(dist[:, None], dist[None])
     fix = (coarse - big[m - 1:2 * m - 1, m - 1:2 * m - 1])[np.ix_(edge(r), edge(r))]
-    big += fix * np.clip(1 - D / 40, 0, 1)    # dopasowuje otoczenie do krawędzi mapy
+    big += fix * np.clip(1 - D * (w / (m - 1)) / (w * 40 / 256), 0, 1).astype(np.float32)    # dopasowuje otoczenie do krawędzi mapy
     lv.height[:] = h
-    for k, (x, z) in level.SECONDARY.items():
-        a, b = (z + 1) * (m - 1), (x + 1) * (m - 1)
-        lv.secondary[k] = big[a:a + m, b:b + m].copy()
+    if lv.low_sec:
+        under = min(float(big.min()), float(h.min()), 0.0)          # places below the sea level
+        big -= under
+        lv.height -= under
+        highres.surround(lv, big)
+    else:
+        for k, (x, z) in level.SECONDARY.items():
+            a, b = (z + 1) * (m - 1), (x + 1) * (m - 1)
+            lv.secondary[k] = big[a:a + m, b:b + m].copy()
     lv.remap_heights(lo, lo + max(float(h.max() - h.min()) * steep, 1.0) if hi is None else hi)
     note = src
     if want_photo:
@@ -1860,7 +1866,8 @@ class MainWindow(QMainWindow, Saving):
         if st.before:
             self.history.push(st)
             for name in {k[0] for k in st.before}:
-                self.view.invalidate(name, 0, 1536, 0, 1536)
+                n = getattr(self.lv, name).shape[0]
+                self.view.invalidate(name, 0, n, 0, n)
         self._title()
         self.statusBar().showMessage(text.format(r))
 

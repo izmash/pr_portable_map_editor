@@ -143,7 +143,9 @@ New maps are made this way, and older ones can be upgraded in **Terrain > Height
 | Files | What they are |
 |---|---|
 | `HeightmapPrimary.raw`, `HeightmapPrimary.mat`, `Heightdata.con` | 1 m grid. The editor reads it first |
+| `HeightmapSecondary_*.raw` | the eight tiles of the surroundings, also 1 m and as many points as the map, 16 bits per height instead of 8 |
 | `legacy/HeightmapPrimary.raw`, `.mat`, `legacy/Heightdata.con` | the old grid, read when the first one is missing. Written anew with every save of the terrain |
+| `legacy/HeightmapSecondary_*.raw` | the old surroundings: 257 × 257 points of 8 bits in each tile |
 
 - **Which one the game reads**: `Init.con` runs `legacy/Heightdata.con`, so the map still works in the present PR. For a game that can read the
   1 m grid turn on **The game reads the 1 m heightmap** in the same window.
@@ -152,6 +154,10 @@ New maps are made this way, and older ones can be upgraded in **Terrain > Height
   terrain, baked shadows, roads, fields and tree collisions are made for the old grid.
 - **BF2Editor** has not been tried with these maps. If it saves an old heightmap over the 1 m one, the program says so when you open the map; look for the 1 m
   version in the backups.
+- **Surroundings**: an upgrade keeps their old points and fills in between. At the edge of the map they come up or down to it over the last 4–16 m.
+  A new map from a real place takes them from data with a point every 2–8 m, filled in to 1 m. A map upgraded in version 2.11.0 has fine ground in old surroundings:
+  open **Heightmap resolution** again to upgrade them too.
+- **Size**: the surroundings of a 2 km map take 67 MB on the disk and those of a 4 km map 270 MB. The program needs about 1.5 GB of memory for a 2 km map, 3 GB for 4 km.
 - Maps larger than 4 km keep their grid.
 
 ## Surroundings (surrounding terrain)
@@ -159,12 +165,12 @@ New maps are made this way, and older ones can be upgraded in **Terrain > Height
 The eight tiles around the playable area are shaped and painted with the same tools as the map.
 
 - **Raise / lower, Smooth, Flatten, Roughen, Even ramp, Paint detail** and **Paint colour** work across the edge of the map. Turn it off with
-  **Also beyond the edge of the map** under the brush. Their points lie 8–16 m apart, so a small brush grows there to reach them, as its ring shows. The surroundings always take the height of the map at its edge, so no gap opens.
+  **Also beyond the edge of the map** under the brush. On old maps their points lie 8–16 m apart, so a small brush grows there to reach them, as its ring shows. The surroundings always take the height of the map at its edge, so no gap opens.
 - **Terrain > Smooth the surroundings** and **Fit the surroundings to the map edges** work on all of them at once.
 - **Ground > Only in chosen places > Apply to the surroundings** paints them by slope or height, e.g. rock on steep slopes.
 - The game draws no detail textures there. A painted layer leaves its colour and its **Seen from afar** type: smooth, slightly bumpy or rocky.
   F3 shows the types in the colours of the layers. The type is a setting of the layer, under **Change the selected layer on the whole map**.
-- The surroundings are coarse: on a 2 km map one grid square is 8 m, one pixel of colour 4 m and one step of height usually below 1 m.
+- In the present game the surroundings are coarse: on a 2 km map one grid square is 8 m, one pixel of colour 4 m and one step of height usually below 1 m.
 
 ### Low detail texture
 

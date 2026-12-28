@@ -427,7 +427,7 @@ class Baker:
 
     def __init__(self, lv, sun, models: ob.Models, opt: Options, say=lambda s: None, stop=lambda: False, depth: int = 4096):
         import moderngl
-        if getattr(lv, "low_n", 0):
+        if getattr(lv, "has_legacy", False):
             from .highres import coarse
             lv = coarse(lv)                             # shadows fall on the ground that the game draws
         self.lv, self.opt, self.models, self.say, self.stop = lv, opt, models, say, stop

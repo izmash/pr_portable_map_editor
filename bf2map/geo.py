@@ -285,6 +285,28 @@ def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
     return a.astype(np.float32)
 
 
+def _spread(d: np.ndarray, ok: np.ndarray) -> np.ndarray:
+    """d with the values where ok carried on over the rest, softer and softer with the distance."""
+    if ok.all() or not ok.any() or min(d.shape) < 2:
+        return np.where(ok, d, np.mean(d[ok]) if ok.any() else 0).astype(np.float32)
+    pad = [(0, s % 2) for s in d.shape]
+    w = np.pad(ok.astype(np.float32), pad)
+    v = np.pad(np.where(ok, d, 0).astype(np.float32), pad)
+    half = lambda a: a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2]
+    w, v = half(w), half(v)
+    low = np.pad(_spread(v / np.maximum(w, 1), w > 0), 1, mode="edge")
+    for _ in range(2):                              # from a coarser picture back to this one, in between linearly
+        a, b = low[:-1], low[1:]
+        up = np.empty((2 * len(a), low.shape[1]), np.float32)
+        up[::2], up[1::2] = .75 * a + .25 * b, .25 * a + .75 * b
+        low = up[1:-1].T
+    out = np.where(ok, d, low[:d.shape[0], :d.shape[1]]).astype(np.float32)
+    for _ in range(12):                             # evens out what is left of the squares, on every level
+        p = np.pad(out, 1, mode="edge")
+        out = np.where(ok, out, (p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 4)
+    return out
+
+
 def elevation(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, detailed=True, own=None):
     """Heights above sea level at the nodes of an n x n grid: (array with row 0 at the bottom of the map, source).
     own: a terrain model of the user (georaster.Raster); the rest is filled from the other sources and fitted to it."""
@@ -300,7 +322,7 @@ def elevation(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, d
                 raise GeoError("{0} does not cover this place. It lies around {1:.4f}, {2:.4f}.".format(own.name, *own.center))
             return elevation(fr, x0, z0, size, n, progress, detailed)
         out, src = elevation(fr, x0, z0, size, n, progress, detailed)
-        out = out + np.float32(np.median((h - out)[ok]))
+        out = out + _spread(h - out, ok)
         out[ok] = h[ok]
         return out, f"{own.name}, the rest: {src}"
     step = size / (n - 1) * fr.scale
@@ -313,10 +335,12 @@ def elevation(fr: Frame, x0, z0, size, n, progress: Progress = lambda s: None, d
             i = np.clip(np.rint(r), 0, img.shape[0] - 1).astype(int)
             near = img[i, j]
             bad = ~np.isfinite(h) | (near <= -50) | (near == 0) | (h < near - 60)
+            p = np.pad(bad, 1)                      # points next to a gap were mixed with it
+            bad = p[1:-1, 1:-1] | p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
             if bad.mean() < 0.5:
                 if bad.any():        # np. teren za granicą: uzupełnij danymi globalnymi
                     w = _world_height(lon, lat, step, progress)
-                    h[bad] = w[bad] + (np.median((h - w)[~bad]))
+                    h[bad] = (w + _spread(np.where(bad, 0, h - w), ~bad))[bad]          # no step between the sources
                 return h, "Geoportal 1 m"
         except GeoError as ex:
             progress("Geoportal is not responding ({0}), using global data".format(ex))

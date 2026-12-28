@@ -75,6 +75,13 @@ def frame():
 V.eye, V.yaw, V.pitch = np.array([0.0, float(lv.height_at(0, 0)) + 60, 0.0]), 40.0, -12.0
 spin(2)
 shot("1_old")
+EDGE = np.array([H - 90.0, float(around.ground_at(lv, H - 90, -200)) + 35, -200.0]), 75.0, -15.0
+keep = V.eye, V.yaw, V.pitch
+V.eye, V.yaw, V.pitch = EDGE
+spin(1.5)
+shot("1c_edge_old")
+V.eye, V.yaw, V.pitch = keep
+far0 = around.heights(lv).copy()
 t0, old = frame(), lv.height.copy()
 lv.dirty.clear()
 d = GridDialog(w)
@@ -83,6 +90,13 @@ d.accept()
 spin(2)
 shot("2_fine")
 print("grid", lv.n, lv.scale, lv.low_n, "| frame", t0, "->", frame(), "ms |", w.statusBar().currentMessage(), "| waiting:", w.changed())
+far1, out_ = around.heights(lv), np.ones(far0.shape, bool)
+out_[256:513, 256:513] = False
+print("surroundings", around.side(lv), "points along a tile, one every", around.step(lv), "m")
+assert around.side(lv) == 2049 and V._joined() and (far1[::8, ::8][out_] == far0[out_]).all() and (far1[2048:4097, 2048:4097] == lv.height).all()
+V.eye, V.yaw, V.pitch = EDGE
+spin(1.5)
+shot("2b_edge_fine")
 assert (lv.height[::2, ::2] == old).all() and "terrain" in w.changed()
 V.eye, V.pitch = np.array([0.0, 900.0, -H * 1.1]), -30.0
 spin(1)
@@ -121,10 +135,11 @@ print("saving:", w.save(), round(time.perf_counter() - t, 1), "s |", w.statusBar
 
 back = level.load(lv.path)
 print("on disk", back.n, back.low_n, "legacy runs:", highres.runs_legacy(back.path), sorted(f.name for f in (back.path / "legacy").iterdir()), back.warnings, w.changed())
-assert (back.n, back.low_n) == (2049, 1025) and not w.changed()
+assert (back.n, back.low_n, back.low_sec, around.side(back)) == (2049, 1025, 257, 2049) and not w.changed()
 new = level.blank(lv.path.parent / "four_km", 4097, 1, 60)
 t = np.linspace(0, 60, 4097)
 new.height[:] = 60 + 15 * np.sin(t)[None] * np.cos(1.3 * t)[:, None]
+level.extend_secondary(new)
 new.fit_height_range()
 t = time.perf_counter()
 w.set_level(new, True)

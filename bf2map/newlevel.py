@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import around
 from .highres import coarse
 from .level import SEC_N, SECONDARY, Level
 
 
 def _heightdata(lv: Level) -> str:
-    L, ss = f"Levels/{lv.name}/", lv.world / (SEC_N - 1)
+    L, m = f"Levels/{lv.name}/", around.side(lv) or SEC_N
+    ss, bits = lv.world / (m - 1), 16 if lv.low_sec else 8
     o = ["heightmapcluster.create HeighmapCluster", "heightmapcluster.setClusterSize 3",
          f"heightmapcluster.setHeightmapSize {lv.world:g}", "", "rem --- primary ---",
          "heightmapcluster.addHeightmap Heightmap 0 0", f"heightmap.setSize {lv.n} {lv.n}",
@@ -17,9 +19,9 @@ def _heightdata(lv: Level) -> str:
          f"heightmap.loadHeightData {L}HeightmapPrimary.raw", "heightmap.setMaterialScale 1",
          f"heightmap.loadMaterialData {L}HeightmapPrimary.mat", "", "rem --- secondary ---"]
     for k, (x, z) in SECONDARY.items():
-        o += [f"heightmapcluster.addHeightmap Heightmap {x} {z}", f"heightmap.setSize {SEC_N} {SEC_N}",
-              f"heightmap.setScale {ss:g}/{lv.sec_height_max / 256:.9g}/{ss:g}",
-              "heightmap.setBitResolution 8", "heightmap.setModified 1",
+        o += [f"heightmapcluster.addHeightmap Heightmap {x} {z}", f"heightmap.setSize {m} {m}",
+              f"heightmap.setScale {ss:g}/{lv.sec_height_max / 2 ** bits:.9g}/{ss:g}",
+              f"heightmap.setBitResolution {bits}", "heightmap.setModified 1",
               f"heightmap.loadHeightData {L}HeightmapSecondary_{k}.raw"]
     return "\n".join(o + ["", f"heightmapcluster.setSeaWaterLevel {lv.sea_level:g}", ""])
 

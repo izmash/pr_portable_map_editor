@@ -1,4 +1,5 @@
-"""The surroundings of the playable area (secondary terrain): eight coarse tiles, edited here as one picture with the map in the middle.
+"""The surroundings of the playable area (secondary terrain): eight tiles, edited here as one picture with the map in the middle.
+Their heights lie 8 or 16 m apart, or 1 m like those of the map (highres.py).
 
 The game draws them without detail textures: colour map × low detail texture. That texture (lowdetailtexture.dds) is put together from
 three grey pictures, one in each channel: red is type 2 (rock) seen from above, green type 2 on slopes, blue type 1 (grass, sand, dirt).
@@ -43,8 +44,11 @@ def heights(lv: Level) -> np.ndarray:
         for key, (x, z) in SECONDARY.items():
             r, c = (z + 1) * k, (x + 1) * k
             a[r:r + k + 1, c:c + k + 1] = lv.secondary[key]
-        p = np.arange(1, k) * step(lv) - lv.half
-        a[k + 1:2 * k, k + 1:2 * k] = lv.height_at(p, p[:, None])          # hidden under the map, but smoothing looks at it
+        if k == lv.n - 1:
+            a[k + 1:2 * k, k + 1:2 * k] = lv.height[1:-1, 1:-1]
+        else:
+            p = np.arange(1, k) * step(lv) - lv.half
+            a[k + 1:2 * k, k + 1:2 * k] = lv.height_at(p, p[:, None])      # hidden under the map, but smoothing looks at it
         lv.sec_height, lv.sec_bound = a, False
     return lv.sec_height
 
@@ -59,6 +63,15 @@ def bind(lv: Level) -> np.ndarray:
             lv.secondary[key] = a[r:r + k + 1, c:c + k + 1]
         lv.sec_bound = True
     return a
+
+
+def adopt(lv: Level, a: np.ndarray) -> None:
+    """New heights for all the surroundings: three by three tiles together."""
+    k = (a.shape[0] - 1) // 3
+    lv.secondary = {key: a[(z + 1) * k:(z + 2) * k + 1, (x + 1) * k:(x + 2) * k + 1] for key, (x, z) in SECONDARY.items()}
+    if k == lv.n - 1:
+        a[k + 1:2 * k, k + 1:2 * k] = lv.height[1:-1, 1:-1]
+    lv.sec_height, lv.sec_bound = a, True
 
 
 def split(lv: Level) -> None:
@@ -85,7 +98,12 @@ def ground_at(lv: Level, x, z) -> np.ndarray:
 
 def join(lv: Level, r0: int, r1: int, c0: int, c1: int) -> None:
     """The edge of the map leads: vertices shared with it (and those hidden under it) take its height."""
-    a, s = bind(lv), step(lv)
+    a, s, k = bind(lv), step(lv), lv.n - 1
+    if side(lv) == lv.n:
+        r0, r1, c0, c1 = max(r0, k), min(r1, 2 * k + 1), max(c0, k), min(c1, 2 * k + 1)
+        if r0 < r1 and c0 < c1:
+            a[r0:r1, c0:c1] = lv.height[r0 - k:r1 - k, c0 - k:c1 - k]
+        return
     X, Z = np.arange(c0, c1) * s - 1.5 * lv.world, np.arange(r0, r1) * s - 1.5 * lv.world
     c, r = np.flatnonzero(np.abs(X) <= lv.half + 1e-6), np.flatnonzero(np.abs(Z) <= lv.half + 1e-6)
     if len(c) and len(r):
@@ -97,7 +115,7 @@ def reaches(lv: Level, x: float, z: float, radius: float) -> bool:
 
 
 def least(lv: Level) -> float:
-    """Smallest radius that is sure to move a few vertices of the coarse grid. A brush of 2–10 m would slip between them."""
+    """Smallest radius that is sure to move a few vertices. On the old grid a brush of 2–10 m would slip between them."""
     return 1.5 * step(lv)
 
 
@@ -127,11 +145,24 @@ def smooth(st: edit.Stroke, passes: int = 4):
     a = bind(st.lv)
     n = a.shape[0]
     st.touch("sec_height", 0, n, 0, n)
-    for _ in range(passes):
+    if st.lv.low_sec:                           # as far in metres as on the old grid
+        w = int((st.lv.n - 1) / (st.lv.low_sec - 1) * passes ** .5) | 1
+        for _ in range(2):
+            _box(a, w), _box(a.T, w)
+        join(st.lv, 0, n, 0, n)
+    for _ in range(0 if st.lv.low_sec else passes):
         a[:] = edit._blur(a)
         join(st.lv, 0, n, 0, n)
     st.lv.dirty.add("secondary")
     return 0, n, 0, n
+
+
+def _box(a: np.ndarray, w: int) -> None:
+    """Average of w rows in place of each row."""
+    h = w // 2
+    for c in range(0, a.shape[1], 512):
+        q = np.pad(a[:, c:c + 512].astype(np.float64), ((h + 1, h), (0, 0)), mode="edge").cumsum(0)
+        a[:, c:c + 512] = (q[w:] - q[:-w]) / w
 
 
 def follow_edges(st: edit.Stroke, metres: float):
@@ -142,10 +173,11 @@ def follow_edges(st: edit.Stroke, metres: float):
     st.touch("sec_height", 0, n, 0, n)
     p = np.arange(n) * s - 1.5 * lv.world
     q = np.clip(p, -lv.half, lv.half)
-    d = np.hypot((p - q)[None], (p - q)[:, None])
-    k = np.clip(1 - d / max(metres, 1e-3), 0, 1)
-    k = k * k * (3 - 2 * k)
-    a += ((lv.height_at(q, q[:, None]) - a) * k).astype(np.float32)
+    for r in range(0, n, 512):                  # a fine grid has 150 million points
+        z = np.s_[r:r + 512]
+        k = np.clip(1 - np.hypot((p - q)[None], (p - q)[z][:, None]) / max(metres, 1e-3), 0, 1)
+        k = k * k * (3 - 2 * k)
+        a[z] += ((lv.height_at(q, q[z][:, None]) - a[z]) * k).astype(np.float32)
     lv.dirty.add("secondary")
     return 0, n, 0, n
 

@@ -164,3 +164,16 @@ def test_rotation_slider():
     assert p.turn == 180 and seen == [301.0, 90.0, 180.0]
     p.zero.click()
     assert p.value() == (1.0, 0.0) and p.bar.value() == 0
+
+
+@pytest.mark.parametrize("n", (64, 65, 201))
+def test_two_sources_of_terrain_join_without_a_step(n):
+    x = np.linspace(0, 1, n)
+    truth = (30 * x[None] + 20 * x[:, None]).astype(np.float32)             # how much one source lies above the other
+    ok = np.ones((n, n), bool)
+    ok[n // 2:, n // 3:] = False
+    d = geo._spread(np.where(ok, truth, 0), ok)
+    assert d.dtype == np.float32 and d.shape == ok.shape and (d[ok] == truth[ok]).all()
+    slope = max(np.abs(np.diff(d, axis=i)).max() for i in (0, 1))
+    assert slope < 8 * 30 / n and -1 < d.min() and d.max() < 51
+    assert (geo._spread(truth, np.ones_like(ok)) == truth).all() and (geo._spread(truth, ~np.ones_like(ok)) == 0).all()

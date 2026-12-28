@@ -105,6 +105,7 @@ class Level:
     under: np.ndarray | None = None
     even: bool = False                          # rośliny bez pustych miejsc: grass.density() i overgrowth_compile.even()
     low_n: int = 0                              # side of the old grid kept in the legacy folder, 0: the map has only one grid
+    low_sec: int = 0                            # side of the old tiles of the surroundings kept there, 0: the only ones are in the main folder
     fine_game: bool = False                     # Init.con lets the game run the fine grid instead of the old one
     dirty: set[str] = field(default_factory=set)
     dirty_tiles: dict[str, set[tuple[int, int]]] = field(
@@ -115,6 +116,11 @@ class Level:
     @property
     def name(self) -> str:
         return self.path.name
+
+    @property
+    def has_legacy(self) -> bool:
+        """Whether some heights have a finer version and an old one in the legacy folder."""
+        return bool(self.low_n or self.low_sec)
 
     @property
     def world(self) -> float:
@@ -209,12 +215,17 @@ class Level:
         if not 0 <= new_min < new_max:
             raise ValueError("Required: 0 ≤ minimum < maximum")
         from . import around
-        around.split(self)
+        whole = [around.bind(self)] if self.low_sec else None      # its tiles share their edges
+        if not whole:
+            around.split(self)
         lo, hi = float(self.height.min()), float(self.height.max())
         k = (new_max - new_min) / (hi - lo) if hi > lo else 0.0
         self.height[:] = (self.height - lo) * k + new_min
-        for s in self.secondary.values():
-            s[:] = np.maximum((s - lo) * k + new_min, 0)
+        for s in whole or self.secondary.values():
+            s -= lo
+            s *= k
+            s += new_min
+            np.maximum(s, 0, out=s)
         self.height_max = float(np.ceil(new_max * 1.02 + 1))
         self.sec_height_max = max(self.height_max, max(
             (float(np.ceil(s.max() * 1.02 + 1)) for s in self.secondary.values()), default=0))
@@ -268,12 +279,12 @@ def load(path: str | Path) -> Level:
     old = _read(path / highres.LEGACY / "Heightdata.con")
     side = _num(hd, r"heightmap\.setSize\s+(\d+)", int, 0)
     f = path / "HeightmapPrimary.raw"
-    if old and (not side or not f.exists() or f.stat().st_size != side * side * 2):
+    if old and (path / highres.LEGACY / f.name).exists() and (not side or not f.exists() or f.stat().st_size != side * side * 2):
         hd, base = old, path / highres.LEGACY           # the fine grid is missing or damaged
         warnings.append("The 1 m heightmap could not be read, so the one from the legacy folder was loaded.")
     if not hd:
         raise FileNotFoundError(f"The folder {path} has no Heightdata.con file")
-    prim, _, sec = hd.partition("loadHeightData")
+    prim = hd.partition("loadHeightData")[0]
     n = _num(prim, r"heightmap\.setSize\s+(\d+)", int)
     m = re.search(r"heightmap\.setScale\s+([\d.eE+-]+)/([\d.eE+-]+)/", prim, re.I)
     if not m:
@@ -313,28 +324,28 @@ def load(path: str | Path) -> Level:
         warnings.append("{0} colormap tiles are missing, grey was used instead.".format(missing))
     if fallback:
         warnings.append("Editor/Colormaps is missing, compiled (lossy) textures were loaded.")
-    secondary = {}
-    sm = re.search(r"heightmap\.setScale\s+[\d.eE+-]+/([\d.eE+-]+)/", sec, re.I)
-    sys_ = float(sm[1]) if sm else ys * 256
-    for key in SECONDARY:
-        f = path / f"HeightmapSecondary_{key}.raw"
-        a = np.fromfile(f, np.uint8) if f.exists() else np.zeros(0, np.uint8)
-        side = int(round(a.size ** 0.5))
-        if side > 1 and side * side == a.size:
-            secondary[key] = a.reshape(side, side).astype(np.float32) * sys_
+    secondary, whole, sec_max, bits = highres.read_far(path, hd, base != path)
+    low_sec = 0
+    if bits == 16 and len(secondary) < 8:
+        warnings.append("The 1 m surroundings could not be read, so the old ones from the legacy folder were loaded.")
+        secondary, whole, sec_max, _ = highres.read_far(path, old, True)
+    elif bits == 16:
+        low_sec = min(_num(old.partition("loadHeightData")[2], r"heightmap\.setSize\s+(\d+)", int, SEC_N), SEC_N)
     mf = base / "HeightmapPrimary.mat"
     mat = np.fromfile(mf, np.uint8) if mf.exists() else np.zeros(0, np.uint8)
     layers = _load_layers(_read(path / "Editor" / "GroundProperties.con"))
     lv = Level(path, n, scale, ys * 65536, raw.reshape(n, n).astype(np.float32) * np.float32(ys),
                mat.reshape(n, n).copy() if mat.size == n * n else np.zeros((n, n), np.uint8),
-               color, weights, tiles, layers, secondary, sys_ * 256,
+               color, weights, tiles, layers, secondary, sec_max,
                sea_level=_num(hd, r"setSeaWaterLevel\s+(-?[\d.eE+]+)", float, -10000.0),
-               warnings=warnings, low_n=low_n, fine_game=bool(low_n) and not highres.runs_legacy(path))
-    if not low_n and base == path and highres.runs_legacy(path):
+               warnings=warnings, low_n=low_n, low_sec=low_sec, fine_game=bool(low_n or low_sec) and not highres.runs_legacy(path))
+    if not lv.has_legacy and base == path and highres.runs_legacy(path):
         warnings.append("Another program, probably BF2Editor, saved an old heightmap over the 1 m one, and Init.con still runs the files in the legacy folder. "
                         "Save the map here once to put it right. The 1 m version may be in the backups.")
         lv.dirty.add("height")
     from . import around
+    if whole is not None:
+        around.adopt(lv, whole)
     around.load(lv)
     if mat.size != n * n:
         lv.update_materials()
@@ -451,22 +462,25 @@ def _save_heights(lv: Level, bk: Backup) -> None:
     if "game" in lv.dirty:
         highres.hook(lv, bk)
     if {"height", "secondary", "sea"} & lv.dirty:
+        if not lv.low_sec and re.search(r"(?i)setBitResolution\s+16", _read(p / "Heightdata.con").partition("loadHeightData")[2]):
+            lv.dirty.add("secondary")               # the old surroundings were loaded, because the files of the 1 m ones are damaged
         ys, ss = lv.height_max / 65536, lv.sec_height_max / 256
         a = np.clip(np.rint(lv.height / ys), 0, 65535).astype("<u2")
         bk.keep(p / "HeightmapPrimary.raw").write_bytes(a.tobytes())
         if "secondary" in lv.dirty:
-            for k, s in lv.secondary.items():
-                f = bk.keep(p / f"HeightmapSecondary_{k}.raw")
-                f.write_bytes(np.clip(np.rint(s / ss), 0, 255).astype(np.uint8).tobytes())
+            highres.write_far(lv, bk, p, 16 if lv.low_sec else 8)
         f = p / "Heightdata.con"
         head, mark, tail = _read(f).partition("loadHeightData")
         num = r"[\d.eE+-]+"
         head = _sub(head, rf"(heightmap\.setScale\s+{num}/){num}", f"{ys:.9g}")
         if "secondary" in lv.dirty:
-            tail = _sub(tail, rf"(heightmap\.setScale\s+{num}/){num}", f"{ss:.9g}", 0)
+            if lv.low_sec or re.search(r"(?i)setBitResolution\s+16", tail):
+                tail = highres.far_con(tail, lv, 16 if lv.low_sec else 8)
+            else:
+                tail = _sub(tail, rf"(heightmap\.setScale\s+{num}/){num}", f"{ss:.9g}", 0)
         tail = _sub(tail, rf"(setSeaWaterLevel\s+){num}", f"{lv.sea_level:g}")
         text = _grid(head + mark + tail, lv.n, lv.scale)
-        if lv.low_n:
+        if lv.has_legacy:
             highres.write(lv, bk, text, ys)
         bk.keep(f).write_bytes(text.encode("latin-1"))
         mat = p / "HeightmapPrimary.mat"
@@ -534,6 +548,10 @@ def blank(path: str | Path, n: int, scale: float, base: float = 20.0, height_max
     lv = Level(path, n, scale, height_max, np.full((n, n), base, np.float32),
                np.full((n, n), 5, np.uint8), color, weights, tiles, list(DEFAULT_LAYERS),
                {k: np.full((SEC_N, SEC_N), base, np.float32) for k in SECONDARY}, height_max, low_n=low_n)
+    if scale == 1 and n > SEC_N:                # the surroundings have the grid of the map
+        from . import around
+        lv.low_sec = SEC_N
+        around.adopt(lv, np.full((3 * n - 2, 3 * n - 2), base, np.float32))
     lv.sec_color = np.empty((1536, 1536, 3), np.uint8)
     lv.sec_color[:] = DEFAULT_LAYERS[1].color
     lv.sec_low = np.empty_like(lv.sec_color)
@@ -560,6 +578,10 @@ def fill_ground(lv: Level, layer: int, texture: np.ndarray | None = None) -> Non
 def extend_secondary(lv: Level) -> None:
     """Otoczenie z przedłużonych krawędzi mapy (gdy nie ma danych rzeczywistych)."""
     from . import around
+    if lv.low_sec:
+        around.adopt(lv, np.pad(lv.height, lv.n - 1, mode="edge"))
+        lv.dirty.add("secondary")
+        return
     around.split(lv)
     idx = np.linspace(0, lv.n - 1, SEC_N).round().astype(int)
     e = lv.height[np.ix_(idx, idx)]

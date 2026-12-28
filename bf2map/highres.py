@@ -4,10 +4,12 @@ The game of 2005 draws at most 8 x 8 patches of 128 cells, so a 2 km map had one
 1 m on every map, with the old files still read when there is nothing better. A map with a fine grid therefore holds two sets:
 
     HeightmapPrimary.raw, HeightmapPrimary.mat, Heightdata.con       1 m, what the editor reads and a new engine should look for first
-    legacy/HeightmapPrimary.raw, .mat, legacy/Heightdata.con         the old grid: every second or fourth vertex of the fine one
+    HeightmapSecondary_*.raw                                         the eight tiles around it, also 1 m, 16 bits instead of 8
+    legacy/ with files of the same names                             the old grids: every second or fourth vertex of the map, 257 x 257
+                                                                     vertices of 8 bits for each tile of the surroundings
 
 Init.con says which Heightdata.con the game runs: the legacy one until the game can read the other. terraindata.raw, what the present renderer
-draws, is always made from the old grid. The surroundings are the same for both. All names are here, in one place, in case the engine decides
+draws, is always made from the old grids. All names are here, in one place, in case the engine decides
 on others.
 """
 from __future__ import annotations
@@ -17,7 +19,8 @@ from dataclasses import replace
 
 import numpy as np
 
-from .level import PATCH, Backup, Level, _read
+from . import around
+from .level import PATCH, SEC_N, SECONDARY, Backup, Level, _read, _sub
 
 LEGACY = "legacy"
 BIGGEST = 4096                          # metres: larger maps stay as they are
@@ -30,12 +33,20 @@ def target(lv: Level) -> int:
     return w + 1 if lv.scale > 1 and w <= BIGGEST and w % PATCH == 0 and abs(lv.world - w) < 1e-6 else 0
 
 
+def far_target(lv: Level) -> int:
+    """Vertices along a tile of the surroundings with a 1 m grid like that of the map, 0 when they have it already or cannot."""
+    n, k = target(lv) or (lv.n if lv.scale == 1 and lv.world <= BIGGEST else 0), around.side(lv)
+    return n if 1 < k < n and (n - 1) % (k - 1) == 0 else 0
+
+
 def coarse(lv: Level) -> Level:
-    """The map with the old grid, as the present game sees it. Shares everything but the heights and materials."""
-    if not lv.low_n:
+    """The map with the old grids, as the present game sees it. Shares everything but the heights and materials."""
+    if not lv.has_legacy:
         return lv
-    k = (lv.n - 1) // (lv.low_n - 1)
-    return replace(lv, n=lv.low_n, scale=lv.scale * k, height=lv.height[::k, ::k].copy(), mat=lv.mat[::k, ::k].copy(), low_n=0)
+    k = (lv.n - 1) // (lv.low_n - 1) if lv.low_n else 1
+    q = (lv.n - 1) // (lv.low_sec - 1) if lv.low_sec else 1
+    return replace(lv, n=lv.low_n or lv.n, scale=lv.scale * k, height=lv.height[::k, ::k].copy(), mat=lv.mat[::k, ::k].copy(), low_n=0, low_sec=0,
+                   secondary={i: a[::q, ::q].copy() for i, a in lv.secondary.items()}, sec_height=None, sec_bound=False)
 
 
 def played(lv: Level) -> Level:
@@ -98,11 +109,40 @@ def _materials(lv: Level, n: int, k: int) -> np.ndarray:
     return old[np.ix_(at, at)]
 
 
+def surround(lv: Level, a: np.ndarray, smooth: bool = True) -> None:
+    """Gives the surroundings the grid of the map. a: the three by three tiles together, on a coarser grid.
+    The vertices of a keep their heights, only between them the ground comes up or down to the edge of the map."""
+    n = lv.n - 1
+    f = 3 * n // (a.shape[0] - 1)
+    a = refine(a, f, smooth)
+    gap = lv.height - a[n:2 * n + 1, n:2 * n + 1]
+    bands = (np.arange(n - f, n), np.arange(n, 2 * n + 1), np.arange(2 * n + 1, 2 * n + 1 + f))
+    for i, r in enumerate(bands if f > 1 else ()):
+        for j, c in enumerate(bands):
+            if i != 1 or j != 1:
+                y, x = np.clip(r, n, 2 * n), np.clip(c, n, 2 * n)
+                k = np.clip(1 - np.hypot((r - y)[:, None], (c - x)[None]) / f, 0, 1)
+                a[r[0]:r[-1] + 1, c[0]:c[-1] + 1] += gap[np.ix_(y - n, x - n)] * (k * k * (3 - 2 * k)).astype(np.float32)
+    a[n:2 * n + 1, n:2 * n + 1] = lv.height
+    np.maximum(a, 0, out=a)
+    around.adopt(lv, a)
+    lv.dirty.add("secondary")
+
+
 def upgrade(lv: Level, smooth: bool = True) -> np.ndarray:
-    """Gives the map a 1 m grid. Nothing is written until the map is saved. Returns the old surface on the new grid."""
-    n = target(lv)
-    if not n:
+    """Gives the map and its surroundings a 1 m grid. Nothing is written until the map is saved. Returns the old surface on the new grid."""
+    n, far = target(lv), far_target(lv)
+    if not n and not far:
         raise ValueError("This map already has a 1 m grid" if lv.scale <= 1 else "Only maps up to 4 km can have a 1 m grid")
+    old, side = around.heights(lv) if far else None, around.side(lv)
+    same = _upgrade_map(lv, n, smooth) if n else lv.height
+    if far:
+        lv.low_sec = side
+        surround(lv, old, smooth)
+    return same
+
+
+def _upgrade_map(lv: Level, n: int, smooth: bool) -> np.ndarray:
     k = (n - 1) // (lv.n - 1)
     same = refine(lv.height, k, False)
     mat = _materials(lv, n, k)
@@ -113,18 +153,76 @@ def upgrade(lv: Level, smooth: bool = True) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- files
-def con(text: str, low: Level) -> str:
-    """Heightdata.con of the legacy folder, made from the one of the fine grid."""
+def con(text: str, lv: Level, low: Level) -> str:
+    """Heightdata.con of the legacy folder, made from the one of the fine grid. low: coarse(lv)."""
     from .level import _grid
-    return re.sub(r"(?i)([/\\])(HeightmapPrimary\.(?:raw|mat))", lambda m: f"{m[1]}{LEGACY}{m[1]}{m[2]}", _grid(text, low.n, low.scale))
+    if lv.low_n:
+        text = _moved(_grid(text, low.n, low.scale), r"HeightmapPrimary\.(?:raw|mat)")
+    if lv.low_sec:
+        head, mark, tail = text.partition("loadHeightData")
+        text = _moved(head + mark + far_con(tail, low, 8), r"HeightmapSecondary_\w+\.raw")
+    return text
+
+
+def _moved(text: str, name: str) -> str:
+    return re.sub(rf"(?i)([/\\])({name})", lambda m: f"{m[1]}{LEGACY}{m[1]}{m[2]}", text)
+
+
+def far_con(tail: str, lv: Level, bits: int) -> str:
+    """The part of Heightdata.con that describes the surroundings, with their present grid."""
+    k, s = around.side(lv), around.step(lv)
+    tail = _sub(tail, r"(heightmap\.setSize\s+)\d+\s+\d+", f"{k} {k}", 0)
+    tail = _sub(tail, r"(heightmap\.setScale\s+)\S+", f"{s:g}/{lv.sec_height_max / 2 ** bits:.9g}/{s:g}", 0)
+    return _sub(tail, r"(heightmap\.setBitResolution\s+)\d+", str(bits), 0)
 
 
 def write(lv: Level, bk: Backup, text: str, ys: float) -> None:
     """The legacy folder. text: the new Heightdata.con of the map."""
     low, d = coarse(lv), lv.path / LEGACY
     d.mkdir(exist_ok=True)
-    bk.keep(d / "HeightmapPrimary.raw").write_bytes(np.clip(np.rint(low.height / ys), 0, 65535).astype("<u2").tobytes())
-    bk.keep(d / "Heightdata.con").write_bytes(con(text, low).encode("latin-1"))
+    if lv.low_n:
+        bk.keep(d / "HeightmapPrimary.raw").write_bytes(np.clip(np.rint(low.height / ys), 0, 65535).astype("<u2").tobytes())
+    if lv.low_sec and ("secondary" in lv.dirty or not all((d / far_name(k)).exists() for k in SECONDARY)):
+        write_far(low, bk, d, 8)
+    bk.keep(d / "Heightdata.con").write_bytes(con(text, lv, low).encode("latin-1"))
+
+
+def far_name(key: str) -> str:
+    return f"HeightmapSecondary_{key}.raw"
+
+
+def write_far(lv: Level, bk: Backup, folder, bits: int) -> None:
+    """The tiles of the surroundings that differ from their files: on a 4 km map one takes 32 MB."""
+    top = 2 ** bits
+    for key, a in lv.secondary.items():
+        q = np.clip(np.rint(a * np.float32(top / lv.sec_height_max)), 0, top - 1).astype("<u2" if bits == 16 else np.uint8)
+        f = folder / far_name(key)
+        if not (f.exists() and f.stat().st_size == q.nbytes and np.array_equal(np.fromfile(f, q.dtype), q.ravel())):
+            bk.keep(f).write_bytes(q.tobytes())
+
+
+def read_far(path, text: str, legacy: bool) -> tuple[dict, np.ndarray | None, float, int]:
+    """Surroundings described in the text of Heightdata.con: (tiles, all of them together if they have 16 bits, sec_height_max, bits)."""
+    head, _, tail = text.partition("loadHeightData")
+    num = lambda p, d, t=tail: float(m[1]) if (m := re.search(p, t, re.I)) else d
+    bits, k = int(num(r"heightmap\.setBitResolution\s+(\d+)", 8)), int(num(r"heightmap\.setSize\s+(\d+)", SEC_N)) - 1
+    scale = r"heightmap\.setScale\s+[\d.eE+-]+/([\d.eE+-]+)/"
+    y = num(scale, num(scale, 0, head) * 2 ** (16 - bits))
+    out, whole = {}, np.zeros((3 * k + 1, 3 * k + 1), np.float32) if bits == 16 else None
+    for key, (x, z) in SECONDARY.items():
+        f = path / LEGACY / far_name(key)
+        f = f if legacy and f.exists() else path / far_name(key)
+        a = np.fromfile(f, "<u2" if bits == 16 else np.uint8) if f.exists() else np.zeros(0, np.uint8)
+        s = int(round(a.size ** .5))
+        if s < 2 or s * s != a.size or bits == 16 and s != k + 1:
+            continue
+        if whole is None:
+            out[key] = a.reshape(s, s).astype(np.float32) * y
+        else:
+            box = np.s_[(z + 1) * k:(z + 2) * k + 1, (x + 1) * k:(x + 2) * k + 1]
+            np.multiply(a.reshape(s, s), np.float32(y), out=whole[box], casting="unsafe")
+            out[key] = whole[box]
+    return out, whole, y * 2 ** bits, bits
 
 
 def write_materials(lv: Level, bk: Backup) -> None:
@@ -147,7 +245,7 @@ def hook(lv: Level, bk: Backup) -> None:
     if not f.exists():
         return
     old = f.read_bytes()
-    new = _RUN.sub(lambda m: m[1] + (b"" if lv.fine_game or not lv.low_n else LEGACY.encode() + b"/") + m[3], old)
+    new = _RUN.sub(lambda m: m[1] + (b"" if lv.fine_game or not lv.has_legacy else LEGACY.encode() + b"/") + m[3], old)
     if new != old:
         bk.keep(f).write_bytes(new)
 
