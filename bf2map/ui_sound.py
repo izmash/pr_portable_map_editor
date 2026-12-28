@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from . import minimap, sounds as sd
 from .ext import Ext
 from .ui_ambient import Ambient
+from .ui_shell import beside
 
 HOT, COLD = (1, .85, .1, 1), (.45, .8, 1, 1)
 DEFAULT = {"water": ("common/sound/levelambients/dragon_valley/small_river_1.ogg", 45, .5),
@@ -82,9 +83,7 @@ class SoundTools(Ext):
         lay.addWidget(lib)
         self.back = QLabel(wordWrap=True)
         lay.addWidget(self.back)
-        n = QLabel("Smoke, fire and other effects are placed in the Objects section, in the category “Effects (smoke, fire…)”.", wordWrap=True)
-        n.setObjectName("hint")
-        lay.addWidget(n)
+        lay.addWidget(beside(QLabel("Looking for smoke or fire?"), "Smoke, fire and other effects are placed in the Objects section, in the folder “Effects (smoke, fire…)”."))
         lay.addStretch(1)
         return w
 

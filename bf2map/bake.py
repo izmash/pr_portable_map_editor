@@ -981,7 +981,7 @@ def main(d: Path) -> None:
 @dataclass
 class Lights:
     """Lightmaps ready to be shown: sun, sky and lamps (green, blue, red). where: (model, version for further away, x, y, z) -> atlas and its part."""
-    ground: np.ndarray | None                           # (n, n, 2)
+    ground: np.ndarray | None                           # (n, n, 3), the third one: depth of the water
     sheets: np.ndarray                                  # (atlases, s, s, 3)
     where: dict[tuple, tuple]
     around: np.ndarray | None = None                    # (n, n, 2) with the map in the middle
@@ -1004,7 +1004,7 @@ def _where(keys, at, sizes) -> dict:
 
 def shown(r: Result) -> Lights:
     s = ATLAS if len(r.atlases) <= 16 else ATLAS // 2
-    return Lights(None if r.ground is None else _less(r.ground[..., 1:], 4096).copy(),
+    return Lights(None if r.ground is None else _less(r.ground[..., [1, 2, 0]], 4096),
                   np.stack([_less(a[..., [1, 2, 0]], s) for a in r.atlases]) if r.atlases else np.zeros((0, 1, 1, 3), np.uint8), _where(r.keys, r.at, r.sizes),
                   None if r.around is None else r.around[..., 1:].copy())
 
@@ -1021,8 +1021,8 @@ def read(level: Path) -> Lights | None:
     with ThreadPoolExecutor(4) as X:
         if T:
             s = min(4096 // n, 1024)                     # a tile of plain water may be tiny
-            ground = np.full((n * s, n * s, 2), 255, np.uint8)
-            for (r, c), a in zip(T, X.map(lambda f: _less(dds.read(f)[..., 1:3], s), T.values())):
+            ground = np.full((n * s, n * s, 3), 255, np.uint8)
+            for (r, c), a in zip(T, X.map(lambda f: _less(dds.read(f)[..., [1, 2, 0]], s), T.values())):
                 k = s // a.shape[0]
                 ground[r * s:r * s + s, c * s:c * s + s] = a.repeat(k, 0).repeat(k, 1) if k > 1 else a
         keys, at, sizes = [], [], []

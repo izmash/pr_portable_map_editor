@@ -70,10 +70,10 @@ QTest.keyClick(V, Qt.Key_Escape); O.sel = {i}; O._tint(); O.pivot_button(); QTes
 # replacing
 kinds = sorted(O.names, key=lambda n: -sum(o.name.lower() == n for o in O.objs)); old = next(k for k in kinds if "fence" in k or "house" in k); m = [k for k, o in enumerate(O.objs) if o.name.lower() == old]
 new = [t.name for t in O.all if "wall" in t.name.lower() and O.lib.bounds(t.name.lower()) is not None][:2]; before = O.state()
-O.sel = {m[0]}; O._tint(); d = ui_replace.ReplaceDialog(O); d.show(); d.what.setCurrentIndex(d.what.findData(old)); d.chosen.clear(); [d.add(n) for n in new]; d.find.setText("wall"); spin(1); d.grab().save(str(out / "e3.png"))
-d.accept(); got = [O.objs[k] for k in m]; print("replaced", len(m), old, "with", {o.name for o in got}); assert {o.name for o in got} <= set(new) and O.sel == set(m) and len(O.objs) == len(before)
+O.sel = {m[0]}; O._tint(); d = ui_replace.ReplaceDialog(O); d.show(); d.what.setCurrentIndex(d.what.findData(old)); assert d.shelf.choose(new[0]) and d.shelf.name() == new[0]; spin(1); d.grab().save(str(out / "e3.png"))
+d.accept(); got = [O.objs[k] for k in m]; print("replaced", len(m), old, "with", {o.name for o in got}); assert {o.name for o in got} == {new[0]} and O.sel == set(m) and len(O.objs) == len(before)
 hi = lambda o: o.y - O._rest(o)
 assert all(abs(hi(a) - hi(before[k])) < .01 and (a.x, a.z, a.yaw) == (before[k].x, before[k].z, before[k].yaw) and a.where == before[k].where for a, k in zip(got, m)); w._undo(True); assert O.objs == before
-O.sel = {m[0]}; O._tint(); d = ui_replace.ReplaceDialog(O); d.chosen.clear(); d.add(new[0]); d.mid.setChecked(True); d.accept(); a, b = before[m[0]], O.objs[m[0]]
+O.sel = {m[0]}; O._tint(); d = ui_replace.ReplaceDialog(O); d.shelf.choose(new[0]); d.mid.setChecked(True); d.accept(); a, b = before[m[0]], O.objs[m[0]]
 c = lambda o: np.array(o.pos) + ob.rotation(o.yaw, o.pitch, o.roll) @ np.mean(O.lib.bounds(o.name.lower()), axis=0); assert sum(x != y for x, y in zip(O.objs, before)) == 1 and np.abs(c(a) - c(b))[[0, 2]].max() < .01
 print(V.ctx.error, "OK"); w._confirm_leave = lambda: True; w.close()

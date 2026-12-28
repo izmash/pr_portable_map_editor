@@ -69,7 +69,7 @@ print(d.info.text())
 d.place()
 mine = [o for o in O.objs if en.is_env(o)]
 assert len(O.objs) - n == len(mine) - len(old) > 0 and w.changed() == {"objects"}
-assert F.problems() and "have no picture" in F.problems()[0].text
+assert any("have no picture" in p.text for p in F.problems()) and sum("dry here" in p.text for p in F.problems()) == 2
 d.grab().save(str(out / "window.png"))
 d.fresh.setChecked(True), d.gap.setValue(100)
 print(d.info.text())
@@ -80,7 +80,7 @@ mine = [o for o in O.objs if en.is_env(o)]
 assert len(mine) == 16
 B = en.Boxes(O.objs, O.lib)
 assert not any(B.inside(o.pos) for o in mine)
-assert d.generate() and not F.problems()
+assert d.generate() and not any("have no picture" in p.text for p in F.problems()) and sum("dry here" in p.text for p in F.problems()) == 2
 w.a_compile.setChecked(False)
 assert w.save()
 back = [o for o in ob.load(w.lv)[1] if en.is_env(o)]

@@ -115,7 +115,9 @@ def env(sky: str, water: str) -> dict:
             "lamp": c(sky, "Lightmanager.singlePointColor", (0, 0, 0)),
             "tree_sun": c(sky, "Lightmanager.treeSunColor", (1.0, .94, .80)), "tree_amb": c(sky, "Lightmanager.treeAmbientColor", (.90, .90, .80)),
             "fog_color": c(sky, "Renderer.fogColor", (186, 204, 206), 255), "fog": (f[0], max(f[1], f[0] + 1)), "fog_on": True,
-            "water": c(water, "renderer.waterColor", (.31, .27, .18))}
+            "water": c(water, "renderer.waterColor", (.31, .27, .18)),
+            "shine": (nums(water, "renderer.waterSpecularColor", (0,) * 4) + (0,) * 4)[:4], "shine_power": (nums(water, "renderer.waterSpecularPower", (2,)) or (2,))[0],
+            "wave": (*(nums(water, "renderer.waterScroll", (0, 0)) + (0, 0))[:2], (nums(water, "renderer.waterAnimSpeed", (100,)) or (100,))[0])}
 
 
 def texture(mod: Path, level: Path | None, name: str | None) -> Path | None:

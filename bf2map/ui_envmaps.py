@@ -102,6 +102,7 @@ class EnvDialog(QDialog):
         bk = Backup(app.BACKUPS, lv.path)
         try:
             en.write(lv, bk, pts, cubes)
+            V.water_changed()
         except OSError as e:
             QMessageBox.critical(self, "Saving failed", str(e))
             return False

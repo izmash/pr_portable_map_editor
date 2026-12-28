@@ -317,7 +317,7 @@ class Library:
         out = []
         for k, t in self.templates.items():
             r = t.run.lower()
-            if t.main and t.type in PLACEABLE and "/staticobjects/" in r + "/" or t.main and "/vegitation/" in r:
+            if t.main and t.type in PLACEABLE and re.search("/(staticobjects|water)/", r) or t.main and "/vegitation/" in r:
                 out.append(t)
             elif t.type == "effectbundle" and t.main and re.match(r"am[bd]stat", k):
                 out.append(t)

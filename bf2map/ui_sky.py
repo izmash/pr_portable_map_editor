@@ -14,7 +14,7 @@ from . import sky as sk
 from . import gameplay as gp
 from .ext import Ext
 from .ui_roads import PictureBox
-from .ui_shell import amber
+from .ui_shell import Tip, amber, beside
 
 LIGHT = [("terrain.sunColor", "Sun on terrain"), ("terrain.GIColor", "Shade on terrain"),
          ("Lightmanager.staticSunColor", "Sun on buildings"), ("Lightmanager.staticSkyColor", "Shade on buildings"),
@@ -59,7 +59,9 @@ class SkyTools(Ext):
         if self.lv:
             self.win.set_suffix(self.look[1])
             self.view.env = {**sk.env(*self.t[:2]), "dome": sk.dome(self.t[0], self.win.mod, self.lv.path)} if self.on and self.t[0] else dict(self.plain)
-            self.view.wind = sk.wind(self.t[2])
+            if self.t[1]:                                       # water looks as on the map even when its sky and light are not shown
+                self.view.env.update({k: v for k, v in sk.env("", self.t[1]).items() if k.startswith(("water", "shine", "wave"))})
+            self.view.wind, self.view.water_clear = sk.wind(self.t[2]), self.win.cfg.get("bake", {}).get("clear", 3.0)
             self.view.update()
 
     def set_level(self, lv, new):
@@ -276,11 +278,10 @@ class SkyDialog(QDialog):
             w.setMinimumWidth(210)
             w.currentIndexChanged.connect(self._values)
         self.cloud_on.toggled.connect(self._values)
-        note = QLabel(("The yellow circle in the 3D view is the sun. It should cover the sun painted on the sky. Clouds do not "
+        note = Tip(("The yellow circle in the 3D view is the sun. It should cover the sun painted on the sky. Clouds do not "
                        "move in the preview and moving water shows only in the game. After changing the sun, compute the "
-                       "lightmaps again (Finish > Bake shadows). It is not known yet what the wind moves in the game: certainly not the grass."), wordWrap=True)
-        note.setObjectName("hint")
-        outer.addWidget(note)
+                       "lightmaps again (Finish > Bake shadows). It is not known yet what the wind moves in the game: certainly not the grass."))
+        outer.addWidget(beside(QLabel("About the preview"), note))
         outer.addWidget(buttons(self, "Apply"))
         self.fill()
 

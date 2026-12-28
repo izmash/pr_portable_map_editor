@@ -14,6 +14,7 @@ from . import factions, gameplay as gp, modelayers as ml, newlevel
 from .ext import Ext
 from .ui_spawner import AREAS, AreaBox, ItemDialog
 from .objects import Obj, Problem
+from .ui_shell import beside
 
 TEAM = {0: (.92, .92, .92, 1), 1: (.35, .65, 1, 1), 2: (1, .35, .3, 1)}
 ROUTE = [(1, .85, .2, 1), (.3, .9, .5, 1), (.95, .5, .95, 1), (1, .6, .2, 1), (.4, .85, 1, 1), (.75, .6, 1, 1), (.7, 1, .3, 1),
@@ -983,9 +984,9 @@ class SetupDialog(QDialog):
                 f.addRow(f"Team {i + 1}", self.mf[i])
             f.addRow("Team 1 tickets", self.mt[0])
             f.addRow("Team 2 tickets", self.mt[1])
-            f.addRow(QLabel("Bases of another faction usually need other objects too: Objects → Object layer → Add for a mode.", objectName="hint", wordWrap=True))
-        lay.addWidget(QLabel("These are the names and codes of Project Reality, not of BF2: “us” is the Marine Corps, “usa” the Army. "
-                             "CO-OP versions are only for the CO-OP mode.", objectName="hint", wordWrap=True))
+            f.addRow(beside(QLabel("Bases of another faction"), "They usually need other objects too: Objects → Object layer → Add for a mode."))
+        lay.addWidget(beside(QLabel("About the names"), "These are the names and codes of Project Reality, not of BF2: “us” is the Marine Corps, “usa” the Army. "
+                             "CO-OP versions are only for the CO-OP mode."))
         lay.addWidget(buttons(self, "Apply"))
 
     @staticmethod

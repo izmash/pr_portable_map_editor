@@ -28,6 +28,8 @@ Versions up to 1.5 used Polish file names. The program renames its own files at 
 
 > Maps made with this program have not been tested in BF2Editor or in the game yet. Work on a copy and report what breaks.
 
+Explanations are behind the small square question marks: point at one or click it.
+
 ## Typical workflow
 
 1. **File > New map from a real place**: paste coordinates or a Google Maps link, click Preview, then Create map.
@@ -257,7 +259,7 @@ Code: `bf2map/walk.py`.
 - **Double-click** an object for a window with exact values. With several selected it moves and rotates them together.
 - **Own pivot** (Ctrl+5): click any place, e.g. a corner of a house or a hinge, and the selected objects move and rotate around it. Near a corner
   of a model it snaps to it. It lasts until you select something else, or press Ctrl+5 again.
-- **Replace** (Ctrl+H): swaps the selected objects, or all of one kind on the map, for another object or a random one of several. Position,
+- **Replace** (Ctrl+H): swaps the selected objects, or all of one kind on the map, for the object chosen from the library. Position,
   rotation, game mode and, if you want, the height above the ground stay.
 - **Snapping**: to a grid (Ctrl+3, with a chosen step and angle, including the terrain grid and half of it) and to corners, sides and tops of
   neighbouring objects (Ctrl+4). It also works when placing new ones.
@@ -268,11 +270,13 @@ Code: `bf2map/walk.py`.
   plain `.con` text, so you can paste a piece of `StaticObjects.con` too.
 - **Transform**: Ctrl+Shift+C copies the position and rotation of an object, Ctrl+Shift+V gives them to the selected ones. Under
   “More for the selected” you can paste only the position or only the rotation.
-- **Place object**: models from all of PR with a picture and a search box.
+- **Place object**: models from all of PR. The library has a search box, the **folders** of the mod as on the disk (e.g. `water`,
+  `staticobjects › pr`), and two looks: a list of names or a **grid of pictures** in 2 or 3 columns, depending on the width of the panel.
 - **Row of objects**: fences, walls, poles. **Scatter with brush**: random rocks and rubble. **Insert group**: a saved set of objects.
 - **Objects > Place buildings from OpenStreetMap**: houses of similar size in their real places. Untick models you do not want.
 - **Fence**: whole and broken pieces, posts and gates along a drawn line (see below).
 - **Trench from objects**: ready-made trench modules laid along a drawn line (see below).
+- **Railway track** and **Add to track**: tracks, turnouts, crossings and platforms (see below).
 - **Power line** and **Pipeline**: poles with cables and pipes laid along a drawn line (see below).
 - Objects stand on the ground with the anchor point of the model (`anchor` + `anchorOffset`), as in BF2Editor. The height above ground
   is measured from it.
@@ -324,6 +328,19 @@ barriers, hesco and others.
 - Only turns that have a bend piece are possible: 90°, and also 45° for the large pipeline. Section lengths depend on the pieces too.
 - The pipe follows the terrain and bends slightly at the joints. Supports are placed where they reach the ground.
 - Start at a green point, the open end of an existing pipe, to extend it. Code: `bf2map/pipes.py`.
+
+### Railway track
+
+Needs the `railway` folder of izmash_pack in `objects/staticobjects/izmash_pack` of the mod, and `railway_01_*.dds` in its `textures` folder.
+
+- Click the route, Enter lays the track. Single or double, curves of 150, 70 or 40 m. The modules bend only by fixed angles, so a corner may
+  pass a few metres away from your point; the yellow outline shows it before you lay anything.
+- The gradient is limited (2.5 % by default). The terrain gets embankments and cuttings under the track, Ctrl+Z takes back both.
+- **Start** and **End**: a buffer stop, a track that sinks into the ground, or an open end. Open ends are green points. Start at one to continue
+  the track or to lead a branch. A double track started at a single one, or the other way round, begins with the right switch.
+- Distance stones and signals can stand along the track by themselves.
+- **Add to track**: point at a straight and click to put in a turnout, a road, farm or footpath crossing, or a platform. R turns it round.
+- Two ends rarely meet by themselves, because the angles are fixed. Code: `bf2map/tracks.py`, `bf2map/ui_tracks.py`.
 
 ### Trench from objects
 
@@ -386,6 +403,9 @@ For all sets:
 **Finish > Sky, sun, fog and water**. All settings can be taken from another PR map. F8 turns on the in-game sky, light and fog
 outside this window too. After changing the sun bake the lightmaps again.
 
+- **Water** is drawn as in the game: the colour of the map, a reflection from the environment map and waves. The deeper, the less of the bottom
+  is seen. The game takes the depth from the lightmaps, so a water plane added after baking may be invisible there. **Check map** lists such
+  planes and **Finish > Bake shadows** corrects them. Code: `bf2map/water.py`.
 - **Sun where I look** puts the sun at the cross in the middle of the 3D view. The right mouse button turns the view.
   **Show the sun** turns the view towards it.
 - The yellow circle is the sun that the light comes from. It should cover the sun painted on the sky. After changing the sky rotation

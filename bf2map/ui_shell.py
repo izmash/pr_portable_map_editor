@@ -5,12 +5,12 @@ import re
 import unicodedata
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QRectF, QSize, QStringListModel, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QRectF, QSize, QStringListModel, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPalette, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QCompleter, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPlainTextEdit,
-    QPushButton, QSlider, QTextEdit, QToolButton, QVBoxLayout, QWidget)
+    QPushButton, QSlider, QTextEdit, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 from shiboken6 import isValid
 
@@ -38,11 +38,13 @@ QPushButton#update {{background: {BLUE}; color: white; font-weight: bold; border
 QToolButton#tool:checked {{background: {BLUE}; border-color: {BLUE}; color: white; font-weight: bold;}}
 QToolButton#fold {{border: 0; padding: 4px 2px; font-weight: bold;}}
 QToolButton#fold:hover {{background: rgba(127, 140, 155, 45);}}
+QToolButton#tip {{border: 1px solid #8a9097; border-radius: 3px; font-weight: bold; padding: 0; color: #a9b2bc;}}
+QToolButton#tip:hover {{background: {BLUE}; border-color: {BLUE}; color: white;}}
 QLabel#head {{font-size: 17px; font-weight: bold;}}
 QLabel#hint {{color: #a9b2bc;}}
 """
 LIGHT = f"""
-QLabel#hint {{color: #4b545e;}}
+QLabel#hint, QToolButton#tip {{color: #4b545e;}}
 QToolBar QToolButton:checked {{background: {BLUE}; color: white;}}
 QSlider::groove:horizontal {{background: #a4abb3;}}
 QSlider::handle:horizontal {{background: #59626c;}}
@@ -79,6 +81,7 @@ ICONS = {
     "cofnij": "M9 5 L4 10 l5 5 M4 10 h10 a5 5 0 0 1 0 10 h-4", "ponow": "M15 5 l5 5 l-5 5 M20 10 h-10 a5 5 0 0 0 0 10 h4",
     "sprawdz": "M10.5 4 a6.5 6.5 0 1 0 .01 0 M15.5 15.5 L21 21",
     "minimapa": "M3 6 l6 -2 l6 2 l6 -2 v14 l-6 2 l-6 -2 l-6 2 Z M9 4 v14 M15 6 v14",
+    "lista": "M4 6 h16 M4 12 h16 M4 18 h16", "kafelki": "M4 4 h6 v6 H4 Z M14 4 h6 v6 h-6 Z M4 14 h6 v6 H4 Z M14 14 h6 v6 h-6 Z",
     "gora": "M12 3 v12 M7 10 l5 5 l5 -5 M4 20 h16", "siatka": "M4 4 h16 v16 H4 Z M4 12 h16 M12 4 v16",
     "trawa": "M12 21 C12 13 11 8 8 3 M12 21 C13 14 15 10 19 7 M12 21 C10 16 8 13 4 11 M3 21 h18",
     "zolnierz": "M12 2.5 a2.3 2.3 0 1 0 .01 0 M12 7.5 v7 M12 14.5 l-3.5 7 M12 14.5 l3.5 7 M6.5 13 l5.5 -5 l5.5 4",
@@ -118,10 +121,46 @@ def fit(w: QListWidget, lo: int = 3, hi: int = 8) -> None:
     w.setFixedHeight(int(h * min(max(w.count(), lo), hi)) + 2 * w.frameWidth() + 2)
 
 
+class Tip(QToolButton):
+    """A small square question mark. Pointing at it or clicking it shows the explanation, which otherwise would take up the panel."""
+
+    def __init__(self, words: str = ""):
+        super().__init__(text="?", objectName="tip", focusPolicy=Qt.NoFocus, cursor=Qt.WhatsThisCursor)
+        self.setFixedSize(17, 17)
+        self.clicked.connect(self.show_words)
+        self.tell(words)
+
+    def tell(self, words: str) -> None:
+        self.words = words
+        self.setAccessibleDescription(re.sub("<[^>]+>", "", words))
+        if self.parentWidget() or not words:            # without a parent it would open as a window
+            self.setVisible(bool(words))
+
+    def show_words(self) -> None:
+        QToolTip.showText(self.mapToGlobal(QPoint(0, self.height() + 2)), f"<div style='width: 320px'>{self.words}</div>", self, self.rect(), 120000)
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        self.show_words()
+
+
+def beside(w: QWidget, tip: Tip | str) -> QWidget:
+    """The widget with a question mark at its right."""
+    out = QWidget()
+    lay = QHBoxLayout(out)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(5)
+    lay.addWidget(w)
+    lay.addWidget(tip if isinstance(tip, Tip) else Tip(tip), 0, Qt.AlignVCenter)
+    if isinstance(w, QLabel):
+        lay.addStretch(1)
+    return out
+
+
 class Fold(QWidget):
     """Ustawienia zwinięte pod nagłówkiem. Pamięta, czy były rozwinięte."""
 
-    def __init__(self, win, title: str, body: QWidget):
+    def __init__(self, win, title: str, body: QWidget, tip: Tip | None = None):
         super().__init__()
         self.win, self.title, self.body = win, title, body
         lay = QVBoxLayout(self)
@@ -130,7 +169,7 @@ class Fold(QWidget):
         self.head = QToolButton(text=title, checkable=True, objectName="fold", toolButtonStyle=Qt.ToolButtonTextBesideIcon)
         self.head.setSizePolicy(self.head.sizePolicy().Policy.Expanding, self.head.sizePolicy().Policy.Fixed)
         self.head.toggled.connect(self._toggle)
-        lay.addWidget(self.head)
+        lay.addWidget(beside(self.head, tip) if tip else self.head)
         lay.addWidget(body)
         self._show(title in win.cfg.get("unfolded", []))
 
@@ -371,8 +410,7 @@ class FinishTools(Ext):
             f = QFrame()
             v = QVBoxLayout(f)
             v.setContentsMargins(2, 4, 2, 4)
-            v.addWidget(QLabel(f"<b>{i + 1}. {title}</b>"))
-            v.addWidget(QLabel(text, wordWrap=True, objectName="hint"))
+            v.addWidget(beside(QLabel(f"<b>{i + 1}. {title}</b>"), text))
             for t, fn in B:
                 v.addWidget(QPushButton(t, clicked=lambda _=0, fn=fn: fn()))
             lay.addWidget(f)
@@ -436,7 +474,11 @@ class FinishTools(Ext):
         from .objects import Problem
         objs = [o for o in self.win.ext[0].objs if envmaps.is_env(o)] if self.lv else []
         n = envmaps.missing(self.lv, objs)
-        return [Problem("Reflections", f"{n} of {len(objs)} environment maps have no picture from where they stand. Finish > Reflections generates them", objs[0].x, objs[0].z)] if n else []
+        from . import water
+        W = [Problem("Water", o.name + (": the game does not show it, because it was dry here when the shadows were baked. Finish > Bake shadows corrects it" if dry
+                                         else ": has no lightmap in this place yet, so the game may show it differently. Finish > Bake shadows makes it"), o.x, o.z, i)
+             for i, dry in (water.unseen(self.lv.path, self.win.ext[0].objs) if self.lv else ()) for o in [self.win.ext[0].objs[i]]]
+        return W + ([Problem("Reflections", f"{n} of {len(objs)} environment maps have no picture from where they stand. Finish > Reflections generates them", objs[0].x, objs[0].z)] if n else [])
 
     def folder(self):
         if self.lv and Path(self.lv.path).exists():

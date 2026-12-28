@@ -116,7 +116,7 @@ for k in ("layer", "over", "under"):
     w._select_tool(k), q.processEvents()
     w.scroll.verticalScrollBar().setValue(w.where_box.y() - 40), q.processEvents()
     w.dock.grab().save(str(out / f"where_{k}.png"))
-    print(k, "|", w.where_info.text()[:60], "|", w.everywhere.toolTip().replace("\n", " / "))
+    print(k, "|", w.where_info.words[:60], "|", w.everywhere.toolTip().replace("\n", " / "))
 w.grab().save(str(out / "window.png"))
 w.lv.dirty.clear()
 w.road_lag = w.field_lag = False

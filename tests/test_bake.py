@@ -154,7 +154,7 @@ def test_plain_water_makes_a_small_file(tmp_path):
     lv = tmp_path / "Sea"
     bake.write(lv, Backup(tmp_path / "b", lv), F)
     g = bake.read(lv).ground
-    assert np.abs(g[5, 5].astype(int) - (180, 250)).max() < 6 and np.abs(g[-5, -5].astype(int) - (180, 250)).max() < 6
+    assert np.abs(g[5, 5].astype(int) - (180, 250, 255)).max() < 6 and np.abs(g[-5, -5].astype(int) - (180, 250, 255)).max() < 6
 
 
 def test_padding():

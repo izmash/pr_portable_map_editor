@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 from . import objects as ob
 from . import profiler as pf
+from .ui_shell import beside
 
 RAMP = np.array([(28, 28, 60), (74, 40, 110), (140, 50, 110), (205, 75, 80), (245, 135, 50), (252, 220, 110)], float)     # dark: light, bright: heavy
 
@@ -173,8 +174,8 @@ class ProfileDialog(QDialog):
 
         w = QWidget()
         v = QVBoxLayout(w)
-        v.addWidget(QLabel(("Objects share textures of their folder. A folder loaded for one or two objects takes memory for little use: "
-                            "replace them with something from the folders you already use."), wordWrap=True, objectName="hint"))
+        v.addWidget(beside(QLabel("Textures by folder"), "Objects share textures of their folder. A folder loaded for one or two objects takes memory for little use: "
+                           "replace them with something from the folders you already use."))
         self.tex = Table(["Folder of textures", "MB", "Textures", "Kinds of objects", "Copies", "Hints"])
         self.tex.cellDoubleClicked.connect(lambda r, _: self.go_users(self.tex.key(r)))
         v.addWidget(self.tex)
@@ -182,7 +183,7 @@ class ProfileDialog(QDialog):
 
         w = QWidget()
         v = QVBoxLayout(w)
-        v.addWidget(QLabel("Draw calls of objects in the busiest direction, for a soldier standing in each place. Click to go there.", wordWrap=True, objectName="hint"))
+        v.addWidget(beside(QLabel("Draw calls of objects"), "Counted in the busiest direction, for a soldier standing in each place. Click to go there."))
         self.heat = HeatMap()
         self.heat.picked.connect(lambda x, z: self.win.view.look_at(x, z, 60))
         v.addWidget(self.heat, 1)
@@ -194,8 +195,8 @@ class ProfileDialog(QDialog):
 
         row = QHBoxLayout()
         lay.addLayout(row)
-        row.addWidget(QLabel(("An estimate from the files, not a measurement: it shows what weighs the most, not how many frames the game will have. "
-                              "Terrain, players, effects and walls that hide things are not counted."), wordWrap=True, objectName="hint"), 1)
+        row.addWidget(beside(QLabel("An estimate, not a measurement"), "It is counted from the files and shows what weighs the most, not how many frames the game will have. "
+                             "Terrain, players, effects and walls that hide things are not counted."), 1)
         row.addWidget(QPushButton("Count again", clicked=self.look, autoDefault=False)), row.addWidget(QPushButton("Close", clicked=self.close, autoDefault=False))
         self.timer = QTimer(self, interval=300, timeout=self.here)
         self.last = None

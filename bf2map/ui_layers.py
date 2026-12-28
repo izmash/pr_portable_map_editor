@@ -111,8 +111,8 @@ class ObjectLayers:
         for w in ["", *self.owners]:
             self.layers.addItem(f"{self.layer_name(w)}: {n.get(w, 0)}", w)
         self.layers.setCurrentIndex(max(self.layers.findData(self.layer), 0))
-        self.layer_info.setText("New objects stand in every mode." if not self.layer else
-                                f"New objects stand only in {self.layer_name(self.layer)} ({self.layer}).")
+        self.layer_info.setText(f"New objects stand only in {self.layer_name(self.layer)} ({self.layer})." if self.layer else "")
+        self.layer_info.setVisible(bool(self.layer))
 
     def show_layer(self, where: str):
         if where == self.layer:

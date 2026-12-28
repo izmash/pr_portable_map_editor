@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 
 from . import archives, around, compiler, fields, growth, junctions, level, newlevel, plant_atlas, roads
 from .terrain_compile import _vec
+from .ui_shell import beside
 
 PARTS = {"terrain": ("Terrain", "Heights, surroundings and water level"),
          "textures": ("Terrain textures", "Painted detail and colour, ground layers, material map"),
@@ -46,8 +47,7 @@ class SaveDialog(QDialog):
             for k, (name, about) in table.items():
                 b = B[k] = QCheckBox(name + (f"  ({note})" if k in have else ""), checked=k in on, toolTip=about)
                 b.setEnabled(not win.new_level and (table is COMPILED or k in have))
-                v.addWidget(b)
-                v.addWidget(QLabel(about, objectName="hint", wordWrap=True))
+                v.addWidget(beside(b, about))
             v.addStretch(1)
             q = QHBoxLayout()
             for t, x in (("All", True), ("None", False)):

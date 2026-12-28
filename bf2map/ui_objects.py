@@ -19,6 +19,7 @@ from . import edit, effects, geo, growth, objects as ob, osm, snap
 from .ext import Ext
 from .ui_gizmo import COLOR, MOVE, ROT, TURN, Gizmo, ValuesDialog
 from .ui_layers import ObjectLayers
+from .ui_library import Library
 from .ui_place import PlaceFit
 from .ui_replace import ReplaceDialog
 from .ui_shell import Fold
@@ -27,15 +28,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "cache" / "objects.json"
 GROUPS = ROOT / "groups"
 YELLOW = (1, .8, .2, 1)
-# szablony mają angielskie nazwy, a szuka się po polsku
-WORDS = {"dom": "house", "płot": "fence", "mur": "wall", "ściana": "wall", "beczk": "barrel", "skrzyni": "crate",
-         "kamie": "rock", "skał": "rock", "work": "sandbag", "most": "bridge", "kości": "church", "stodoł": "barn",
-         "lamp": "lamp", "latarni": "lamp", "słup": "pole", "wrak": "wreck", "namiot": "tent", "sian": "hay",
-         "bunkier": "bunker", "dym": "smoke", "ogie": "fire", "drut": "wire", "znak": "sign", "szop": "shed",
-         "wież": "tower", "kontener": "container", "gruz": "rubble", "drzew": "tree", "krzak": "bush", "żywopłot": "hedge",
-         "okno": "window", "drzwi": "door", "schod": "stair", "brama": "gate", "stół": "table", "krzesł": "chair",
-         "opon": "tire", "śmie": "trash", "grob": "grave", "pociąg": "train", "tory": "rail", "studni": "well",
-         "garaż": "garage", "szkoł": "school", "fabryk": "factory", "magazyn": "warehouse", "sklep": "shop"}
 
 
 def clip_get() -> str:
@@ -44,14 +36,6 @@ def clip_get() -> str:
 
 def clip_set(text: str) -> None:
     QApplication.clipboard().setText(text)
-
-
-def _mask(text: str):
-    """Funkcja sprawdzająca nazwę: wszystkie słowa, także polskie odpowiedniki."""
-    alts = []
-    for w in text.lower().split():
-        alts.append([w] + [en for pl, en in WORDS.items() if w.startswith(pl) or (len(w) > 2 and pl.startswith(w))])
-    return lambda s: all(any(a in s for a in q) for q in alts)
 
 
 class ObjectTools(ObjectLayers, Ext):
@@ -145,22 +129,10 @@ class ObjectTools(ObjectLayers, Ext):
         # biblioteka
         b = self.box_lib = QGroupBox("Object library")
         f = QVBoxLayout(b)
-        self.search = QLineEdit(placeholderText="Search, e.g. house, fence, sandbag", clearButtonEnabled=True)
-        self.search.textChanged.connect(self._filter)
-        self.cat = QComboBox()
-        self.cat.setMaxVisibleItems(30)
-        self.cat.currentIndexChanged.connect(self._filter)
-        self.items = QListWidget()
-        self.items.setFixedHeight(150)
-        self.items.setUniformItemSizes(True)
-        self.items.currentRowChanged.connect(self._picked)
-        self.count = QLabel()
-        self.count.setObjectName("hint")
-        self.pic = QLabel(alignment=Qt.AlignCenter)
-        self.pic.setFixedHeight(132)
-        for q in (self.search, self.cat, self.items, self.count, self.pic):
-            f.addWidget(q)
-        self.thumb = QTimer(interval=60, timeout=self._thumb)
+        s = self.shelf = Library(self.win)
+        self.search, self.items, self.count, self.thumb = s.search, s.items, s.count, s.timer
+        s.changed.connect(self._ghost)
+        f.addWidget(s)
         lay.addWidget(b)
         # opcje stawiania
         b = self.box_opt = QGroupBox("Settings")
@@ -273,94 +245,14 @@ class ObjectTools(ObjectLayers, Ext):
         self.view.set_models(ob.Models(self.lib, self.win.mod, path, self.win.suffix))
         self.view.set_effects(effects.Source(self.lib))
         self.all = sorted(self.lib.placeable(), key=lambda t: (-self.lib.usage[t.name.lower()], t.name.lower()))
-        cats = {}
-        for t in self.all:
-            c = "Effects (smoke, fire…)" if t.type == "effectbundle" or t.name.lower().startswith(("ambstat", "amdstat")) else t.category
-            cats.setdefault(c, []).append(t)
-        self.cats = cats
-        self.filling = True
-        cur = self.cat.currentData()
-        self.cat.clear()
-        for t, d in (("Most used on PR maps", ""), ("Already on this map", "*")):
-            self.cat.addItem(t, d)
-        for c in sorted(cats, key=lambda c: (not c.startswith("Effects"), c)):
-            self.cat.addItem(f"{c} ({len(cats[c])})", c)
-        self.cat.setCurrentIndex(max(self.cat.findData(cur), 0))
-        self.filling = False
-        self._filter()
+        self.shelf.set(self.lib, self.view, self.all, lambda: self.names)
         self.refresh()
 
-    def _filter(self, *_):
-        if self.lib is None or self.filling:
-            return
-        c, text = self.cat.currentData(), self.search.text().strip()
-        if c == "*":
-            here = {n: 0 for n in self.names}
-            pool = [t for t in self.all if t.name.lower() in here]
-        else:
-            pool = self.cats.get(c, self.all)
-        ok = _mask(text)
-        hit = [t for t in pool if ok(t.name.lower())] if text else pool
-        cur = self.name()
-        self.items.blockSignals(True)
-        self.items.clear()
-        for t in hit[:800]:
-            i = QListWidgetItem(t.name)
-            i.setData(Qt.UserRole, t.name)
-            i.setToolTip(t.run)
-            self.items.addItem(i)
-        self.items.blockSignals(False)
-        row = next((i for i, t in enumerate(hit[:800]) if t.name == cur), 0)
-        self.items.setCurrentRow(row)
-        self.count.setText("{0} objects".format(len(hit)) + (", showing the 800 most common" if len(hit) > 800 else ""))
-        self._picked()
-
     def name(self) -> str | None:
-        i = self.items.currentItem()
-        return i.data(Qt.UserRole) if i else None
+        return self.shelf.name()
 
-    def choose(self, name: str):
-        self.search.clear()
-        self.cat.setCurrentIndex(0)
-        t = next((t for t in self.all if t.name.lower() == name.lower()), None)
-        if t is None:
-            return False
-        for i in range(self.items.count()):
-            if self.items.item(i).data(Qt.UserRole) == t.name:
-                self.items.setCurrentRow(i)
-                return True
-        self.search.setText(t.name)
-        return self.name() == t.name
-
-    def _picked(self, *_):
-        self.want = self.name() or ""
-        self.pic.setText("…" if self.want else "")
-        self.thumb.start()
-        self._ghost()
-
-    def _thumb(self):
-        if not self.want or self.lib is None:
-            self.thumb.stop()
-            return
-        q = self.view.thumbnail(self.want.lower(), 230, 125)
-        if q is None:
-            return
-        self.thumb.stop()
-        b = self.lib.bounds(self.want.lower())
-        if b is None and (q := self.view.effect_picture(self.want.lower(), 230, 125)):
-            self.pic.setPixmap(QPixmap.fromImage(q))
-            return
-        if b is None:
-            t = self.lib.templates.get(self.want.lower())
-            self.pic.setText("Effect without a model.\nIt will be marked with a point on the map." if t else "No model")
-            return
-        px, d = QPixmap.fromImage(q), b[1] - b[0]
-        p = QPainter(px)
-        p.setPen(QColor(235, 235, 235))
-        p.drawText(px.rect().adjusted(5, 3, -5, -3), Qt.AlignBottom | Qt.AlignLeft,
-                   "{0:.1f} × {1:.1f} m, height {2:.1f} m".format(d[0], d[2], d[1]))
-        p.end()
-        self.pic.setPixmap(px)
+    def choose(self, name: str) -> bool:
+        return self.shelf.choose(name)
 
     # ---- gizmo i przyciąganie ----
     STEPS = (("teren", 1.0), ("teren", 0.5), ("", 0.1), ("", 0.25), ("", 0.5), ("", 1.0), ("", 2.0), ("", 4.0), ("", 8.0))

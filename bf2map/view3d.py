@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QPainter, QPen, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
-from . import around, dds, effects, keys, objects as ob, walk
+from . import around, dds, effects, keys, objects as ob, walk, water
 from .level import SECONDARY, Level
 
 
@@ -415,7 +415,7 @@ class Overlay(QWidget):
             q.drawRect(QRectF(QPointF(*a), QPointF(*b)).normalized())
 
 
-class View3D(QOpenGLWidget):
+class View3D(water.WaterView, QOpenGLWidget):
     hovered = Signal(object)                 # (x, z) albo None
     pressed = Signal(float, float, object)
     dragged = Signal(float, float, float)    # x, z, dt
@@ -509,11 +509,11 @@ class View3D(QOpenGLWidget):
     def _light_textures(self):
         if self._light_tex is None:
             g, s = self._lights.ground, self._lights.sheets
-            g = np.full((1, 1, 2), 255, np.uint8) if g is None else g
+            g = np.full((1, 1, 3), 255, np.uint8) if g is None else g
             s = s if len(s) else np.full((1, 1, 1, 3), (255, 255, 0), np.uint8)
             r = getattr(self._lights, "around", None)
             r = np.full((1, 1, 2), 255, np.uint8) if r is None else r
-            a = self.ctx.texture((g.shape[1], g.shape[0]), 2, np.ascontiguousarray(g).tobytes(), alignment=1)
+            a = self.ctx.texture((g.shape[1], g.shape[0]), 3, np.ascontiguousarray(g).tobytes(), alignment=1)
             b = self.ctx.texture_array((s.shape[2], s.shape[1], len(s)), 3, np.ascontiguousarray(s).tobytes(), alignment=1)
             a.build_mipmaps()
             a.repeat_x = a.repeat_y = b.repeat_x = b.repeat_y = False
@@ -757,6 +757,9 @@ class View3D(QOpenGLWidget):
                         lo, hi = np.minimum(lo, V[:, :3].min(0)), np.maximum(hi, V[:, :3].max(0))
                         tris.append(V[idx, :3].reshape(-1, 3, 3))
                     vb, ib = self.ctx.buffer(V.tobytes()), self.ctx.buffer(idx.tobytes())
+                    if water.is_water(tex):
+                        parts.append((self._water_vao(vb, ins[i], ib), [], water.CUT))
+                        continue
                     vao = self.ctx.vertex_array(self.oprog, [
                         (vb, "3f 3f 2f 2f 2f 2f", "pos", "nrm", "uv0", "uv1", "uv2", "uv3"),
                         (ins[i], "4f 4f 4f 1f 4f 1f/i", "r0", "r1", "r2", "tint", "spot", "sheet")], index_buffer=ib, index_element_size=4)
@@ -819,6 +822,8 @@ class View3D(QOpenGLWidget):
             ins.orphan(len(data))
             ins.write(data)
             for vao, tex, cut in parts:
+                if cut == water.CUT:                        # see-through, so after everything else
+                    continue
                 for i, t in enumerate(tex):
                     t.use(i + 1)
                 O["cut"].value = cut
@@ -895,7 +900,7 @@ class View3D(QOpenGLWidget):
                 P[k].value = tuple(map(float, v))
         if "baked" in P:
             on = self.baked_on and self._lights is not None and not self._all_near
-            P["baked"].value = int(on and (P is self.oprog or self._lights.ground is not None))
+            P["baked"].value = int(on and (P in (self.oprog, self._wprog) or self._lights.ground is not None))
             if on:
                 a, b, r = self._light_textures()
                 a.use(12), b.use(13), r.use(14)
@@ -951,6 +956,9 @@ class View3D(QOpenGLWidget):
         ins[0].write(I)
         self._soft(True)
         for vao, tex, cut in parts[0]:
+            if cut == water.CUT:
+                self._water_picture(M, vao)
+                continue
             for i, t in enumerate(tex):
                 t.use(i + 1)
             O["cut"].value = cut
@@ -1083,6 +1091,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.lines, self.marks, self._road_data, self.labels, self.band = [], [], {}, [], None
         self._tree_data, self.growth, self._growth_dirty = {}, None, True
         self.set_lights(None)
+        self.water_changed()
         if lv:
             y = float(lv.height.max())
             self.eye = np.array([0.0, y + lv.world * 0.35, -lv.world * 0.6])
@@ -1272,6 +1281,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.lprog = c.program(vertex_shader=_LVS, fragment_shader=_LFS)
         self.oprog = c.program(vertex_shader=_OVS, fragment_shader=_OFS)
         self.sprog = c.program(vertex_shader=_SVS, fragment_shader=_SFS)
+        self._water_start(_SHADE)
         self.svao, self._sky_tex, self._shade, self._light_tex = c.vertex_array(self.sprog, []), {}, [], None
         self._kinds, self._otex, self._obj_dirty = {}, {}, True
         self.rprog = c.program(vertex_shader=_RVS, fragment_shader=_RFS)
@@ -1673,10 +1683,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.lprog["mvp"].write(mvp)
         self._light(self.lprog)
         c.enable(moderngl.BLEND)
-        if lv.sea_level > float(lv.height.min()):
-            H, y = lv.world * 1.5, lv.sea_level
-            self._draw(np.array([[-H, y, -H], [H, y, -H], [-H, y, H], [H, y, H]]), (*map(float, self.env["water"]), 0.6),
-                       moderngl.TRIANGLE_STRIP)
+        self._draw_water(mvp)
         self._effects(m)
         c.enable(moderngl.BLEND)
 

@@ -39,13 +39,14 @@ from .ui_around import LowDetailDialog
 from .ui_keys import KeysDialog
 from .ui_brush import SHAPED, BrushShape
 from .ui_gizmo import Gizmo
-from .ui_shell import FinishTools, FlyKeys, Fold, NoWheel, Pages, Search, StartPage, amber, bold_keys, fit, group, icon, style
+from .ui_shell import FinishTools, FlyKeys, Fold, NoWheel, Pages, Search, StartPage, Tip, amber, beside, bold_keys, fit, group, icon, style
 from .ui_palette import Palette
 from .ui_save import Saving
 from .ui_sound import SoundTools
 from .ui_trench import TrenchTools
 from .ui_lines import LineTools
 from .ui_fences import FenceTools
+from .ui_tracks import TrackTools
 from .view3d import View3D
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,7 +98,7 @@ WORDS = {"raise": "up down hill sculpt surroundings surrounding secondary", "smo
          "field": "crop wheat corn clumps", "over": "forest bushes", "under": "bushes", "obj": "statics building house delete rotate gizmo pivot replace swap",
          "objadd": "statics building house library model smoke fire effect", "objfence": "wall barrier hesco gate broken wooden wire village randomise", "objline": "fence wall poles hedge", "objbrush": "stones rubble trash", "objtrench": "trench bunker dugout", "objpoles": ("cable wire power electricity line pole "
                                                                                                                                                                                                                               "pylon"), "objpipes": "pipe pipes gas oil bend elbow valve",
-         "objgroup": "farm set prefab", "gp": "flag vehicle spawn delete", "gpflag": "aas insurgency cp cap base main", "gpcar": "tank crate truck",
+         "objgroup": "farm set prefab", "objrail": "railway rails train line embankment", "objrailadd": "railway rails train turnout switch points crossing barrier platform station", "gp": "flag vehicle spawn delete", "gpflag": "aas insurgency cp cap base main", "gpcar": "tank crate truck",
          "gpspawn": "spawn respawn", "gparea": "combat area no entry dome", "snd": "ambient", "sndadd": "ambient forest river", "mech": "elevator lift gate",
          "mechadd": "elevator lift gate door barrier bridge", "mechbtn": "elevator gate switch trigger", "finish": "bf2editor lightmaps lightmap bake baking shadows shadow atlas compile zip pack release archive profiler performance fps lag draw calls materials memory", "gpdrop": "paradrop plane paratrooper airborne"}
 
@@ -197,9 +198,6 @@ class BlankDialog(QDialog):
         self.sea.setEnabled(False)
         self.sea_on.toggled.connect(self.sea.setEnabled)
         f.addRow(self.sea_on, self.sea)
-        note = QLabel("You get a level plain. Add hills, roads and everything else with the tools.", wordWrap=True)
-        note.setObjectName("hint")
-        f.addRow(note)
         f.addRow(buttons(self, "Create map"))
         self.name.selectAll()
 
@@ -310,10 +308,8 @@ class LocationDialog(QDialog):
             self.later.timeout.connect(lambda: self.shown and self.pv.isEnabled() and self._preview())
             self.fit.changed.connect(self._fitted), self.sources.changed.connect(lambda: self.later.start(200))
             self._resized()
-            note = QLabel(("Poland: 1 m terrain and orthophoto from Geoportal. USA, Spain, France, Switzerland, the Netherlands and Czechia: "
-                           "sharp imagery of those countries. Rest of the world: approx. 10–30 m, Sentinel-2 imagery."), wordWrap=True)
-            note.setObjectName("hint")
-            f.addRow("", note)
+            f.addRow("", beside(QLabel("How sharp is it?"), "Poland: 1 m terrain and orthophoto from Geoportal. USA, Spain, France, Switzerland, the Netherlands and Czechia: "
+                            "sharp imagery of those countries. Rest of the world: approx. 10–30 m, Sentinel-2 imagery."))
         f.addRow(buttons(self, "Create map"))
 
     def _browse(self):
@@ -741,9 +737,9 @@ class PlantsDialog(QDialog):
         if kind == "over":
             lay.addWidget(QLabel("Density 1 is approx. 10 plants per hectare. Distances are measured in model radii."))
         else:
-            q = QLabel("Grid is the shape of a clump and Texture the picture on it. Both come from BF2Editor. A new grid also brings the texture "
+            q = beside(QLabel("About Grid and Texture"), "Grid is the shape of a clump and Texture the picture on it. Both come from BF2Editor. A new grid also brings the texture "
                        "that PR maps use with it, if yours was not made for that shape. You can change it afterwards."
-                       if parent.grass.files else "BF2Editor was not found in this game folder, so there are no grids to choose from.", objectName="hint", wordWrap=True)
+                       ) if parent.grass.files else QLabel("BF2Editor was not found in this game folder, so there are no grids to choose from.", objectName="hint", wordWrap=True)
             lay.addWidget(q)
         lay.addWidget(buttons(self, "Apply"))
 
@@ -889,7 +885,7 @@ class MainWindow(QMainWindow, Saving):
         self.ext, self.owner = [], {}
         self.setCentralWidget(self.view)
         self.binds, self.bound = keys.held(), {}
-        self.ext = [ObjectTools(self), GameTools(self), SkyTools(self), MapTools(self), SoundTools(self), MechTools(self), TrenchTools(self), LineTools(self), FenceTools(self)]
+        self.ext = [ObjectTools(self), GameTools(self), SkyTools(self), MapTools(self), SoundTools(self), MechTools(self), TrenchTools(self), LineTools(self), FenceTools(self), TrackTools(self)]
         self.ext.append(FinishTools(self))
         self.owner = {t[0]: e for e in self.ext for t in e.TOOLS}
         self._build_menu()
@@ -1089,8 +1085,8 @@ class MainWindow(QMainWindow, Saving):
             rail.addAction(a)
             self.sec_btns[n] = a
         # narzędzia działu
-        self.head = QLabel(objectName="head")
-        lay.addWidget(self.head)
+        self.head, self.hint = QLabel(objectName="head"), Tip()
+        lay.addWidget(beside(self.head, self.hint))
         self.tool_btns, self.tool_boxes = {}, {}
         for n, keys in self.sections.items():
             box, grp = QWidget(), QButtonGroup(self)
@@ -1106,8 +1102,6 @@ class MainWindow(QMainWindow, Saving):
                 g.addWidget(b, i // 2, i % 2, 1, 2 if i == len(keys) - 1 and i % 2 == 0 else 1)
             self.tool_boxes[n] = box
             lay.addWidget(box)
-        self.hint = QLabel(wordWrap=True, objectName="hint", textFormat=Qt.RichText)
-        lay.addWidget(self.hint)
         lay.addWidget(self.ext[0].layer_box)
 
         box = self.brush_box = QGroupBox("Brush")
@@ -1172,10 +1166,9 @@ class MainWindow(QMainWindow, Saving):
         self.tex.currentTextChanged.connect(lambda n: self._show_tex(n, self.tex_view))
         self._color_rows()
         box = QWidget()
-        self.where_box = Fold(self, "Only in chosen places", box)
+        self.where_info = Tip()
+        self.where_box = Fold(self, "Only in chosen places", box, self.where_info)
         g = QGridLayout(box)
-        self.where_info = QLabel(wordWrap=True, objectName="hint")
-        g.addWidget(self.where_info, 5, 0, 1, 3)
         self.slope_on, self.height_on = QCheckBox("slope"), QCheckBox("height")
         self.slope = spin(25, 0, 90, 1, 0, "°"), spin(90, 0, 90, 1, 0, "°")
         self.hband = spin(0, 0, 8000, 1, 1, " m"), spin(100, 0, 8000, 1, 1, " m")
@@ -1436,7 +1429,8 @@ class MainWindow(QMainWindow, Saving):
         self.avoid_m.valueChanged.connect(lambda _: self._block.clear())
         g.addRow("Distance from road", self.avoid_m)
         box = self.sway_box = QWidget()
-        f.addRow(Fold(self, "Sway in the wind", box))
+        self.sway_info = Tip()
+        f.addRow(Fold(self, "Sway in the wind", box, self.sway_info))
         g = self.sway_form = QFormLayout(box)
         self.sway = spin(0.1, 0, 5, 0.05, 3)
         self.sway.setKeyboardTracking(False)
@@ -1453,11 +1447,6 @@ class MainWindow(QMainWindow, Saving):
         self.sway_trees = QCheckBox("Move overgrowth trees too", enabled=not self.a_gusts.isChecked())
         self.sway_trees.toggled.connect(lambda on: (setattr(self.view, "sway_trees", on), self.view.update()))
         g.addRow(self.sway_trees)
-        self.sway_info = QLabel(wordWrap=True, objectName="hint")
-        g.addRow(self.sway_info)
-        self.growth_info = QLabel(wordWrap=True)
-        self.growth_info.setObjectName("hint")
-        f.addRow(self.growth_info)
         self.stack.addWidget(p)
         for e in filter(lambda e: e.TOOLS, self.ext):
             self.stack.addWidget(e.page)
@@ -1685,7 +1674,7 @@ class MainWindow(QMainWindow, Saving):
         self.view.lines = []
         self.tool_btns[k].setChecked(True)
         self.view.brush_visible = k in new.BRUSH if new else k not in ("poly", "road", "roadedit", "trench", "junction")
-        self.hint.setText(bold_keys(self.tips[k][2] + (" Shift + wheel changes the brush size." if self.view.brush_visible else "")))
+        self._about(k)
         sec = next(n for n, v in self.sections.items() if k in v)
         if self.head.text() != sec:
             self.scroll.verticalScrollBar().setValue(0)
@@ -1716,9 +1705,8 @@ class MainWindow(QMainWindow, Saving):
         self._far_changed()
         self._where_marked()
         what = {"over": "trees", "under": "grass"}.get(k, "the detail")
-        self.where_info.setText(f"Limits where {what} may appear. The brush skips places that do not meet every ticked condition, and the button "
+        self.where_info.tell(f"Limits where {what} may appear. The brush skips places that do not meet every ticked condition, and the button "
                                 f"above fills all places that meet them. With nothing ticked the brush paints everywhere.")
-        self.where_box.head.setToolTip(self.where_info.text().replace(". ", ".\n"))
         self.everywhere.setToolTip(f"Puts {what} at once in every place on the map that meets the ticked conditions, without painting by hand.\n"
                                    + ("Replaces other sets there, but keeps off roads and fields if that is turned on. " if k in ("over", "under") else "") + "Ctrl+Z takes it back.")
         self.ground_box.setVisible(sec == "Ground")
@@ -3003,16 +2991,25 @@ class MainWindow(QMainWindow, Saving):
         i = self.dig_layer.currentIndex()
         return (i, self._layer_texture(i)) if self.dig_paint.isChecked() else (None, None)
 
+    def _about(self, k: str) -> None:
+        """The question mark by the name of the section explains the tool in use."""
+        s = self.lv.scale if self.lv else 2.0
+        more = {"cut": f"The slope takes one grid cell ({s:g} m). BF2 terrain cannot show a sharper edge.",
+                "crater": f"Craters smaller than approx. {s:g} m in radius are only painted, because they do not fit in the {s:g} m grid.",
+                "over": "Trees in the preview stand where they are compiled for the game.",
+                "under": "Grass clumps are visible up close, from afar only the colour. They stand where the game puts them. "
+                         "Holes between clumps? Lower Variation in “Edit plants…”: 0.5 spreads them evenly, 1 at random."}.get(k, "")
+        t = self.tips[k][2] + (" Shift + wheel changes the brush size." if self.view.brush_visible else "")
+        self.hint.tell(f"<b>{self.tips[k][1]}</b><br>" + bold_keys(t) + (f"<br><br>{more}" if more else ""))
+
     def _dig_info(self, *_):
         s = self.lv.scale if self.lv else 2.0
         w = max(self.tr_width.value(), s)
         self.dig_info.setText({
-            "cut": "The slope takes one grid cell ({0:g} m). BF2 terrain cannot show a sharper edge.".format(s),
             "trench": "On a {0:g} m grid this trench is {1:g} m wide at the bottom and {2:g} m at the top. ".format(s, w, w + 2 * s)
                       + ("For narrow trenches use a 2 m grid or ready-made trench objects." if s > 2 else ""),
-            "crater": ("Craters smaller than approx. {0:g} m in radius are only painted, because they do not fit in the {1:g} m "
-                       "grid.").format(s, s),
         }.get(self.tool, ""))
+        self.dig_info.setVisible(self.tool == "trench")
 
     def _trench(self) -> digging.Trench:
         return digging.Trench(self.tr_pattern.currentData(), self.tr_width.value(), self.tr_depth.value(), self.tr_par.value(),
@@ -3077,15 +3074,11 @@ class MainWindow(QMainWindow, Saving):
         self.mat_list.setCurrentRow(min(max(row, 0), len(g.mats) - 1))
         self._plant_icons()
         fit(self.mat_list, 2, 6)
-        self.growth_info.setText(
-            "Trees in the preview stand where they are compiled for the game." if self._kind() == "over" else
-            "Grass clumps are visible up close, from afar only the colour. They stand where the game puts them. "
-            "Holes between clumps? Lower Variation in “Edit plants…”: 0.5 spreads them evenly, 1 at random.")
         self.even.setChecked(self.lv.even)
         under = self._kind() == "under"
         self.sway_form.setRowVisible(self.sway, under)
         self.sway_form.setRowVisible(self.sway_trees, not under)
-        self.sway_info.setText("Each plant has its own sway too: Edit plants, column Sway. 0 there keeps it still." if under else
+        self.sway_info.tell("Each plant has its own sway too: Edit plants, column Sway. 0 there keeps it still." if under else
                                "In the game overgrowth stands still: its shader has no wind. Bushes and trees placed as objects do move. "
                                "The gusts are only a picture of what a new shader could do. Their direction and strength: Finish > Sky, sun, fog and water.")
         if under:
@@ -3190,7 +3183,10 @@ class MainWindow(QMainWindow, Saving):
         except Exception as e:                          # a strange plant definition must not stop the program
             print("trees:", e)
             out = {}
-        self.trees_ready.emit((lv, over, out))
+        try:
+            self.trees_ready.emit((lv, over, out))
+        except (RuntimeError, TypeError):               # the window was closed meanwhile
+            pass
 
     def _trees_done(self, r):
         lv, over, out = r
