@@ -1,6 +1,15 @@
 {
  "history": [
   {
+   "version": "2.11.1",
+   "changes": [
+    "The surroundings now have the same 1 m grid as the map: each of the eight tiles has as many points as the map itself, with finer heights. In 2.11.0 they stayed on the old grid of 8 or 16 m.",
+    "If you upgraded a map in 2.11.0, open Terrain > Heightmap resolution again to upgrade its surroundings. The old ones go to the folder legacy, which the present game still reads. Not tested in the game or BF2Editor, so work on a copy of the map.",
+    "The surroundings meet the edge of the map without a step.",
+    "New map from a real place: more detailed terrain around the map, and no step where one source of terrain ends and another begins."
+   ]
+  },
+  {
    "version": "2.11.0",
    "changes": [
     "New maps have a height every metre: 2049 × 2049 points on 2 km and 4097 × 4097 on 4 km. The old sizes are still there, marked legacy.",

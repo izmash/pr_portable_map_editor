@@ -1,6 +1,21 @@
 {
  "historia": [
   {
+   "wersja": "2.11.1",
+   "pl": [
+    "Otoczenie ma teraz tę samą siatkę co 1 m co mapa: każdy z ośmiu kafli ma tyle punktów co sama mapa i dokładniejsze wysokości. W 2.11.0 zostało przy starej siatce co 8 lub 16 m.",
+    "Jeśli ulepszyłeś mapę w 2.11.0, otwórz jeszcze raz Terrain > Heightmap resolution, żeby ulepszyć jej otoczenie. Stare trafia do folderu legacy, który nadal czyta obecna gra. Nie sprawdzano tego w grze ani w BF2Editorze, więc pracuj na kopii mapy.",
+    "Otoczenie łączy się z krawędzią mapy bez uskoku.",
+    "Nowa mapa z prawdziwego miejsca: dokładniejszy teren wokół mapy i brak uskoku tam, gdzie kończy się jedno źródło terenu, a zaczyna drugie."
+   ],
+   "en": [
+    "The surroundings now have the same 1 m grid as the map: each of the eight tiles has as many points as the map itself, with finer heights. In 2.11.0 they stayed on the old grid of 8 or 16 m.",
+    "If you upgraded a map in 2.11.0, open Terrain > Heightmap resolution again to upgrade its surroundings. The old ones go to the folder legacy, which the present game still reads. Not tested in the game or BF2Editor, so work on a copy of the map.",
+    "The surroundings meet the edge of the map without a step.",
+    "New map from a real place: more detailed terrain around the map, and no step where one source of terrain ends and another begins."
+   ]
+  },
+  {
    "wersja": "2.11.0",
    "pl": [
     "Nowe mapy mają wysokość co metr: 2049 × 2049 punktów na 2 km i 4097 × 4097 na 4 km. Stare rozmiary zostały, z dopiskiem legacy.",
