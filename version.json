@@ -1,6 +1,16 @@
 {
  "history": [
   {
+   "version": "2.10.0",
+   "changes": [
+    "Objects: Railway track lays straights, curves, double tracks and ends along a drawn line and fits the terrain. Add to track puts in turnouts, crossings and platforms. It needs the railway folder of izmash_pack in the mod.",
+    "Object library: folders of the mod as on the disk, and a grid of pictures instead of the list if you want. Water planes that were missing are there now.",
+    "Water in the 3D view looks as in the game: the colour of the map, reflections, waves and the depth. Check map lists water planes that the game does not show until the shadows are baked again.",
+    "Replace (Ctrl+H): choose one object from the library, without adding it to a list first.",
+    "Longer explanations are behind small question marks, so the panels are shorter."
+   ]
+  },
+  {
    "version": "2.9.0",
    "changes": [
     "Edit plants, grass: the grid and the texture are now chosen from lists with pictures of the finished plant. A new grid also brings the texture that PR maps use with it, if yours does not suit it.",

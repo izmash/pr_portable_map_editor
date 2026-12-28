@@ -28,6 +28,14 @@ def test_everywhere_puts_detail_and_flat_color_together():
     assert (lv.color[:, :32] == 100).all() and (lv.weights[:, :32, 1] == 255).all()
 
 
+def test_flat_color_is_exact_whatever_the_dice(monkeypatch):
+    """Just below 1 the random number used to round up to the next shade."""
+    monkeypatch.setattr(edit, "_rng", type("R", (), {"random": lambda self, n, t: np.full(n, np.nextafter(np.float32(1), np.float32(0)), t)})())
+    lv = fake_level()
+    edit.paint_everywhere(edit.Stroke(lv), lambda X, Z: np.ones((len(Z), len(X)), np.float32), 1.0, 3, None, (10, 200, 255))
+    assert (lv.color == (10, 200, 255)).all()
+
+
 def test_weak_brush_reaches_the_exact_color(monkeypatch):
     monkeypatch.setattr(edit, "_rng", np.random.default_rng(1))      # losowe rozpraszanie, ale zawsze takie samo
     lv = fake_level()

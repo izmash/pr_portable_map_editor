@@ -224,7 +224,7 @@ def apply_alpha(st: Stroke, r0, r1, c0, c1, a, layer=None, texture=None, tint=No
             src = np.array(tint, np.float32)
         new = dst + (src - dst) * a[..., None]
         # zwykłe zaokrąglanie gubi małe przyrosty, więc słaby pędzel nigdy nie dochodziłby do wybranego koloru
-        dst[:] = np.floor(new + _rng.random(a.shape, np.float32)[..., None]).clip(0, 255).astype(np.uint8) if tint is not None else np.rint(new).astype(np.uint8)
+        dst[:] = np.floor(new + _rng.random(a.shape, np.float32)[..., None] * .9998).clip(0, 255).astype(np.uint8) if tint is not None else np.rint(new).astype(np.uint8)
         lv.mark_px("color", r0, r1, c0, c1)
 
 
