@@ -205,5 +205,5 @@ assert D.ambient.proc is None and not D.ambient.timer.isActive() and not D.b_hea
 w.cfg["compile"] = True
 assert w.save({"undergrowth"}, {"undergrowth"}) and not w.changed(), w.changed()
 assert "SwayScale 1" in (src / "Undergrowth.cfg").read_text("latin-1")
-w.close()
+w._confirm_leave = lambda: True; w.close()
 print("OK")

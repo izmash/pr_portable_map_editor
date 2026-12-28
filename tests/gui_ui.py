@@ -67,4 +67,4 @@ i = w.a_save.icon().cacheKey(); w.smooth_all(); assert w.a_undo.isEnabled() and 
 # przełączniki widoku
 w.a_trees.setChecked(False); w.a_trees.setChecked(True); w.ext[2].a_on.setChecked(True); assert w.ext[2].on; w.ext[2].a_on.setChecked(False); w._mode(0)
 w.resize(1280, 720); spin(.3); b = w.bar.widgetForAction(w.a_whole["Minimap…"]); assert b.isVisible() and b.geometry().right() < 1280; w._select_tool("finish"); spin(.2); w.grab().save(str(out / "male.png")); print("okno", w.width(), w.height())
-w.lv.dirty.clear(); w.lv.dirty_tiles = {k: set() for k in w.lv.dirty_tiles}; assert not w.dirty; w.close(); print("OK")
+w.lv.dirty.clear(); w.lv.dirty_tiles = {k: set() for k in w.lv.dirty_tiles}; assert not w.dirty; w._confirm_leave = lambda: True; w.close(); print("OK")

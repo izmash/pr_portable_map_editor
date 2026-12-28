@@ -395,7 +395,7 @@ class ObjectTools(ObjectLayers, Ext):
 
     def _reach(self, p) -> float:
         """Z jak daleka przyciąga: ok. 14 pikseli, ale nie więcej niż 3 m."""
-        px = 2 * math.tan(math.radians(30)) * float(np.linalg.norm(np.asarray(p) - self.view.eye)) / max(self.view.height(), 1)
+        px = 2 * self.view.tan * float(np.linalg.norm(np.asarray(p) - self.view.eye)) / max(self.view.height(), 1)
         return float(np.clip(14 * px, 0.15, 3.0))
 
     def _around(self, P, skip):

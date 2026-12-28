@@ -87,4 +87,4 @@ for i, (k, h) in enumerate((("wpipe", 60), ("pipeline", 170), ("vent", 60))):
 total = len(O.objs); assert w.save() is not False; spin(.3)
 _, objs = ob.parse((lvl / "StaticObjects.con").read_bytes().decode("latin-1")); assert len(objs) == total, (len(objs), total)
 text = (lvl / "StaticObjects.con").read_text("latin-1").lower(); assert "cables_v2_1x" in text and "run /objects/staticobjects/pr/common/cables_v2/" in text
-print("OK, obiektów", total); w.close()
+print("OK, obiektów", total); w._confirm_leave = lambda: True; w.close()

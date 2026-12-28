@@ -54,4 +54,4 @@ print(w.statusBar().currentMessage(), "| px:", ch.sum()); assert ch.any() and no
 want = lv.color[px].copy(); assert w.save(); lv2 = level.load(L); print("po zapisie i wczytaniu:", lv2.color[px], "w edytorze:", want, "warstwa", lv2.weights[px].argmax(), i)
 assert np.abs(lv2.color[px].astype(int) - want.astype(int)).max() <= 10 and lv2.weights[px].argmax() == i
 w2 = A.MainWindow(); assert w2.color_from.currentIndex() == 1 and len(w2.palettes[0].cells) == n
-print("OK"); w.close(); w2.close()
+print("OK"); w._confirm_leave = lambda: True; w.close(); w2.close()

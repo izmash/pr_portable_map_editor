@@ -155,26 +155,35 @@ def shape(st: Stroke, name: str, a: np.ndarray, step: float, half: float, mode: 
     return r0, r1, c0, c1
 
 
-def ramp(st: Stroke, a, b, width, hardness=0.5):
-    """Równy spadek od punktu a do b: (x, z), np. pod drogę."""
+def ramp(st: Stroke, a, b, width, hardness=0.5, ends=None):
+    """An even slope from point a to b: (x, z), e.g. for a road. ends: their heights, None: as the ground is there."""
     lv = st.lv
-    ha, hb = float(lv.height_at(*a)), float(lv.height_at(*b))
+    rect = slope(st, "height", lv.height, lv.scale, lv.half, a, b, *(ends or (float(lv.height_at(*p)) for p in (a, b))), width, hardness)
+    if rect:
+        lv.dirty.add("height")
+    return rect
+
+
+def slope(st: Stroke, name: str, grid: np.ndarray, step: float, half: float, a, b, ha: float, hb: float, width, hardness):
+    """The slope on any height grid, see shape()."""
+    n = grid.shape[0]
     ax, az = a
     dx, dz = b[0] - ax, b[1] - az
     L2 = dx * dx + dz * dz
     if L2 < 1e-6:
         return None
-    ij = lambda v: (v + lv.half) / lv.scale
-    c0, c1 = max(int(ij(min(ax, b[0]) - width)), 0), min(int(ij(max(ax, b[0]) + width)) + 2, lv.n)
-    r0, r1 = max(int(ij(min(az, b[1]) - width)), 0), min(int(ij(max(az, b[1]) + width)) + 2, lv.n)
-    X = np.arange(c0, c1) * lv.scale - lv.half
-    Z = np.arange(r0, r1)[:, None] * lv.scale - lv.half
+    ij = lambda v: (v + half) / step
+    c0, c1 = max(int(ij(min(ax, b[0]) - width)), 0), min(int(ij(max(ax, b[0]) + width)) + 2, n)
+    r0, r1 = max(int(ij(min(az, b[1]) - width)), 0), min(int(ij(max(az, b[1]) + width)) + 2, n)
+    if c0 >= c1 or r0 >= r1:
+        return None
+    X = np.arange(c0, c1) * step - half
+    Z = np.arange(r0, r1)[:, None] * step - half
     t = np.clip(((X - ax) * dx + (Z - az) * dz) / L2, 0, 1)
     f = falloff(np.hypot(X - ax - t * dx, Z - az - t * dz), width, hardness)
-    st.touch("height", r0, r1, c0, c1)
-    h = lv.height[r0:r1, c0:c1]
+    st.touch(name, r0, r1, c0, c1)
+    h = grid[r0:r1, c0:c1]
     h += ((ha + (hb - ha) * t) - h) * f
-    lv.dirty.add("height")
     return r0, r1, c0, c1
 
 

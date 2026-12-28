@@ -140,4 +140,4 @@ assert T.look[1] == "snow" and T.look[0] != 900
 d.reject()
 assert V.ctx.error == "GL_NO_ERROR"
 print("OK")
-w.close()
+w._confirm_leave = lambda: True; w.close()

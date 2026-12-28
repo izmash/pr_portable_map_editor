@@ -34,9 +34,10 @@ Explanations are behind the small square question marks: point at one or click i
 
 1. **File > New map from a real place**: paste coordinates or a Google Maps link, click Preview, then Create map.
    The preview shows the playable area (primary) and the surroundings (secondary) with a scale in metres and real heights above sea level.
-   The place can be made smaller or larger than in reality, turned by 45°, and taken from your own map files (see “Geographic data”).
+   The place can be made smaller or larger than in reality, turned one degree at a time, and taken from your own map files (see “Geographic data”).
    For a ready file (`.raw`, 16-bit `.png`, `.tif`) choose **New map from a heightmap**.
    To start from scratch choose **New blank map**: set the size, the height of the plain, the ground and, if you want, the water level.
+   New maps have a height every metre. The old sizes are still on the list, marked “legacy” (see “Heightmap resolution”).
 2. **Terrain > Height range and water level**: the lowest and highest point of the map in metres.
 3. **Terrain** section: raise/lower, smooth, flatten, roughen, even ramp. **Ground** section: ground detail and colour.
    Trenches and craters: **Sharp cut**, **Trench**, **Craters** (see below).
@@ -56,6 +57,7 @@ Controls are described in the program under F12.
 
 ### Flying and keys
 
+- **View > Field of view** sets the angle of the flying camera and of the soldier separately. The game shows a soldier 63° from bottom to top.
 - W A S D and Q E fly, the right mouse button turns the view. **The wheel sets how fast you fly**, and the program remembers it.
   Shift + wheel still changes the brush size. When it is set very slow, the speed shows on the map while you fly.
 - The keys also work after a click in the panel on the right, except while you type in a text field, and with keyboards of other alphabets.
@@ -129,12 +131,35 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
   colour of the first layer of that type. None of this is saved to the map.
 - F1 shows colour with detail, F2 colour alone, F3 the layer layout.
 
+## Heightmap resolution
+
+The PR team plans heightmaps with one point every metre: 1025 × 1025 on 1 km, 2049 × 2049 on 2 km and 4097 × 4097 on 4 km.
+New maps are made this way, and older ones can be upgraded in **Terrain > Heightmap resolution**.
+
+- **Upgrade**: *Smooth between the old points* makes round hills, *Exactly the same shape* only divides the old faces. The old points keep
+  their heights either way. Nothing is written until you save, and the previous files go to the backups.
+- **Two heightmaps**: the present game can draw at most 1025 × 1025 points, so on 2 and 4 km maps the editor keeps both:
+
+| Files | What they are |
+|---|---|
+| `HeightmapPrimary.raw`, `HeightmapPrimary.mat`, `Heightdata.con` | 1 m grid. The editor reads it first |
+| `legacy/HeightmapPrimary.raw`, `.mat`, `legacy/Heightdata.con` | the old grid, read when the first one is missing. Written anew with every save of the terrain |
+
+- **Which one the game reads**: `Init.con` runs `legacy/Heightdata.con`, so the map still works in the present PR. For a game that can read the
+  1 m grid turn on **The game reads the 1 m heightmap** in the same window.
+- **This layout is a proposal.** The PR team has not published names for the new files. If the engine decides on others, only `bf2map/highres.py` changes.
+- **In the present game** ditches and trenches narrower than the old grid (2 m on 2 km maps, 4 m on 4 km) look coarser than in the editor. The compiled
+  terrain, baked shadows, roads, fields and tree collisions are made for the old grid.
+- **BF2Editor** has not been tried with these maps. If it saves an old heightmap over the 1 m one, the program says so when you open the map; look for the 1 m
+  version in the backups.
+- Maps larger than 4 km keep their grid.
+
 ## Surroundings (surrounding terrain)
 
 The eight tiles around the playable area are shaped and painted with the same tools as the map.
 
-- **Raise / lower, Smooth, Flatten, Roughen, Paint detail** and **Paint colour** work across the edge of the map. Turn it off with
-  **Also beyond the edge of the map** under the brush. The surroundings always take the height of the map at its edge, so no gap opens.
+- **Raise / lower, Smooth, Flatten, Roughen, Even ramp, Paint detail** and **Paint colour** work across the edge of the map. Turn it off with
+  **Also beyond the edge of the map** under the brush. Their points lie 8–16 m apart, so a small brush grows there to reach them, as its ring shows. The surroundings always take the height of the map at its edge, so no gap opens.
 - **Terrain > Smooth the surroundings** and **Fit the surroundings to the map edges** work on all of them at once.
 - **Ground > Only in chosen places > Apply to the surroundings** paints them by slope or height, e.g. rock on steep slopes.
 - The game draws no detail textures there. A painted layer leaves its colour and its **Seen from afar** type: smooth, slightly bumpy or rocky.
@@ -362,6 +387,19 @@ Widths and depths come from how PR maps use these models; both can be changed.
 - These sets make no junctions. To join two trenches delete the walls that stand in the way.
 - The earth of the models has its own colour, so pick a similar detail texture under **More about the terrain**.
 
+#### Own sets
+
+**Own sets…** under the list makes a set from any models of the mod.
+
+1. Choose **New**, give it a name and say what the models are: single walls (one row on each side of the line) or whole sections with the floor and both banks.
+2. **Add model…** picks from the library. Add straight pieces of different lengths, because short ones are used in bends. A corner (walls only), a dead end
+   and a nest are optional.
+3. The program measures each model: where its front is, how long it is and where the ground was. Look at the picture from the side: the green line should
+   lie on the ground around the trench, the blue one on the boards. Correct the numbers if not; **Turn by 90°** helps when the front was not recognised.
+4. After **Save** the set is on the list like the others.
+
+The sets are kept in `settings.json`. Own sets make no junctions. The ground level is a guess when the bank goes far down into the earth.
+
 For all sets:
 
 - Click point after point, Enter places. A yellow outline shows the modules before anything changes. Ctrl+Z undoes objects and terrain together.
@@ -372,7 +410,7 @@ For all sets:
 - izmash_pack only: **Enemy** is the side that firing bays and sandbags face.
 - Works best on a 1–2 m terrain grid. On 4 m (4 km maps) the dug area can be wider than the bank.
 - After changing the models refresh the data: `python -m bf2map.trench_data <trenches folder> <okopy_src folder>`
-  for izmash_pack, `python -m bf2map.trench_walls <mod>/objects/staticobjects` for the other sets. Code: `bf2map/trenches.py`, `bf2map/trench_walls.py`.
+  for izmash_pack, `python -m bf2map.trench_walls <mod>/objects/staticobjects` for the other sets. Code: `bf2map/trenches.py`, `bf2map/trench_walls.py`, `bf2map/trench_own.py`.
 
 ## Gameplay
 
@@ -507,6 +545,9 @@ custom content, `objects_server.zip`, `objects_client.zip`, `common_server.zip`,
 - Notes list what is missing, e.g. lightmaps, the minimap, the loading screen or pictures for the menu.
 - The archives are checked after writing. A map with the same name is moved to `backups`, never deleted. The map you edit does not change.
 
+If the game stops while loading the map, start it from the PR launcher with a right click on PLAY > Launch Debugger, in a window. It then names the file or
+template it did not find, and the same text is in `mods/<mod>/logs`.
+
 ## Moving objects (elevators, gates, barriers)
 
 The **Moving** section, modelled on the elevator and gates of Vadso City. You can also open that map and look at its mechanisms.
@@ -545,7 +586,7 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - reflections: `Envmaps/*.dds`, `Envmaps/EnvironmentMapInfo.emi`
 - sky, water and wind: `Sky.con`, `Water.con`, `tmp.con`; view distance and texture suffix: `Init.con`; sounds: `AmbientObjects.con`
 - minimap: `Hud/Minimap/*.dds`, `Editor/minimap.dds`
-- `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, scales in `Heightdata.con` and `Terrain.con`
+- `HeightmapPrimary.raw/.mat`, `HeightmapSecondary_*.raw`, scales in `Heightdata.con` and `Terrain.con`; with a 1 m grid also the folder `legacy`
 - only the changed tiles in `Editor/Colormaps` and `Editor/Detailmaps`; of the surroundings (`tx_s*.dds`) in `Editor/Colormaps` and `Editor/LowDetailmaps`
 - low detail texture: `lowdetailtexture.dds`, its size in `Terrain.con` and `Editor/GroundProperties.con`, its recipe in `Editor/bf2pme_low_detail.json`
 - roads: `Editor/Splines.con` and `Editor/Roads.con` (for BF2Editor), `Editor/bf2pme_road_heights.json` (points waiting for the terrain), `Roads/*_compiled.mesh` and `CompiledRoads.con` (for the game)
@@ -564,7 +605,8 @@ The previous version of every overwritten file goes to `backups/<map>/<date>/`.
 
 The program does not use pictures from Google. A Google Maps link serves only to read the coordinates.
 
-- **Scale** and **rotation**: **Closer** and **Farther** change the scale (1 : 2 fits a place twice as large on the map), ↺ and ↻ turn it by 45°.
+- **Scale** and **rotation**: **Closer** and **Farther** change the scale (1 : 2 fits a place twice as large on the map), the **Rotation** slider turns it by 1°,
+  and the preview turns with it.
   **Scale the heights like the map** keeps the slopes as steep as in reality.
 - **Terrain** and **Imagery** are chosen separately. **Best for this place** takes the best free source for the place and fills what it lacks from the next one:
   orthophotos of Poland, the USA, Spain, Switzerland, the Netherlands, Czechia and France, elsewhere satellite pictures.

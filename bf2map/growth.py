@@ -128,7 +128,7 @@ def load(lv: Level) -> dict[str, Growth]:
         f = _ci(lv.path, raw)
         a = np.fromfile(f, np.uint8) if f.exists() else np.zeros(0, np.uint8)
         n = int(round(a.size ** 0.5))
-        setattr(lv, kind, a.reshape(n, n).copy() if n > 1 and n * n == a.size else np.zeros((lv.n, lv.n), np.uint8))
+        setattr(lv, kind, a.reshape(n, n).copy() if n > 1 and n * n == a.size else np.zeros((lv.low_n or lv.n,) * 2, np.uint8))
     whole(out["over"], lv.over)
     try:
         lv.even = bool(json.loads((lv.path / STATE).read_text("utf-8"))["even"])
@@ -163,7 +163,7 @@ def save(lv: Level, growth: dict[str, Growth], bk: Backup, kinds=("over", "under
         g, a, f = growth[kind], getattr(lv, kind), _ci(lv.path, con)
         if kind == "over" and lv.even and meshes is not None:
             from .overgrowth_compile import even
-            g, a = even(g, a, lv.scale * lv.n / len(a), meshes)
+            g, a = even(g, a, lv.plant_step(len(a)), meshes)
         text = dump(kind, g).replace("\n", "\r\n").encode("latin-1")
         # malowanie też może dodać albo usunąć zestaw wypełniający
         filled = any(m.name.endswith(FILL) for m in g.mats) or f.exists() and f"{FILL} ".encode() in f.read_bytes().lower()

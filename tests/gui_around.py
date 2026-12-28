@@ -145,4 +145,4 @@ if spots:
     shot("6_vehicles")
 w.lv.dirty.clear()
 print("OK")
-w.close()
+w._confirm_leave = lambda: True; w.close()

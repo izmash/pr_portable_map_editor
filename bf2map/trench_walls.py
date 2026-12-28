@@ -41,6 +41,12 @@ class Set:
     versions: dict = field(default_factory=lambda: {"": "normal"})
     corner: tuple = ()           # (model, length of an arm) for right angles
     wedge: tuple = ()            # (model,): fills the gap between the banks outside a bend
+    own: dict = field(default_factory=dict)      # sets of the user, see trench_own.py: model -> (Wall, its surface)
+    whole: bool = False          # its models are sections with a floor and both banks
+    names: dict = field(default_factory=dict)    # how the mod spells them
+
+    def wall(self, name: str) -> Wall:
+        return self.own[name][0] if self.own else _W[name]
 
 
 _W = {
@@ -60,6 +66,7 @@ SETS = {
     "ukraine": Set("Ukrainian trenches", ("ukraine_trench_4m",), 2.0, 1.2, 2.5,
                    {"cap": "ukraine_trench_4m", "nest": "ukraine_mg_nest_sandbags"}, wedge=("ukraine_trench_4m",)),
 }
+OWN: dict = {}                  # models of all the user's sets
 _ENDS = {"ramp": "Ramp down", "cap": "Dead end", "bunker": "Bunker", "nest": "MG nest", "": "Open"}
 
 
@@ -75,7 +82,7 @@ def first_model(kit: str) -> str:
 def base_name(name: str) -> str | None:
     n = name.lower()
     n = n[:-3] if n.startswith("trench_") and n[-3:] in ("_v1", "_v2") else n
-    return n if n in _W else None
+    return n if n in _W else name.lower() if name.lower() in OWN else None
 
 
 @lru_cache(1)
@@ -99,14 +106,22 @@ def _hull(P) -> np.ndarray:
 
 
 @lru_cache(256)
-def part(name: str, depth: float, strip: float | None = None) -> Part:
+def part(name: str, depth: float, strip: float | None = None, own: bool = False, whole: bool = False) -> Part:
     """Shape of a wall for the terrain: a strip of floor in front of it, earth under its bank, ground over its far edge."""
-    w, p = _W[name], _surface()[name].copy()
+    w, p = OWN[name] if own else (_W[name], _surface()[name])
+    p = p.copy()
     p[:, 2] -= w.ground
     away = (p[:, :2] - w.face) @ _dir(w.back)
+    if whole:
+        along = (p[:, :2] - w.face) @ _dir(w.back + 90)
+        # soil covers the outer edges of the banks, and the parts of them that go on under the ground do not push it down
+        q = np.abs(away if w.length else along)
+        rim = q.max() - q if w.length else np.minimum(q.max() - q, away.max() - away)
+        joint = np.abs(along) > w.length / 2 - .4 if w.length else away < .4
+        return Part(np.zeros((0, 3)), _hull(p[:, :2]), p[(rim > 1) | (p[:, 2] > .2)], p[(rim < .6) & ~joint & (p[:, 2] > -.3) & (p[:, 2] < .1)], w.ground)
     low = p[(p[:, 2] < 0) & (p[:, 2] > -.3) & (away > 1.6)]
     under = p[(p[:, 2] > .08) | (away < 1)]
-    if name == "ason_trench_bunker":
+    if name == "ason_trench_bunker" and not own:
         a, b = np.meshgrid(np.arange(-3, 1.9, .5), np.arange(-1.2, 1.9, .5))
         on = (a > -2) | (np.abs(b + .1) < .6)
         floor = np.column_stack([a[on], b[on]])
@@ -117,7 +132,7 @@ def part(name: str, depth: float, strip: float | None = None) -> Part:
     else:
         floor = np.zeros((0, 2))
     under = np.vstack([under, np.column_stack([floor, np.full(len(floor), -depth)])])
-    return Part(np.zeros((0, 3)), _hull(p[:, :2]), under, low, w.ground if name != "ason_trench_bunker" else depth - 1.35)
+    return Part(np.zeros((0, 3)), _hull(p[:, :2]), under, low, w.ground if own or name != "ason_trench_bunker" else depth - 1.35)
 
 
 def _floor(length: float, width: float, a: float, b: float) -> Part:
@@ -216,12 +231,12 @@ class _Layout:
         return float(np.interp(self.t[i] + t[i] * np.hypot(*b[i]), self.at, self.h))
 
     def put(self, name: str, back: float, p, slope=(0.0, 0.0), h=None, strip=None) -> None:
-        w = _W[name]
-        shape = part(name, self.o.depth, strip)
+        w = self.s.wall(name)
+        shape = part(name, self.o.depth, strip, bool(self.s.own), self.s.whole)
         R = T._basis(back - w.back, slope)
         y = self.height(np.asarray(p)) if h is None else h
         pos = np.array([p[0], y, p[1]]) - R @ (w.face[0], 0, w.face[1])
-        self.out.append(Piece(name + self.o.version, R, pos, shape))
+        self.out.append(Piece(self.s.names.get(name, name) + self.o.version, R, pos, shape))
 
     def wall(self, name: str, a, b, side: int, behind=0.0) -> None:
         u = b - a
@@ -242,7 +257,7 @@ class _Layout:
         runs = [Q[i:j + 1] for i, j in zip(np.r_[0, at], np.r_[at, len(Q) - 1])]
         L = [_lengths(r)[-1] for r in runs]
         trim = [[0.0, 0.0] for _ in runs]
-        short = _W[s.walls[-1]].length
+        short = s.wall(s.walls[-1]).length
         for n, i in enumerate(at):
             a = float(turn[i - 1])
             middle = k[i] - a / 2                            # direction half way through the bend
@@ -265,10 +280,14 @@ class _Layout:
 
     def row(self, P, side: int) -> None:
         names = self.s.walls
-        found = _cover(P, [_W[n].length for n in names])
+        found = _cover(P, [self.s.wall(n).length - .1 * self.s.whole for n in names])          # in bends sections must overlap a little
         for i, (k, a, b) in enumerate(found):
             tail = i == len(found) - 1 and i and np.hypot(*(a - found[i - 1][2])) > .3
             self.wall(names[k], a, b, side, .05 if tail else 0)          # overlapping boards would flicker
+
+    def sections(self, P) -> None:
+        """Whole sections one after another along the middle line."""
+        self.row(P, 1)
 
     def end(self, kind: str, start: bool) -> None:
         P = self.P if start else self.P[::-1]
@@ -287,6 +306,8 @@ class _Layout:
             stops = [s[i], *(q for q in (r * ramps[0], total - r * ramps[1]) if s[i] + .1 < q < s[i + 1] - .1), s[i + 1]]
             for a, b in zip(stops[:-1], stops[1:]):
                 n = max(math.ceil((b - a) / 4), 1)
+                if self.s.whole and not (ramps[0] and b <= r + .01 or ramps[1] and a >= total - r - .01):
+                    continue                                 # sections have their own floor
                 for u, v in zip(np.linspace(a, b, n + 1)[:-1], np.linspace(a, b, n + 1)[1:]):
                     u0, v0 = u - long[i] * (u == s[i]), v + long[i + 1] * (v == s[i + 1])
                     if v0 - u0 < .05:
@@ -327,7 +348,9 @@ def plan(lv, objs, pts, o) -> T.Plan | None:
     if sum(ramps) * r > total - 4:
         return None
     body = _cut(P, ramps[0] * r, total - ramps[1] * r)
-    for side in (1, -1):
+    if lay.s.whole:
+        lay.sections(body)
+    for side in () if lay.s.whole else (1, -1):
         lay.side(body, side)
     lay.end(o.start, True)
     lay.end(o.end, False)

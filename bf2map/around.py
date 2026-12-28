@@ -96,11 +96,27 @@ def reaches(lv: Level, x: float, z: float, radius: float) -> bool:
     return max(abs(x), abs(z)) + radius >= lv.half and side(lv) > 0
 
 
+def least(lv: Level) -> float:
+    """Smallest radius that is sure to move a few vertices of the coarse grid. A brush of 2–10 m would slip between them."""
+    return 1.5 * step(lv)
+
+
 def sculpt(st: edit.Stroke, mode, x, z, radius, strength, hardness, target=0.0, dt=1 / 60, seed=0, tip=None):
     """Like edit.sculpt, outside the map."""
     lv = st.lv
-    a = bind(lv)
+    a, radius = bind(lv), max(radius, least(lv))
     rect = edit.shape(st, "sec_height", a, step(lv), 1.5 * lv.world, mode, x, z, radius, strength, hardness, target, dt, seed, tip)
+    if rect:
+        join(lv, *rect)
+        lv.dirty.add("secondary")
+    return rect
+
+
+def ramp(st: edit.Stroke, a, b, width, hardness=0.5, ends=None):
+    """Like edit.ramp, outside the map. Its ends may lie on the map."""
+    lv = st.lv
+    h = bind(lv)
+    rect = edit.slope(st, "sec_height", h, step(lv), 1.5 * lv.world, a, b, *(ends or (float(ground_at(lv, *p)) for p in (a, b))), max(width, least(lv)), hardness)
     if rect:
         join(lv, *rect)
         lv.dirty.add("secondary")
@@ -191,7 +207,7 @@ def _outside(lv: Level, X, Z) -> np.ndarray:
 
 def _apply(st: edit.Stroke, r0, r1, c0, c1, a, layer=None, texture=None, tint=None) -> None:
     lv = st.lv
-    mix = lambda dst, src: np.floor(dst + (src - dst) * a[..., None] + edit._rng.random(a.shape, np.float32)[..., None]).clip(0, 255).astype(np.uint8)
+    mix = lambda dst, src: np.floor(dst + (src - dst) * a[..., None] + edit._rng.random(a.shape, np.float32)[..., None] * .9998).clip(0, 255).astype(np.uint8)
     if layer is not None:
         st.touch("sec_low", r0, r1, c0, c1)
         q = lv.sec_low[r0:r1, c0:c1]

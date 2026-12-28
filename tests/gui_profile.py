@@ -36,4 +36,4 @@ D.tabs.setCurrentIndex(2); spin(.1); D.grab().save(str(out / "p3.png")); D.go_us
 D.tabs.setCurrentIndex(3); spin(.4); e = V.eye.copy(); b = D.heat._box(); QTest.mouseClick(D.heat, Qt.LeftButton, Qt.NoModifier, QPoint(int(b.x() + b.width() * .25), int(b.y() + b.height() * .75))); spin(.4)
 assert abs(V.eye[0] + w.lv.half / 2) < 60 and V.eye[2] < -w.lv.half / 2 + 20; D.grab().save(str(out / "p4.png"))
 t = time.time(); [D.p.here(V.eye, V.yaw) for _ in range(5)]; print("one look", round((time.time() - t) * 200, 1), "ms")
-assert (O.objs, w.dirty) == before; print("OK"); D.close(); w.close()
+assert (O.objs, w.dirty) == before; print("OK"); D.close(); w._confirm_leave = lambda: True; w.close()

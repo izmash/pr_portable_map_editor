@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QSlider, QSpinBox
 
 from .georaster import OPEN, Raster, server
 
@@ -21,21 +21,27 @@ class PlaceFit(QObject):
         self.scale.setValue(fit[0])
         self.scale.setToolTip("1 : 2 shows an area twice as wide, so everything on the map is half its real size. 1 : 0.5 enlarges the place twice.")
         self.turn = float(fit[1]) % 360
+        self.bar = QSlider(Qt.Horizontal, minimum=-180, maximum=180, singleStep=1, pageStep=15, tickInterval=45, tickPosition=QSlider.TicksBelow)
+        self.bar.setMinimumWidth(170)
+        self.bar.setToolTip("Turns the map over the real place, one degree at a time. The arrow keys move it by 1°, Page Up and Page Down by 15°")
+        self.deg = QSpinBox(minimum=-180, maximum=180, suffix="°", wrapping=True)
+        self.deg.setToolTip("To the right of north, below zero to the left")
         self.way, self.real = QLabel(), QLabel(objectName="hint")
         out, near = QPushButton("Farther", clicked=lambda: self._zoom(1)), QPushButton("Closer", clicked=lambda: self._zoom(-1))
-        left, right = QPushButton("↺ 45°", clicked=lambda: self.rotate(-45)), QPushButton("↻ 45°", clicked=lambda: self.rotate(45))
-        left.setToolTip("Turns the map to the left over the real place"), right.setToolTip("Turns the map to the right over the real place")
-        for text, row in (("Scale", (self.scale, near, out)), ("Rotation", (left, right, self.way))):
+        zero = QPushButton("Reset", clicked=lambda: self.set_turn(0))
+        for text, row in (("Scale", (self.scale, near, out)), ("Rotation", (self.bar, self.deg, zero))):
             r = QHBoxLayout()
             for b in row:
-                r.addWidget(b, 1 if b is self.way else 0)
+                r.addWidget(b, 1 if b is self.bar else 0)
                 if isinstance(b, QPushButton):
                     b.setAutoDefault(False)
-            r.addStretch(0 if self.way in row else 1)
+            r.addStretch(0 if self.bar in row else 1)
             form.addRow(text, r)
+        form.addRow("", self.way)
         form.addRow("", self.real)
         self.real.hide()
-        self.out, self.near, self.left, self.right = out, near, left, right
+        self.out, self.near, self.zero = out, near, zero
+        self.bar.valueChanged.connect(self.set_turn), self.deg.valueChanged.connect(self.set_turn)
         self.scale.valueChanged.connect(self.changed)
         self._say()
 
@@ -44,13 +50,20 @@ class PlaceFit(QObject):
         v = self.scale.value()
         self.scale.setValue(next((s for s in steps if s > v + .005), v) if way > 0 else next((s for s in reversed(steps) if s < v - .005), v))
 
-    def rotate(self, deg: float) -> None:
-        self.turn = (self.turn + deg) % 360
-        self._say()
-        self.changed.emit()
+    def set_turn(self, deg: float) -> None:
+        if float(deg) % 360 != self.turn:
+            self.turn = float(deg) % 360
+            self._say()
+            self.changed.emit()
 
     def _say(self) -> None:
-        self.way.setText(f"The top of the map is {WAYS.get(round(self.turn), f'{self.turn:g}°')}")
+        d = self.turn if self.turn <= 180 else self.turn - 360
+        for w in (self.bar, self.deg):
+            w.blockSignals(True)
+            if w.value() % 360 != round(d) % 360:           # -180 and 180 are the same
+                w.setValue(round(d))
+            w.blockSignals(False)
+        self.way.setText("Top of the map: " + (WAYS[self.turn] if self.turn in WAYS else f"{abs(d):g}° {'right' if d > 0 else 'left'} of north"))
 
     def tell(self, world: float) -> None:
         self.real.setVisible(self.scale.value() != 1)

@@ -42,4 +42,4 @@ assert abs(sk.sun_angles(S.t[0])[0] - 200) < .1 and not w.dirty, w.dirty
 I = (L / "Init.con").read_text("latin-1").lower()
 for f in ("staticobjects.con", "ambientobjects.con", "sky.con", "water.con", "gameplayobjects.con"): assert f in I, f
 assert (L / "GameModes/gpm_cq/64/GamePlayObjects.con").exists() and (L / "Hud/Minimap/ingameMap.dds").stat().st_size == 2097280
-print("ostrzeżenia:", w.lv.warnings); print("OK"); w.close()
+print("ostrzeżenia:", w.lv.warnings); print("OK"); w._confirm_leave = lambda: True; w.close()

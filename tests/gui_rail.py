@@ -1,6 +1,6 @@
 """Window check: railway tracks on a COPY of a map. The pack is copied into the map, because the mod need not have it.
 Usage: python tests/gui_rail.py <copy> <folder for pictures> <izmash_pack with railway and textures>"""
-import shutil, sys, time
+import re, shutil, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
@@ -14,6 +14,7 @@ assert "Project Reality BF2" not in str(L), "Give a copy of the map, not the ori
 out.mkdir(exist_ok=True)
 to = L / "objects" / "staticobjects" / "izmash_pack"; shutil.copytree(pack / "railway", to / "railway"); (to / "textures").mkdir(exist_ok=True)
 for f in (pack / "textures").glob("railway_01_*.dds"): shutil.copy(f, to / "textures")
+so = L / "StaticObjects.con"; so.write_bytes(re.sub(rb"(?ims)^Object\.create rail_.*?(?=^Object\.create |^rem |^if |^endif|\Z)", b"", so.read_bytes()))      # tracks of the map itself would be counted too
 A.SETTINGS, A.BACKUPS, U.GROUPS = out / "u.json", out / "backups", out / "groups"
 q = QApplication([]); q.setStyle("Fusion"); q.setStyleSheet(A.style())
 w = A.MainWindow(); w.resize(1600, 950); w.show(); V, T = w.view, w.ext[0]; X = w.owner["objrail"]

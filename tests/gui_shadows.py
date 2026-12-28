@@ -56,4 +56,4 @@ V.env = {**sun, "sun_dir": (0, 1, 0)}; shot("s3.png"); V.env = {**sun, "sun_dir"
 back = shot(); assert np.abs(back - on).mean() < .5
 w.a_shade.trigger(); assert np.abs(shot() - off).mean() < .5 and not w.dirty
 V.shadows_on = True; m = V.from_above(1024); V.shadows_on = False; n = V.from_above(1024); assert m is None or np.array_equal(m, n) or np.abs(m.astype(float) - n).mean() < .2; print("minimap without shadows")
-print("OK"); w.close()
+print("OK"); w._confirm_leave = lambda: True; w.close()

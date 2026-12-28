@@ -73,4 +73,4 @@ assert w.save() and not w.dirty; print(w.statusBar().currentMessage())
 w._undo(True); w._undo(False); assert not T.dirty or T.objs == T.saved
 d, objs = O.load(A.level.load(L)); assert [(o.name, *o.pos, o.yaw, o.pitch, o.roll) for o in objs] == want
 w._select_tool("raise"); shot("8_teren"); assert not w.dirty
-print("OK"); w.close()
+print("OK"); w._confirm_leave = lambda: True; w.close()

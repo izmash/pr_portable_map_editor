@@ -70,4 +70,4 @@ w._undo(True); w._undo(True); assert same(A0) and T.objs == first, "cofanie"; w.
 assert w.save() and not w.dirty; lv2 = A.level.load(L); _, objs = O.load(lv2)
 assert len(tr.existing(objs)) == len(Q); print("po zapisie", [round(v, 3) for v in tr.leaks(lv2, list(tr.existing(objs).values()))])
 con = (L / "StaticObjects.con").read_text("latin-1").lower(); print([l for l in con.splitlines() if "okop_" in l][:3])
-key(Qt.Key_Escape); print("OK"); w.close()
+key(Qt.Key_Escape); print("OK"); w._confirm_leave = lambda: True; w.close()

@@ -144,3 +144,23 @@ def test_open_imagery_is_chosen_by_place(monkeypatch):
     assert src == "Czechia: ČÚZK + Sentinel-2" and img[5, 3, 0] == 200 and img[5, 40, 0] == 80
     img, src = geo.photo(geo.Frame(40.4, -3.7), -100, -100, 200, 64)          # hardly any picture there: the satellite instead
     assert src.startswith("Sentinel-2") and (img == 200).all() and calls[-1].startswith("Spain")
+
+
+def test_rotation_slider():
+    from PySide6.QtWidgets import QApplication, QFormLayout, QWidget
+
+    from bf2map.ui_place import PlaceFit
+    app = QApplication.instance() or QApplication([])
+    w = QWidget()
+    p, seen = PlaceFit(QFormLayout(w), (1.0, 300.0)), []
+    assert app and p.bar.value() == p.deg.value() == -60 and p.value() == (1.0, 300.0)
+    p.changed.connect(lambda: seen.append(p.turn))
+    p.bar.setValue(-59)
+    assert seen == [301.0] and p.deg.value() == -59 and "59° left" in p.way.text()
+    p.deg.setValue(90)
+    assert seen == [301.0, 90.0] and p.bar.value() == 90 and p.way.text().endswith("east")
+    p.bar.setValue(-180)
+    p.deg.setValue(180)
+    assert p.turn == 180 and seen == [301.0, 90.0, 180.0]
+    p.zero.click()
+    assert p.value() == (1.0, 0.0) and p.bar.value() == 0

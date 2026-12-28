@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QProgressDialog, QPushButton, QVBoxLayout)
 
 from . import archives, around, compiler, fields, growth, junctions, level, newlevel, plant_atlas, roads
+from .highres import played
 from .terrain_compile import _vec
 from .ui_shell import beside
 
@@ -94,7 +95,7 @@ class Saving:
             return set(PARTS)
         out = {e.PART for e in self.ext if e.PART and e.dirty}
         D, T = lv.dirty, lv.dirty_tiles
-        if D & {"height", "secondary", "sea", "geo"}:
+        if D & {"height", "secondary", "sea", "geo", "game"}:
             out.add("terrain")
         if D & {"ground", "mat"} or lv.low_changed or any(T.values()):
             out.add("textures")
@@ -199,7 +200,7 @@ class Saving:
 
         road_msg = ""
         if "roads" in parts:                            # before the terrain, which forgets what has changed
-            moved = roads.touched(lv, self.roads, self.h_saved, self.templates) if "height" in D or self.road_lag else set()
+            moved = roads.touched(played(lv), self.roads, self.h_saved, self.templates) if "height" in D or self.road_lag else set()
             shapes = self._junction_shapes()
             now = {j: self._shapes[j][0] for j in shapes}
             redo = {j for j in now.keys() | self.junc_disk.keys() if now.get(j) != self.junc_disk.get(j)}
@@ -241,7 +242,7 @@ class Saving:
             lv.dirty.discard("junctions")
             if road_work:
                 roads.relink(self.roads, self.road_disk)
-                r = roads.export(lv, self.roads, self.templates, bk, moved, set(self.road_disk), junctions.holes(shapes))
+                r = roads.export(played(lv), self.roads, self.templates, bk, moved, set(self.road_disk), junctions.holes(shapes))
                 road_msg += f" Roads: {r['count']} meshes."
                 wait = [q.name for q in self.roads if q.raised]
                 if wait:
@@ -249,7 +250,7 @@ class Saving:
                 if r["skipped"]:
                     road_msg += " Without a mesh (no template or outside the map): " + ", ".join(r["skipped"]) + "."
             if junc_work:
-                road_msg += f" Junctions: {junctions.export(lv, self.junctions, shapes, self.look, bk)}."
+                road_msg += f" Junctions: {junctions.export(played(lv), self.junctions, shapes, self.look, bk)}."
         if "fields" in parts:
             lv.dirty.discard("fields_hook")
         if fields.hook_missing(lv):
@@ -262,7 +263,7 @@ class Saving:
             self._road_sync()
             self.road_lag = False
         if "fields" in parts and (self.fields_dirty or self.field_lag or "height" in D and "terrain" in parts and has_fields):
-            r = fields.export(lv, self.fields, self.crops, bk)
+            r = fields.export(played(lv), self.fields, self.crops, bk)
             self.fields_dirty = self.field_lag = False
             msg += f" Fields: {r['count']} objects from {r['clumps']} clumps ({r['bytes'] / 1e6:.1f} MB)."
         notes = archives.pack(lv, bk)

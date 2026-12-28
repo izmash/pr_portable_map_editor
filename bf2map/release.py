@@ -15,7 +15,7 @@ from pathlib import Path
 from . import archives, staticmesh as sm
 from .level import Level
 
-TOPS = re.compile(r"^(?:ai|aipathfinding|envmaps|gamemodes|overgrowth|hud|roads|water|sky|effects|(?:colormaps|detailmaps|lowdetailmaps|lightmaps)(?:_\w+)?)$")
+TOPS = re.compile(r"^(?:ai|aipathfinding|envmaps|gamemodes|overgrowth|hud|roads|water|sky|effects|(?:colormaps|detailmaps|lowdetailmaps|lightmaps)(?:_\w+)?|legacy)$")
 SERVER = {"con", "raw", "mat", "emi", "ai", "ahm", "clb", "qtr", "json", "tweak", "inc"}
 CLIENT = {"dds", "tga", "tai", "mesh", "cfg", "dat", "ogg", "wav"}
 CLIENT_RAW = re.compile(r"^(?:terraindata\w*|undergrowth)\.raw$")

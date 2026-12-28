@@ -119,4 +119,4 @@ before = {f.name: f.stat().st_size for f in (lvl / "Roads").glob("junction_*")}
 print("save:", w.save(), "|", w.statusBar().currentMessage(), "| shape", re.search(rb"shape (\d+)", con.read_bytes())[1].decode(), "| meshes", len(before), len(list((lvl / "Roads").glob("junction_*"))),
       "smaller:", sum((lvl / "Roads" / n).exists() and (lvl / "Roads" / n).stat().st_size < s for n, s in before.items()), "| to save again:", w.dirty)
 print("OK")
-w.close()
+w._confirm_leave = lambda: True; w.close()

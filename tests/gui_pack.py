@@ -31,4 +31,4 @@ assert (L / "Init.con").exists() and not w.dirty
 D.grab().save(str(out / "k2.png")); assert not asked; S.close()
 if len(sys.argv) > 3:                       # again, over the old one
     D.sizes = None; D.pack(); wait(lambda: D.sizes, 150); assert len(asked) == 1 and list((out / "backups" / L.name).glob("packed_*/server.zip"))
-print("OK"); D.close(); w.close()
+print("OK"); D.close(); w._confirm_leave = lambda: True; w.close()

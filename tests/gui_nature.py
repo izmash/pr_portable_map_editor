@@ -269,4 +269,4 @@ for i in range(60):
     V.repaint()
     q.processEvents()
 print("klatki/s z drzewami:", round(60 / (time.perf_counter() - t0)))
-w.close()
+w._confirm_leave = lambda: True; w.close()

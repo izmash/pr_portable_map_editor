@@ -72,4 +72,4 @@ r = G.load(w.lv); print([(a, b) for a, b in zip(sorted(r.items, key=lambda i: i.
 t = (L / "GameModes/gpm_skirmish/16/GamePlayObjects.con").read_text("latin-1"); assert "skirmish16_mlyn" in t and "ru_jep_tigr" in t
 t = (L / "GameModes/gpm_cq/64/GamePlayObjects.con").read_text("latin-1"); assert "mlyn" not in t
 assert G.read_setup((L / "Init.con").read_text("latin-1")).faction[0] == "pl" and "gpm_skirmish" in next((L / "Info").glob("*.desc")).read_text("latin-1")
-print("OK"); w.close()
+print("OK"); w._confirm_leave = lambda: True; w.close()

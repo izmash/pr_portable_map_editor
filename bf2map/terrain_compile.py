@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .highres import coarse
 from .level import SECONDARY, SEC_COLOR_ORDER, Level
 
 VERSION, PATCH, V = 0x1001A, 128, 129
@@ -235,6 +236,7 @@ def _vec(text: str, key: str, default: tuple) -> tuple:
 
 def compile_terrain(lv: Level, progress=lambda f: None) -> bytes:
     """Contents of terraindata.raw for the level as it is in memory."""
+    lv = coarse(lv)                                 # the format has no room for more than 255 patches
     if lv.tiles * PATCH != lv.n - 1:
         raise ValueError("Only maps with 128 x 128 terrain patches can be compiled")
     g, p, name = Ground(lv), lv.path, lv.path.name

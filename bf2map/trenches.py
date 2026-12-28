@@ -136,7 +136,7 @@ def existing(objs, walls=False) -> dict[int, Piece]:
         if n in kit():
             out[i] = Piece(n, ob.rotation(o.yaw, o.pitch, o.roll), np.array(o.pos, float))
         elif walls and (b := W.base_name(o.name)):
-            R, s = ob.rotation(o.yaw, o.pitch, o.roll), W.part(b, 1.0)
+            R, s = ob.rotation(o.yaw, o.pitch, o.roll), W.part(b, 1.0, own=b not in W._W, whole=b not in W._W and any(s.whole and b in s.own for s in W.SETS.values()))
             out[i] = Piece(n, R, np.array(o.pos, float) + R[:, 1] * s.ground, s)
     return out
 

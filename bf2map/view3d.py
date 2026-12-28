@@ -25,6 +25,33 @@ def _is_up(code: int) -> bool:
     return sys.platform == "win32" and not ctypes.windll.user32.GetAsyncKeyState(code) & 0x8000
 
 
+FOV, WALK_FOV, FOV_RANGE = 60.0, 63.0, (30.0, 110.0)   # degrees from the bottom to the top of the view; a soldier's is worldFOV 1.1
+
+
+def patches(n: int, low: int = 0, eye=None) -> np.ndarray:
+    """Patches of 128 x 128 quads that cover n x n cells: (first column, first row, step, 0, steps of the neighbours: west, east, south, north).
+    With low, the side of the coarsest grid, those further from eye (in cells) take only every second or fourth vertex."""
+    m = n // 128
+    S = np.ones((m, m), np.int32)
+    if low:
+        k = n // low
+        S[:] = k
+        while k > 1:                                    # big patches near the eye are divided into four
+            z, x = (np.arange(0, m, k) * 128 for _ in range(2))
+            size = 128 * k
+            far = lambda a, e: np.maximum(np.maximum(a - e, e - a - size), 0)
+            d = np.hypot(np.hypot(far(x, eye[0])[None], far(z, eye[2])[:, None]), max(eye[1], 0))
+            on = np.kron(d < size * .75, np.ones((k, k), bool)) & (S == k)
+            k //= 2
+            S[on] = k
+    r, c = np.mgrid[0:m, 0:m]
+    first = (r % S == 0) & (c % S == 0)
+    r, c = r[first], c[first]
+    s = S[r, c]
+    P = np.pad(S, 1, constant_values=1)
+    return np.stack([c * 128, r * 128, s, s * 0, P[r + 1, c], P[r + 1, c + s + 1], P[r, c + 1], P[r + s + 1, c + 1]], 1).astype("i4")
+
+
 # of the detail layers in the preview: red, green, yellow, blue, purple, cyan, far apart so that they show through the ground
 LAYER_COLORS = np.array([[225, 45, 40], [60, 190, 60], [245, 205, 40], [50, 110, 240], [205, 70, 215], [40, 210, 215]], np.float32)
 
@@ -47,12 +74,18 @@ float sunlit(vec3 p, vec3 N){                          // 0 in the shadow, 1 in 
 }
 """
 _VS = """#version 330
-uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size; uniform float step_m; uniform int tiles;
+uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size; uniform float step_m;
 uniform vec2 origin; uniform float drop;
+in ivec4 node, side;                                   // first vertex and step of a patch, steps of its neighbours: west, east, south, north
 out vec3 wp;
+float H(ivec2 g){ return texelFetch(hmap, g, 0).r; }
 void main(){
-  ivec2 g = ivec2(gl_InstanceID % tiles, gl_InstanceID / tiles) * 128 + ivec2(gl_VertexID % 129, gl_VertexID / 129);
-  float h = texelFetch(hmap, g, 0).r;
+  ivec2 v = ivec2(gl_VertexID % 129, gl_VertexID / 129), g = node.xy + v * node.z;
+  int a = v.x == 0 ? side.x : v.x == 128 ? side.y : 1, b = v.y == 0 ? side.z : v.y == 128 ? side.w : 1;
+  float h;                                             // on the edge of a coarser patch the vertices lie on its lines, so there are no cracks
+  if (a > node.z) { int k = g.y / a * a; h = k == g.y ? H(g) : mix(H(ivec2(g.x, k)), H(ivec2(g.x, k + a)), float(g.y - k) / float(a)); }
+  else if (b > node.z) { int k = g.x / b * b; h = k == g.x ? H(g) : mix(H(ivec2(k, g.y)), H(ivec2(k + b, g.y)), float(g.x - k) / float(b)); }
+  else h = H(g);
   wp = vec3(origin.x + g.x * step_m - half_size, h - drop, origin.y + g.y * step_m - half_size);
   gl_Position = mvp * vec4(wp, 1);
 }"""
@@ -130,7 +163,7 @@ void main(){
   if (primary == 1 && grid == 1) {
     vec2 g = (wp.xz + half_size) / step_m; vec2 w = fwidth(g); vec2 e = abs(fract(g - 0.5) - 0.5) / w;
     c = mix(c, vec3(0), 0.35 * (1.0 - min(min(e.x, e.y), 1.0)) * clamp(1.0 - max(w.x, w.y) * 3.0, 0.0, 1.0));
-    vec2 b = g / 128.0; vec2 k = abs(fract(b - 0.5) - 0.5) / fwidth(b);
+    vec2 b = (wp.xz + half_size) / patch_m; vec2 k = abs(fract(b - 0.5) - 0.5) / fwidth(b);
     c = mix(c, vec3(1.0, 0.85, 0.2), 0.5 * (1.0 - min(min(k.x, k.y), 1.0)));
   }
   if (primary == 0 && far_brush == 1 && grid == 1) {
@@ -424,6 +457,9 @@ class View3D(water.WaterView, QOpenGLWidget):
     resize_brush = Signal(float)
     paced = Signal(float)
     walking = Signal(bool)
+    fov, walk_fov = FOV, WALK_FOV
+    _range = 0.0, 1.0                        # lowest and highest point of the map
+    far_least = 0.0                          # smallest radius of the brush outside the map
 
     def __init__(self):
         super().__init__()
@@ -880,7 +916,7 @@ class View3D(water.WaterView, QOpenGLWidget):
             self._sky_tex.pop(k).release()
         clouds = (d["clouds"] + [(None, 0.0)] * 2)[:2]
         P, (r, u, f) = self.sprog, axes or self._axes()
-        t = 1.0 if axes else math.tan(0.55 if self.soldier else math.radians(30))
+        t = 1.0 if axes else self.tan
         for k, v in (("right", r * t * (1.0 if axes else self.width() / max(self.height(), 1))), ("up", u * t), ("ahead", f), ("weight", [k[1] for k in clouds]), ("fade", d["fade"])):
             P[k].value = tuple(map(float, v))
         P["rot"].value = math.radians(d["rot"])
@@ -1026,7 +1062,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def _ray(self, pos) -> np.ndarray:
         r, u, f = self._axes()
-        t = math.tan(math.radians(30))
+        t = self.tan
         d = f + (2 * pos.x() / self.width() - 1) * t * self.width() / self.height() * r + (1 - 2 * pos.y() / self.height()) * t * u
         return d / np.linalg.norm(d)
 
@@ -1301,7 +1337,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         g = np.arange(129 * 129, dtype=np.uint32).reshape(129, 129)
         a, b, d, e = g[:-1, :-1], g[:-1, 1:], g[1:, :-1], g[1:, 1:]
         ib = c.buffer(np.stack([a, d, b, b, d, e], -1).tobytes())
-        self.patch = c.vertex_array(self.prog, [], index_buffer=ib, index_element_size=4)
+        self._patch_index, self._patches = ib, {}
         self.lbuf = c.buffer(reserve=12 * 4096, dynamic=True)
         self.lvao = c.vertex_array(self.lprog, [(self.lbuf, "3f", "pos")])
         self.tex, self.sec = {}, []
@@ -1317,6 +1353,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             t.release()
         self.tex, self.sec = {}, []
         n, k = lv.n, lv.color.shape[0]
+        self._range = float(lv.height.min()), float(lv.height.max())
 
         def height(a):
             t = c.texture((a.shape[1], a.shape[0]), 1, np.ascontiguousarray(a, np.float32).tobytes(), dtype="f4", alignment=4)
@@ -1357,6 +1394,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 self._upload_far(name, r0, r1, c0, c1)
             elif name == "height":
                 a = np.ascontiguousarray(self.lv.height[r0:r1, c0:c1])
+                if a.size:                              # looking through 16 million points for every picture would take too long
+                    self._range = min(self._range[0], float(a.min())), max(self._range[1], float(a.max()))
                 self.tex["height"].write(a.tobytes(), viewport=(c0, r0, c1 - c0, r1 - r0), alignment=4)
             elif name == "color":
                 a = np.ascontiguousarray(self.lv.color[r0:r1, c0:c1])
@@ -1474,13 +1513,37 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         r = np.array([math.cos(y), 0.0, -math.sin(y)])
         return r, np.cross(f, r), f          # układ lewoskrętny jak w BF2
 
+    @property
+    def tan(self) -> float:
+        """Half of the height of the view one metre ahead."""
+        return math.tan(math.radians(self.walk_fov if self.soldier else self.fov) / 2)
+
+    def set_fov(self, fly: float, walk: float) -> None:
+        self.fov, self.walk_fov = (float(np.clip(v, *FOV_RANGE)) for v in (fly, walk))
+        self.update()
+
+    def _ground(self, n: int, low: int = 0) -> None:
+        """Draws n x n cells of the height map in use. low: side of the coarsest grid, for a map too fine to be drawn whole."""
+        key = (n, low, *(round(v / 8) for v in self.eye)) if low else (n, 0)
+        p = self._patches.get(low > 0 and "fine" or n)
+        if p is None:
+            buf = self.ctx.buffer(reserve=32 * max((n // 128) ** 2, 1), dynamic=True)
+            p = self._patches[low > 0 and "fine" or n] = [self.ctx.vertex_array(self.prog, [(buf, "4i 4i/i", "node", "side")], index_buffer=self._patch_index, index_element_size=4), buf, None, 0]
+        if p[2] != key:
+            y = float(self.lv.height_at(self.eye[0], self.eye[2])) if low else 0.0
+            a = patches(n, low, (self.eye + [self.lv.half, -y, self.lv.half]) / self.lv.scale if low else None)
+            p[1].orphan(max(a.nbytes, 32))
+            p[1].write(a.tobytes())
+            p[2:] = key, len(a)
+        p[0].render(moderngl.TRIANGLES, instances=p[3])
+
     def _mvp(self) -> np.ndarray:
         r, u, f = self._axes()
         v = np.eye(4)
         v[0, :3], v[1, :3], v[2, :3] = r, u, -f
         v[:3, 3] = -v[:3, :3] @ self.eye
         up = self.eye[1] - float(self.lv.height_at(self.eye[0], self.eye[2])) if self.lv else 100.0
-        near, far, t = min(max(abs(up) / 15, 0.08), 1.0), 30000.0, 1 / math.tan((1.1 if self.soldier else math.radians(60)) / 2)      # 1.1: worldFOV żołnierza
+        near, far, t = min(max(abs(up) / 15, 0.08), 1.0), 30000.0, 1 / self.tan
         p = np.zeros((4, 4))
         p[0, 0], p[1, 1] = t * self.height() / max(self.width(), 1), t
         p[2, 2], p[2, 3], p[3, 2] = (far + near) / (near - far), 2 * far * near / (near - far), -1
@@ -1568,14 +1631,13 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         P["mvp"].write(mvp)
         P["hmap"].value, P["half_size"].value = 0, lv.half
         self.tex["height"].use(0)
-        t = (lv.n - 1) // 128
-        P["step_m"].value, P["tiles"].value, P["origin"].value, P["primary"].value, P["drop"].value = lv.scale, t, (0.0, 0.0), 1, 0.0
-        self.patch.render(moderngl.TRIANGLES, instances=t * t)
+        P["step_m"].value, P["origin"].value, P["primary"].value, P["drop"].value = lv.scale, (0.0, 0.0), 1, 0.0
+        self._ground(lv.n - 1, max(lv.low_n - 1, 0))
         P["primary"].value, P["drop"].value = 0, 0.3
         for h, _, _, (x, z), k in self.sec:
             h.use(0)
-            P["origin"].value, P["tiles"].value, P["step_m"].value = (x * lv.world, z * lv.world), k // 128, lv.world / k
-            self.patch.render(moderngl.TRIANGLES, instances=(k // 128) ** 2)
+            P["origin"].value, P["step_m"].value = (x * lv.world, z * lv.world), lv.world / k
+            self._ground(k)
         self.tex["height"].use(0)
         C["mvp"].write(mvp)
         self._light(C)
@@ -1601,12 +1663,13 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
         P["mvp"].write(mvp)
         u("hmap", 0), u("cmap", 1), u("lmap", 2), u("half_size", lv.half), u("mode", self.mode)
-        u("hrange", (float(lv.height.min()), float(lv.height.max()))), u("eye", tuple(map(float, self.eye)))
+        u("hrange", self._range), u("eye", tuple(map(float, self.eye)))
         self._light(P)
         u("grid", int(self.grid)), u("hard", self.brush_hard)
         cur = self.cursor3d
         u("show_brush", int(self.brush_visible and cur is not None))
-        u("brush", (cur[0], cur[1], self.brush_radius) if cur else (0.0, 0.0, 1.0))
+        size = max(self.brush_radius, self.far_least if cur and max(map(abs, cur)) > lv.half else 0.0)
+        u("brush", (cur[0], cur[1], size) if cur else (0.0, 0.0, 1.0))
         tip = self.brush_tip
         if tip and self._tip_tex[0] is not tip.shape:
             if self._tip_tex[1]:
@@ -1645,14 +1708,13 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.gtex:
             self.gtex.use(6)
             u("pal", [tuple(map(float, v)) for v in self.palette])
-        t = (lv.n - 1) // 128
-        u("step_m", lv.scale), u("tiles", t), u("origin", (0.0, 0.0)), u("primary", 1), u("drop", 0.0)
-        self.patch.render(moderngl.TRIANGLES, instances=t * t)
+        u("step_m", lv.scale), u("origin", (0.0, 0.0)), u("primary", 1), u("drop", 0.0)
+        self._ground(lv.n - 1, max(lv.low_n - 1, 0))
         u("primary", 0), u("drop", 0.3)
         for h, col, part, (x, z), k in self.sec:
             h.use(0), col.use(1), part.use(8)
-            u("origin", (x * lv.world, z * lv.world)), u("tiles", k // 128), u("step_m", lv.world / k)
-            self.patch.render(moderngl.TRIANGLES, instances=(k // 128) ** 2)
+            u("origin", (x * lv.world, z * lv.world)), u("step_m", lv.world / k)
+            self._ground(k)
         self.tex["height"].use(0)
         self._draw_roads(mvp)
         self.tex["height"].use(0)
@@ -1910,7 +1972,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if lv is None:
             return None
         r, u, f = self._axes()
-        t = math.tan(math.radians(30))
+        t = self.tan
         sx = (2 * pos.x() / self.width() - 1) * t * self.width() / self.height()
         sy = (1 - 2 * pos.y() / self.height()) * t
         d = f + sx * r + sy * u

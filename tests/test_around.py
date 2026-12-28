@@ -155,3 +155,30 @@ def test_untouched_map_is_not_changed(name):
     if f.exists():
         a = dds.read(f)[..., :3]
         assert a.shape[0] != 512 or (lv.sec_color[1024:, :512] == a).all()
+
+
+@pytest.mark.parametrize("n, scale, radius", ((1025, 2, 1), (1025, 2, 5), (1025, 4, 2), (1025, 4, 15), (2049, 1, 3)))
+def test_a_small_brush_shapes_the_coarse_surroundings(n, scale, radius):
+    lv = level.blank("x", n, scale, 50)
+    rng = np.random.default_rng(5)
+    for x, z in lv.half + rng.uniform(40, 400, (8, 2)):                 # wherever it lands between the points
+        st = edit.Stroke(lv)
+        for _ in range(30):
+            around.sculpt(st, "raise", x, z, radius, 6, .3)
+        assert (around.heights(lv) > 50.05).sum() >= 3
+        hist = edit.History()
+        hist.push(st)
+        hist.undo().apply(True)
+        assert (around.heights(lv) == 50).all()
+
+
+def test_a_ramp_outside_the_map():
+    lv = level.blank("x", 1025, 2, 50)
+    H = lv.half
+    st = edit.Stroke(lv)
+    around.ramp(st, (H + 50, 0), (H + 250, 0), 20, .5, (50, 90))
+    x = np.array([H + 50, H + 150, H + 250])
+    assert np.allclose(around.ground_at(lv, x, 0 * x), (50, 70, 90), atol=1.5) and (lv.height == 50).all() and "secondary" in lv.dirty
+    st = edit.Stroke(lv)
+    around.ramp(st, (H - 100, 300), (H + 100, 300), 20, .5, (50, 60))       # its part on the map belongs to the other grid
+    assert abs(float(around.ground_at(lv, H + 60, 300)) - 58) < 1.5 and around.heights(lv)[:, 2 * 256][300 // 8 + 128 + 256] == 50

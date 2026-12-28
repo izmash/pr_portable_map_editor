@@ -62,4 +62,4 @@ for _ in range(3): w._undo(True)
 assert (lv.height == A0).all() and T.objs == first, "undo"
 for _ in range(3): w._undo(False)
 n = len(T.objs); assert w.save() and not w.dirty; lv2 = A.level.load(L); assert len(O.load(lv2)[1]) == n and n > len(first)
-key(Qt.Key_Escape); print("OK"); w.close()
+key(Qt.Key_Escape); print("OK"); w._confirm_leave = lambda: True; w.close()

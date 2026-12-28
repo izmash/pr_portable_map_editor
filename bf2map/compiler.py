@@ -17,6 +17,7 @@ import numpy as np
 
 from . import dds, plant_atlas
 from .grass import squares
+from .highres import coarse
 from .level import _CH, Backup, Level, _read, _resize
 from .overgrowth_compile import Forest, collision
 from .terrain_compile import _vec, compile_terrain
@@ -225,8 +226,9 @@ def run(lv: Level, growth: dict, meshes, mod: Path, bk: Backup, only: dict[str, 
                     if missing:
                         notes.append("Overgrowth atlas without: " + ", ".join(missing) + ".")
                 step(.4)
-                trees = Forest().patches(lv.over, lv.scale * lv.n / len(lv.over), g, meshes, lv.even)
-                put("Overgrowth/OvergrowthCollision.con", crlf(collision(trees, lv.height, lv.scale)))
+                trees = Forest().patches(lv.over, lv.plant_step(len(lv.over)), g, meshes, lv.even)
+                low = coarse(lv)
+                put("Overgrowth/OvergrowthCollision.con", crlf(collision(trees, low.height, low.scale)))
                 if not (p / "Overgrowth" / "OvergrowthShadowmap.raw").exists():
                     put("Overgrowth/OvergrowthShadowmap.raw", b"\xff" * lv.over.size)
             else:

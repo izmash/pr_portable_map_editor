@@ -43,4 +43,4 @@ if len(T.s) != n0: w._undo(True)
 T.background(); assert T.s[-1].pos is None
 want = T.s; assert w.dirty and w.save() and not w.dirty; print(w.statusBar().currentMessage()); t, r = sd.load(w.lv); assert sorted(r, key=str) == sorted(want, key=str)
 w._undo(True); assert w.dirty; w._undo(False); assert not w.dirty
-print("OK"); w.close()
+print("OK"); w._confirm_leave = lambda: True; w.close()

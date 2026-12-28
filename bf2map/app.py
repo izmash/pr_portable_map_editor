@@ -24,9 +24,10 @@ from PySide6.QtWidgets import (
     QMainWindow, QMenu, QMessageBox, QProgressDialog, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QVBoxLayout, QWidget)
 
-from . import archives, around, compiler, dds, digging, edit, fields, geo, grass, growth, junctions, keys, level, osm, roads, updates
+from . import archives, around, compiler, dds, digging, edit, fields, geo, grass, growth, highres, junctions, keys, level, osm, roads, updates
 from .overgrowth_compile import Forest
 from .ui_game import GameTools
+from .ui_grid import SIZE_TIP, SIZES, CameraDialog, GridDialog
 from .ui_map import MapTools
 from .ui_mech import MechTools
 from .ui_objects import ObjectTools
@@ -56,9 +57,6 @@ APP_ID = "izmash.bf2map"                                 # osobna pozycja na pas
 BACKUPS = ROOT / "backups"
 NAME = "PR Portable Map Editor"
 DEFAULT_MOD = Path(r"C:\Program Files (x86)\Project Reality\Project Reality BF2\mods\pr_repo")
-SIZES = [("512 × 512 m (2 m grid)", 257, 2), ("1024 × 1024 m (2 m grid)", 513, 2),
-         ("2048 × 2048 m (2 m grid)", 1025, 2), ("4096 × 4096 m (4 m grid)", 1025, 4),
-         ("1024 × 1024 m (1 m grid)", 1025, 1)]
 
 TOOLS = [("raise", "Raise / lower", "Left button raises, with Ctrl lowers."),
          ("smooth", "Smooth", "Removes bumps. Use it before placing a field."),
@@ -87,7 +85,7 @@ TOOLS = [("raise", "Raise / lower", "Left button raises, with Ctrl lowers."),
 SECTIONS = {"Terrain": ("raise", "smooth", "flatten", "noise", "ramp", "cut", "trench", "crater"), "Ground": ("layer", "color"),
             "Roads": ("road", "roadedit", "junction"), "Fields": ("poly", "field"), "Plants": ("over", "under"),
             "Objects": (), "Moving": (), "Gameplay": (), "Sounds": (), "Finish": ()}
-FAR = ("raise", "smooth", "flatten", "noise", "layer", "color")      # brushes that also work in the surroundings
+FAR = ("raise", "smooth", "flatten", "noise", "ramp", "layer", "color")      # brushes that also work in the surroundings
 ABOUT = {"Terrain": "heights, trenches, craters", "Ground": "ground detail and colour", "Roads": "roads and junctions", "Fields": "crops",
          "Plants": "trees and grass", "Objects": "buildings, fences, clutter", "Moving": "elevators, gates, buttons",
          "Gameplay": "flags, bases, vehicles, borders", "Sounds": "ambient sounds", "Finish": "sky, check, minimap, saving"}
@@ -183,7 +181,7 @@ class BlankDialog(QDialog):
         self.size = QComboBox()
         self.size.addItems([t for t, *_ in SIZES])
         self.size.setCurrentIndex(2)
-        f.addRow("Size", self.size)
+        f.addRow(beside(QLabel("Size"), SIZE_TIP), self.size)
         self.base = spin(50, 0, 2000, 1, 1, " m")
         self.base.setToolTip("Room below for valleys, rivers and trenches. Terrain cannot go below 0 m.")
         f.addRow("Terrain height", self.base)
@@ -262,7 +260,7 @@ class LocationDialog(QDialog):
         for t, *_ in SIZES:
             self.size.addItem(t)
         self.size.setCurrentIndex(2)
-        f.addRow("Size", self.size)
+        f.addRow(beside(QLabel("Size"), SIZE_TIP), self.size)
         self.auto = QCheckBox("Keep real height differences")
         self.auto.setChecked(not from_file)
         self.auto.setVisible(not from_file)
@@ -916,7 +914,7 @@ class MainWindow(QMainWindow, Saving):
     def whole_map(self) -> dict[str, list]:
         """Polecenia działające na całej mapie, według działów. Są w panelu, w menu Mapa i w wyszukiwarce."""
         O, S, M, D = self.ext[0], self.ext[2], self.ext[3], self.ext[4]
-        return {"Terrain": [("Height range and water level…", self.heights), ("Smooth the whole map", self.smooth_all),
+        return {"Terrain": [("Height range and water level…", self.heights), ("Heightmap resolution…", self.resolution), ("Smooth the whole map", self.smooth_all),
                             ("Smooth the surroundings", self.smooth_far), ("Fit the surroundings to the map edges", self.join_far)],
                 "Ground": [("Apply an image as ground colour…", self.import_image), ("Low detail texture (view from afar)…", self.low_detail)],
                 "Roads": [("Load roads from OpenStreetMap…", self.import_osm), ("Make missing junctions", self.all_junctions)],
@@ -1004,6 +1002,11 @@ class MainWindow(QMainWindow, Saving):
         a_grid = act(m, "Grid", lambda on: (setattr(self.view, "grid", on), self.view.update()), "G", "siatka", True)
         m.addSeparator()
         a_top = act(m, "Top view", self.view.top_view, "T", "gora")
+        act(m, "Field of view…", lambda: CameraDialog(self).exec())
+        try:
+            self.view.set_fov(*map(float, self.cfg["fov"]))
+        except (KeyError, TypeError, ValueError):
+            pass
         self.a_walk = act(m, "Walk as a soldier", self._walk_toggled, "C", "zolnierz", False)
         self.a_walk.setIconText("Soldier")
         self.view.walking.connect(self.a_walk.setChecked)
@@ -1118,8 +1121,8 @@ class MainWindow(QMainWindow, Saving):
         f.addRow(self.shape)
         f.addRow("Hardness", self.hard)
         self.far_on = QCheckBox("Also beyond the edge of the map")
-        self.far_on.setToolTip("The same brush shapes and paints the surroundings. Their grid is coarser and the game draws them\n"
-                               "without detail textures, only with the low detail texture.")
+        self.far_on.setToolTip("The same brush shapes and paints the surroundings. Their grid is coarser, so a small brush grows there\n"
+                               "to reach its points. The game draws them without detail textures, only with the low detail texture.")
         self.far_on.setChecked(self.cfg.get("beyond_edge", True))
         self.far_on.toggled.connect(self._far_changed)
         f.addRow(self.far_on)
@@ -1831,6 +1834,7 @@ class MainWindow(QMainWindow, Saving):
         ok = self.lv is not None and around.side(self.lv) > 0
         self.far_on.setEnabled(ok), self.far_all.setEnabled(ok)
         self.view.far = ok and self.tool in FAR and self.far_on.isChecked()
+        self.view.far_least = around.least(self.lv) if self.view.far and self.tool not in ("layer", "color") else 0.0
         if self.sender() is self.far_on:
             self.cfg["beyond_edge"] = self.far_on.isChecked()
             self._save_cfg()
@@ -2402,8 +2406,11 @@ class MainWindow(QMainWindow, Saving):
         if self.tool == "ramp":
             self.view.lines = []
             if self.view.cursor3d:
-                self._inv("height", edit.ramp(st, self.ramp_a, self.view.cursor3d, self.radius.value(),
-                                              self.hard.value() / 100))
+                a, b, r, h = self.ramp_a, self.view.cursor3d, self.radius.value(), self.hard.value() / 100
+                ends = [float(around.ground_at(self.lv, *p)) for p in (a, b)]
+                self._inv("height", edit.ramp(st, a, b, r, h, ends))
+                if self.view.far and any(around.reaches(self.lv, *p, r) for p in (a, b)):
+                    self._inv("sec_height", around.ramp(st, a, b, r, h, ends))
         if self.tool == "field":
             st.extra = {"fields": (self.before, self._snapshot())}
             self.fields_dirty = True
@@ -2451,7 +2458,7 @@ class MainWindow(QMainWindow, Saving):
     def _road_sync(self):
         """Zapamiętuje stan dróg i terenu zgodny z plikami."""
         self.road_disk = {r.name: r.copy() for r in self.roads}
-        self.h_saved = self.lv.height.copy()
+        self.h_saved = highres.played(self.lv).height.copy()
         self._junction_shapes()
         self.junc_disk = {j: self._shapes[j][0] if j in self._shapes else None for j in self.junctions}
 
@@ -3374,7 +3381,7 @@ class MainWindow(QMainWindow, Saving):
             k = max(int(np.hypot(*(b - a)) / 4), 1)
             out.append(a + (b - a) * (np.arange(k) / k)[:, None])
         q = np.concatenate(out + [P[-1:]])
-        return np.stack([q[:, 0], self.lv.height_at(q[:, 0], q[:, 1]) + 0.5, q[:, 1]], 1)
+        return np.stack([q[:, 0], around.ground_at(self.lv, q[:, 0], q[:, 1]) + 0.5, q[:, 1]], 1)
 
     def _poly_lines(self, p):
         pts = self.poly + ([p] if p else [])
@@ -3476,6 +3483,10 @@ class MainWindow(QMainWindow, Saving):
         if self.lv:
             r = self.lv.world * 2
             self._whole_height(lambda st: edit.sculpt(st, "smooth", 0, 0, r, 1, 0.95, dt=1))
+
+    def resolution(self):
+        if self.lv:
+            GridDialog(self).exec()
 
     def heights(self):
         if not self.lv:

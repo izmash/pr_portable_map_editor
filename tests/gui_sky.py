@@ -56,4 +56,4 @@ T.a_on.setChecked(True); V.face(sk.sun_angles(new[0])[0] + 25, 12); spin(.3); as
 assert w.save(); s = (L / "Sky.con").read_bytes().decode("latin-1"); assert [round(v, 1) for v in sk.sun_angles(s)] == [250.0, 35.0]
 img = V.from_above(1024, trees=False, objects=False); assert img is not None and img.std() > 1
 e = V.ctx.error; print("OpenGL:", e); assert e == "GL_NO_ERROR"
-print("OK"); w.close()
+print("OK"); w._confirm_leave = lambda: True; w.close()

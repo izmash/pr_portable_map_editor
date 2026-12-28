@@ -137,7 +137,7 @@ class Forest:
         """Trees for the 3D view, where the game puts them: model -> rows of x, z, angle in degrees, 0."""
         over, out = lv.over if over is None else over, {}
         with self.lock:
-            for _, _, trees in self.patches(over, lv.scale * lv.n / len(over), g, meshes, lv.even):
+            for _, _, trees in self.patches(over, lv.plant_step(len(over)), g, meshes, lv.even):
                 for t in trees:
                     out.setdefault(t[0].geo.lower(), []).append((t[1], t[2], t[3], 0.0))
         return {k: np.array(v, np.float32) for k, v in out.items()}

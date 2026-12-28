@@ -118,4 +118,4 @@ else:
     print("zapis:", w.save(), w.statusBar().currentMessage())
     b = level.load(lv.path)
     print("po wczytaniu:", len(roads.load_state(b)), b.geo, b.warnings)
-w.close()
+w._confirm_leave = lambda: True; w.close()

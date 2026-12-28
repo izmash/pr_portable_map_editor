@@ -3,14 +3,16 @@ from __future__ import annotations
 
 import math
 import time
+from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFormLayout, QLabel, QPushButton, QWidget
 
-from . import edit, trench_walls as tw, trenches as tr
+from . import edit, trench_own, trench_walls as tw, trenches as tr
 from .ext import Ext
 from .ui_shell import Fold
+from .ui_trench_own import OwnDialog
 
 YELLOW = (1, .8, .2, 1)
 KITS = {"izmash": "izmash_pack modules", **{k: s.label for k, s in tw.SETS.items()}}
@@ -24,6 +26,12 @@ class TrenchTools(Ext):
 
     def __init__(self, win):
         self.pts, self.plan, self.seed = [], None, 1
+        self.own, self.known = [], None                 # sets of the user, and the library they were looked up in
+        for d in win.cfg.get("trench_sets", []):
+            try:
+                self.own.append(trench_own.OwnSet.from_json(d))
+            except (KeyError, TypeError, ValueError):
+                continue
         super().__init__(win)
         self.timer = QTimer(win, singleShot=True, interval=25, timeout=self._preview)
 
@@ -39,6 +47,7 @@ class TrenchTools(Ext):
         self.kit.setCurrentIndex(max(self.kit.findData(self.win.cfg.get("trench_kit", "izmash")), 0))
         self.kit.currentIndexChanged.connect(self._kit)
         f.addRow("Set", self.kit)
+        f.addRow("", QPushButton("Own sets…", clicked=self.edit_own, toolTip="Make a set of trenches from any models of the mod"))
         self.style, self.front, self.first, self.last, self.season = boxes = [QComboBox() for _ in range(5)]
         for k, name in {False: "left of the line", True: "right of the line"}.items():
             self.front.addItem(name, k)
@@ -75,6 +84,41 @@ class TrenchTools(Ext):
         f.addRow(self.info)
         self._fill()
         return w
+
+    def file(self, name: str):
+        """The mesh of a model made of one part."""
+        p = self.objects.lib.parts(name.lower())
+        return Path(p[0][0]) if len(p) == 1 else None
+
+    def _own_sets(self, choose: str | None = None):
+        """Adds the user's sets to the list, once the library is loaded."""
+        self.known = self.objects.lib
+        bad = trench_own.register(self.own, self.file)
+        want = choose or self.win.cfg.get("trench_kit", "izmash")
+        self.kit.blockSignals(True)
+        while self.kit.count() > len(KITS):
+            self.kit.removeItem(self.kit.count() - 1)
+        for k, s in tw.SETS.items():
+            if k not in KITS:
+                self.kit.addItem(s.label, k)
+        self.kit.setCurrentIndex(max(self.kit.findData(want), 0))
+        self.kit.blockSignals(False)
+        self._fill()
+        if bad:
+            self.say("Own trench sets that cannot be used: " + "; ".join(bad))
+
+    def edit_own(self):
+        if self.objects.lib is None:
+            self.say("The object library is still loading")
+            return
+        d = OwnDialog(self, self.kit.currentData() or "")
+        if d.exec():
+            self.own = d.sets
+            self.win.cfg["trench_sets"] = [s.to_json() for s in self.own]
+            s = d.set()
+            self._own_sets(s.key if s else None)
+            self._kit()
+            self.win._save_cfg()
 
     def _fill(self):
         """Choices of the selected set."""
@@ -152,8 +196,10 @@ class TrenchTools(Ext):
         if lib is None:
             self.info.setText("The object library is still loading")
             return False
+        if self.known is not lib:
+            self._own_sets()
         k = self.kit.currentData()
-        if k in tw.SETS and tw.first_model(k) not in lib.templates:
+        if k in tw.SETS and tw.first_model(k) not in lib.templates and not tw.SETS[k].own:
             self.info.setText("The mod does not have this set ({0})".format(tw.first_model(k)))
             return False
         if k == "izmash" and "okop_prosty_8m" not in lib.templates:

@@ -68,4 +68,4 @@ t, r = me.load(lv); assert r == T.g and len(r.movers) == 4 and len(r.buttons) ==
 want = T.g; w.open_level(L); wait(lambda: w.lv is not lv and w.lv is not None); assert T.g == want and not w.dirty; cam(X + 9, Z, 17, 0, -14); shot("m5", True)
 if len(sys.argv) > 3:
     w.open_level(Path(sys.argv[3])); wait(lambda: w.lv.name == Path(sys.argv[3]).name); w._select_tool("mech"); T.b = "Triggerable_elevatorSwitch"; p = T.g.button(T.b).pos; V.yaw, V.pitch = 60, -10; V.eye = np.array(p) - V._axes()[2] * 9; V.update(); shot("v1"); assert len(T._playing()) > 4; T.play(); spin(1.2); shot("v2", True); T.stop(); assert not w.dirty
-print("OK"); w.close()
+print("OK"); w._confirm_leave = lambda: True; w.close()
