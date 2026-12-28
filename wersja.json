@@ -1,6 +1,25 @@
 {
  "historia": [
   {
+   "wersja": "2.11.0",
+   "pl": [
+    "Nowe mapy mają wysokość co metr: 2049 × 2049 punktów na 2 km i 4097 × 4097 na 4 km. Stare rozmiary zostały, z dopiskiem legacy.",
+    "Starsze mapy ulepszysz w Terrain > Heightmap resolution. Stara heightmapa zostaje w folderze legacy i to ją nadal czyta obecna gra, więc dokładniejszego terenu jeszcze w grze nie widać. Nie sprawdzano tego w grze ani w BF2Editorze, więc pracuj na kopii mapy.",
+    "Otoczenie mapy: małe pędzle trafiały między rzadkie punkty i nic nie robiły. Teraz powiększają się tam, żeby ich sięgnąć, a Even ramp też tam działa.",
+    "Okop z obiektów: Own sets… tworzy zestaw z dowolnych modeli moda.",
+    "View > Field of view: kąt widzenia kamery i żołnierza.",
+    "Nowa mapa z prawdziwego miejsca: suwak obrotu co 1° zamiast 45°."
+   ],
+   "en": [
+    "New maps have a height every metre: 2049 × 2049 points on 2 km and 4097 × 4097 on 4 km. The old sizes are still there, marked legacy.",
+    "Older maps can be upgraded in Terrain > Heightmap resolution. The old heightmap is kept in the folder legacy and the present game still reads that one, so the finer terrain does not show in the game yet. Not tested in the game or BF2Editor, so work on a copy of the map.",
+    "Surroundings of the map: small brushes used to miss their widely spaced points and did nothing. Now they grow there to reach them, and Even ramp works there too.",
+    "Trench from objects: Own sets… makes a set from any models of the mod.",
+    "View > Field of view: the angle of the flying camera and of the soldier.",
+    "New map from a real place: a rotation slider with steps of 1° instead of 45°."
+   ]
+  },
+  {
    "wersja": "2.10.0",
    "pl": [
     "Obiekty: Railway track układa proste, łuki, tory podwójne i zakończenia wzdłuż narysowanej linii i dopasowuje teren. Add to track wstawia rozjazdy, przejazdy i perony. Potrzebny jest folder railway z izmash_pack w modzie.",
