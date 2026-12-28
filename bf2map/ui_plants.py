@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 
 from . import grass, growth
+from .ui_roads import PictureBox
 
 SMALL, BIG = (44, 44), (260, 260)
 BACK = QColor(158, 172, 178)                                # jasne tło, bo rośliny są ciemne
@@ -19,7 +20,7 @@ def plant_key(kind: str, d: dict, level: str = "") -> tuple:
     if kind == "over":
         return "over", d.get("geometry", "").lower()
     own = min(max(grass._num(d.get("TerrainColorScale"), 1.0), 0.0), 1.0)
-    return "under", level, d.get("Mesh", ""), d.get("Texture", ""), d.get("CrossSize", "1 1"), own
+    return "under", level, d.get("Mesh", ""), d.get("Texture") or d.get("Mesh", ""), d.get("CrossSize", "1 1"), own
 
 
 def plant_name(key: tuple) -> str:
@@ -46,12 +47,31 @@ class PlantThumbs(QObject):
         self.win, self.done, self.size, self.want = win, {}, {}, {}
         self.meshes = growth.Meshes(win.mod / "objects")
         self.other: dict[str, grass.Grass] = {}
+        self._pairs = None
         self.timer = QTimer(self, interval=15, timeout=self._work)
 
     def forget_level(self):
         """Po otwarciu innej mapy tekstury traw mogą być inne."""
         self.done = {k: v for k, v in self.done.items() if not (k[0][0] == "under" and k[0][1] == "")}
         self.want.clear()
+
+    def fits(self, mesh: str, texture: str) -> bool:
+        """Some PR map uses this texture on this grid, or they have the same name."""
+        return texture.lower() == mesh.lower() or texture.lower() in self.pairs().get(mesh.lower(), ())
+
+    def usual(self, mesh: str) -> str:
+        """The texture that PR maps use most often with this grid, "" if there is none."""
+        have = {n.lower(): n for n in self.win.grass.textures()}
+        for t in [t for t, _ in self.pairs().get(mesh.lower(), grass.Counter()).most_common()] + [mesh.lower()]:
+            if t in have:
+                return have[t]
+        return ""
+
+    def pairs(self) -> dict:
+        if self._pairs is None:
+            levels = self.win.mod / "levels"
+            self._pairs = grass.pairs(m for _, m in growth.library(levels, "under")) if levels.is_dir() else {}
+        return self._pairs
 
     def _parts(self, key):
         if key[0] == "over":
@@ -151,3 +171,65 @@ class PlantThumbs(QObject):
             p.drawText(r, Qt.AlignCenter, "and {0} more".format(len(keys) - most + 1))
         p.end()
         return px
+
+
+CROSS = "(two crossed planes)"
+
+
+class GrassBox(PictureBox):
+    """Choice of the grid or the texture of one kind of grass. Every picture shows the plant as it would look after choosing."""
+
+    def __init__(self, what: str, value: str, plants: PlantThumbs, row: dict):
+        super().__init__()
+        self.what, self.row, self.other = what, row, None
+        for n in plants.win.grass.grids() if what == "Mesh" else plants.win.grass.textures():
+            self.addItem(n, n)
+        if what == "Mesh":
+            self.insertItem(0, CROSS, "")
+            self.setItemData(0, "Two upright planes through each other, with the whole texture on both", Qt.ToolTipRole)
+        i = next((i for i in range(self.count()) if self.itemData(i).lower() == value.lower()), -1)
+        if i < 0:                                           # from another mod or an older map: it stays until something else is chosen
+            i = 0
+            self.insertItem(0, f"{value}  (missing)" if value else "(named like the grid)", value)
+        elif value:
+            self.setItemText(i, value), self.setItemData(i, value)          # the map may write the name with other capitals
+        self.setCurrentIndex(i)
+        self.setSizeAdjustPolicy(self.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(12)
+        self.set_thumbs(plants)
+        self.was = value
+        self.activated.connect(self._chosen)
+
+    def value(self) -> str:
+        return self.currentData() or ""
+
+    def choose(self, value: str) -> None:
+        i = next((i for i in range(self.count()) if self.itemData(i).lower() == value.lower()), -1)
+        if i >= 0:
+            self.setCurrentIndex(i)
+            self.was = self.value()
+
+    def pair(self, i: int) -> tuple[str, str]:
+        """(grid, texture) after choosing item i."""
+        v = self.itemData(i) or ""
+        if self.what == "Texture":
+            return self.other.value() if self.other else "", v
+        t = self.other.value() if self.other else ""
+        return v, t if not v or self.thumbs.fits(v, t) else self.thumbs.usual(v) or t
+
+    def key(self, i: int):
+        mesh, tex = self.pair(i)
+        return plant_key("under", self.row | {"Mesh": mesh, "Texture": tex})
+
+    def label(self, i: int) -> str:
+        mesh, tex = self.pair(i)
+        h = self.thumbs.size.get(self.key(i))
+        return "  ·  ".join([mesh or CROSS, tex or mesh] + ([f"{h:.1f} m"] if h else []))
+
+    def _mark(self, *_):
+        """No picture on the closed list: the plant itself is shown beside its name."""
+
+    def _chosen(self, i: int):
+        if self.what == "Mesh" and self.other and self.value() != self.was:
+            self.other.choose(self.pair(i)[1])
+        self.was = self.value()

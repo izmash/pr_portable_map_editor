@@ -32,12 +32,13 @@ class SaveDialog(QDialog):
         super().__init__(win)
         self.setWindowTitle("Compile map" if compile_all else "Save selected parts")
         changed, waiting = win.changed(), compiler.waiting(win.lv) if not win.new_level else dict.fromkeys(compiler.PARTS)
+        later = {"textures"} if win.ground_later() and not compile_all else set()
         lay = QVBoxLayout(self)
         row = QHBoxLayout()
         lay.addLayout(row)
         self.boxes: dict[str, dict[str, QCheckBox]] = {}
         for title, table, on, note in (("Save", PARTS, set() if compile_all and not win.new_level else changed, "changed"),
-                                       ("Compile for the game", COMPILED, set(COMPILED) if compile_all else set(waiting), "needs compiling")):
+                                       ("Compile for the game", COMPILED, set(COMPILED) if compile_all else set(waiting) - later, "needs compiling")):
             g = QGroupBox(title)
             v = QVBoxLayout(g)
             B = self.boxes[title] = {}
@@ -58,7 +59,7 @@ class SaveDialog(QDialog):
         S, C = self.boxes.values()
         if not compile_all and win.cfg.get("compile", True):
             for k in {q for p, L in {"terrain": ("terrain", "overgrowth"), "textures": ("textures",), "overgrowth": ("overgrowth",), "undergrowth": ("undergrowth",)}.items()
-                      if p in changed for q in L}:
+                      if p in changed for q in L} - later:
                 C[k].setChecked(True)
         for k, need in (("terrain", ("terrain",)), ("textures", ("textures",)), ("overgrowth", ("terrain", "overgrowth")), ("undergrowth", ("undergrowth",))):
             def link(on, need=need):
@@ -106,6 +107,34 @@ class Saving:
                 out.add(n)
         return out
 
+    def ground_later(self) -> bool:
+        """The user paints the ground and does not want to wait for its textures after every save."""
+        return self.cfg.get("compile", True) and not self.cfg.get("compile_ground", True) and self.tool in self.sections["Ground"] and not self.new_level
+
+    def compile_ground_left(self) -> None:
+        """Compiles ground textures that saving left out. They are made from the saved files, so unsaved painting does not matter,
+        but changed layers do: those wait for the next save."""
+        lv = self.lv
+        if lv is None or self.new_level or "ground" in lv.dirty or not self.cfg.get("compile", True) or self.cfg.get("compile_ground", True):
+            return
+        todo = {k: v for k, v in compiler.waiting(lv).items() if k == "textures"}
+        if todo:
+            notes = self.compile(level.Backup(self.backups, lv.path), todo)
+            self.statusBar().showMessage("Compiled the ground textures for the game.")
+            if notes:
+                QMessageBox.information(self, "Compiling", "\n\n".join(notes))
+
+    def compile_ground(self) -> bool:
+        """Saves and compiles only the ground textures."""
+        if self.lv is None:
+            return False
+        if self.new_level:
+            return self.save(None, set(compiler.PARTS))
+        if "textures" not in self.changed() and "textures" not in compiler.waiting(self.lv):
+            self.statusBar().showMessage("The game already has the current ground textures.")
+            return True
+        return self.save({"textures"}, {"textures"})
+
     def save_as_parts(self, compile_all: bool = False) -> bool:
         if self.lv is None:
             return False
@@ -117,7 +146,7 @@ class Saving:
         lv = self.lv
         if lv is None:
             return False
-        parts = set(PARTS) if parts is None or self.new_level else set(parts)
+        parts, later = set(PARTS) if parts is None or self.new_level else set(parts), self.ground_later()      # a new map is compiled whole
         if "fields" in parts and self.fields_dirty and self._legacy() and not level.state_file(lv.path, fields.STATE_FILE).exists():
             n = self._legacy()
             if QMessageBox.question(self, "Merge fields?", (
@@ -136,7 +165,7 @@ class Saving:
         notes = []
         if comp is None:
             if self.cfg.get("compile", True):
-                notes = self.compile(bk, compiler.waiting(lv))
+                notes = self.compile(bk, {k: v for k, v in compiler.waiting(lv).items() if not later or k != "textures"})
         elif comp:
             left = compiler.waiting(lv)
             notes = self.compile(bk, {k: left.get(k, ["all"]) for k in comp})
@@ -145,6 +174,8 @@ class Saving:
         left = compiler.waiting(lv)
         if left:
             msg += " Not compiled yet: " + ", ".join(compiler.NAMES[k] for k in left) + "."
+            if comp is None and "textures" in left and later:
+                msg += " The textures will be compiled when you leave the Ground section."
         self.statusBar().showMessage(msg)
         if notes:
             QMessageBox.information(self, "Compiling", "\n\n".join(notes))

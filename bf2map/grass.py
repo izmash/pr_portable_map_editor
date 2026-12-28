@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import struct
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -100,6 +101,16 @@ def cross(w: float, h: float) -> np.ndarray:
     return np.array([[a, y, 0, u, v] for a, y, u, v in q] + [[0, y, a, u, v] for a, y, u, v in q], np.float32)
 
 
+def pairs(mats) -> dict[str, Counter]:
+    """How often sets of plants use each texture with each grid, names in small letters."""
+    out: dict[str, Counter] = {}
+    for m in mats:
+        for _, d in m.types:
+            if d.get("Mesh") and d.get("Texture"):
+                out.setdefault(d["Mesh"].lower(), Counter())[d["Texture"].lower()] += 1
+    return out
+
+
 class Grass:
     def __init__(self, game: Path):
         d = Path(game) / SUB
@@ -123,6 +134,20 @@ class Grass:
 
     def bind(self, lv: Level, growths: dict) -> "Bound":
         return Bound(self, lv, growths)
+
+    def _names(self, ending: str) -> list[str]:
+        """Names as in BF2Editor. A name that ends with a space cannot be written in Undergrowth.cfg."""
+        s = (f.stem for n, f in self.files.items() if n.endswith(ending))
+        return sorted((n for n in s if n == n.strip()), key=str.lower)
+
+    def grids(self) -> list[str]:
+        return self._names(".obj")
+
+    def textures(self) -> list[str]:
+        """Textures that can be compiled: the ones of BF2Editor and those in the atlas of the map."""
+        have = self._names(".dds")
+        low = {n.lower() for n in have}
+        return sorted(have + [n for n in self.atlas if n not in low], key=str.lower)
 
     # ---- zasoby
     def _compiled(self, mesh: str, tex: str) -> np.ndarray | None:

@@ -76,6 +76,19 @@ def test_low_variation_leaves_no_holes(tmp_path):
     assert holes[1] > .15 and holes[.5] < holes[1] / 2
 
 
+def test_choice_of_grids_and_textures(tmp_path):
+    d = tmp_path / grass.SUB
+    d.mkdir(parents=True)
+    for n in ("hexagon.obj", "ME_rock.obj", "Fern.dds", "fieldgrass.dds", "seaplant02 .dds", "test.tga"):
+        (d / n).touch()
+    T = grass.Grass(tmp_path)
+    assert T.grids() == ["hexagon", "ME_rock"] and T.textures() == ["Fern", "fieldgrass"]       # no name that ends with a space
+    T.atlas = {"fern": (), "own_grass": ()}
+    assert T.textures() == ["Fern", "fieldgrass", "own_grass"]                                  # also the ones only the map has
+    g = G.parse("under", CFG + CFG.replace("Texture x", "Texture X").replace("a 1", "b 2") + "Material c 3\n{\n Type t\n {\n Density 1\n }\n}\n")
+    assert grass.pairs(g.mats) == {"hexagon": {"x": 2}}
+
+
 @pytest.mark.skipif(not (LEVELS / "operation_fading_reach").exists(), reason="brak PR")
 def test_real_resources():
     from bf2map.level import Level

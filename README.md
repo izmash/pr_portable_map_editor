@@ -76,6 +76,8 @@ Controls are described in the program under F12.
 - **Ctrl+S** saves what has changed and compiles the files that depend on it. **File > Compile when saving** turns the second part off.
 - **Save selected parts** (Ctrl+Shift+S) saves only what you tick: terrain, terrain textures, roads, fields, overgrowth, undergrowth, objects,
   moving objects, gameplay, sky or sounds. The rest stays unsaved in the program.
+- **Ground > Compile them on every save** can be turned off while you paint. Saving is then faster, and the ground textures are compiled
+  when you go to another section, leave the map or press **Save and compile them now**. Until then the game shows the old ground.
 - **Compile map** (Ctrl+B) compiles everything again. A 2 km map takes about 15 seconds.
 
 | Compiled here | Files |
@@ -202,9 +204,11 @@ The 3D view shows the result. The minimap does not use this texture.
 
 - A set is a group of plants under one number, like a material in BF2Editor. Ready sets can be added from other PR maps,
   and **Edit plants** changes models, density and spacing. A map holds 15 sets.
+- **Grid** and **Texture** of grass are chosen from lists with pictures of the finished plant. They hold everything BF2Editor has, and textures
+  that only this map has. A new grid brings the texture PR maps use with it most often, unless yours is already used with it somewhere.
 - Every set shows pictures of its plants with their height. They also appear in the window with sets from other maps, in the plant table and in the model list.
-- The brush avoids roads, junctions and fields. It can be limited to a slope, a height or one detail layer,
-  and the button under the conditions does this for the whole map at once. Low hardness gives a scattered forest edge.
+- The brush avoids roads, junctions and fields. **Only in chosen places** limits it to a slope, a height or one detail layer,
+  and the button under the conditions fills all such places on the map at once. Low hardness gives a scattered forest edge.
 - **Even density, no empty spots**: the game divides the map into squares of about 200 m and tries random points in each, so a small
   or narrow wood gets only a part of its trees, sometimes none. Grass clumps are rounded down, so rare plants disappear. Turned on,
   the saved files make up for it: small woods get a few cells of a denser copy of their set (`<name>_fill`, visible only in BF2Editor),

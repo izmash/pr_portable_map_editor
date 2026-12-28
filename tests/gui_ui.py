@@ -17,7 +17,10 @@ w = A.MainWindow(); w.resize(1500, 900); w.show()
 def spin(s):
     t = time.time()
     while time.time() - t < s: q.processEvents(); time.sleep(.003)
-def key(k, mod=Qt.NoModifier, to=None): QTest.keyClick(to or w.view, k, mod); spin(.03)
+def key(k, mod=Qt.NoModifier, to=None):
+    if not w.isActiveWindow():                             # another program came to the front, and then shortcuts do not work
+        print("window was not active before key", k); w.activateWindow(); w.raise_(); spin(.3)
+    QTest.keyClick(to or w.view, k, mod); spin(.03)
 spin(.4); w.activateWindow(); spin(.2)
 # start: tylko ekran powitalny z ostatnią mapą
 assert w.start.isVisible() and not w.dock.isVisible() and not w.rail.isVisible() and not w.a_save.isEnabled() and w.recent() == [L]

@@ -113,6 +113,10 @@ class PictureBox(QComboBox):
     def key(self, i: int):
         return self.itemData(i)
 
+    def label(self, i: int) -> str:
+        """Text under the large picture."""
+        return self.thumbs.label(self.key(i)) if hasattr(self.thumbs, "label") else self.itemText(i)
+
     def redraw(self):
         """The pictures have changed, the items have not."""
         for i in range(self.count()):
@@ -146,7 +150,7 @@ class PictureBox(QComboBox):
             self.tip.hide()
             return
         self.tip_px.setPixmap(px)
-        self.tip_text.setText(self.thumbs.label(self.key(i)) if hasattr(self.thumbs, "label") else self.itemText(i))
+        self.tip_text.setText(self.label(i))
         self.tip.adjustSize()
         v, s = self.view(), self.screen().availableGeometry()
         row = v.visualRect(self.model().index(i, self.modelColumn(), self.rootModelIndex()))

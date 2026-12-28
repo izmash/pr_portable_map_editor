@@ -183,6 +183,51 @@ d.show()
 spin(0.2)
 d.grab().save(str(out / "11_rosliny.png"))
 d.close()
+# grid and texture of grass
+P = growth.Mat("test", 9, [("stone", {"Mesh": "smallrocks03", "Texture": "ME_genrock01", "Density": "0.01"}),
+                           ("blade", {"Mesh": "HEXAGON", "Texture": "own_missing", "Density": "0.2"}), ("planes", {"Texture": "cattails2", "CrossSize": "1 2"})])
+d = A.PlantsDialog(w, "under", P, [])
+got = [x for _, x in d.types()]
+assert all({k: x.get(k) for k in ("Mesh", "Texture", "CrossSize")} == {k: y.get(k) for k in ("Mesh", "Texture", "CrossSize")} for x, (_, y) in zip(got, P.types)), got
+mesh, tex = (d.table.cellWidget(0, c) for c in (1, 2))
+print("grids", mesh.count(), "textures", tex.count(), "| usual of smallrocks03:", w.plants.usual("smallrocks03"))
+assert mesh.count() > 40 and tex.count() > 60
+
+
+def pick(box, name):
+    i = box.findData(name)
+    assert i >= 0, name
+    box.setCurrentIndex(i)
+    box.activated.emit(i)
+
+
+pick(tex, "Rocks"), pick(mesh, "ME_genrock03")
+assert tex.value() == "Rocks"                               # PR maps use it with this grid too
+pick(mesh, "deadgrass")
+assert tex.value() == "deadgrass", tex.value()              # a picture of rocks does not suit grass
+pick(tex, "fieldgrass"), pick(mesh, "hexagon")
+assert tex.value() == "fieldgrass" and d.types()[0][1]["Mesh"] == "hexagon"
+pick(mesh, "")
+assert "Mesh" not in d.types()[0][1] and d.types()[0][1]["Texture"] == "fieldgrass"
+pick(mesh, "thistle")
+d.add()
+assert d.types()[-1][1]["Mesh"] == "hexagon" and d.types()[-1][1]["Texture"] == "grass_mix3"
+d.show()
+for box, n in ((mesh, "grid"), (tex, "texture")):
+    box.showPopup()
+    box.view().setCurrentIndex(box.model().index(20, 0))
+    box.highlighted.emit(20)
+    t0 = time.time()
+    while (w.plants.want or time.time() - t0 < .5) and time.time() - t0 < 15:
+        spin(.05)
+    assert not w.plants.want
+    box.highlighted.emit(20)
+    spin(.2)
+    box.view().window().grab().save(str(out / f"11_{n}_list.png")), box.tip.grab().save(str(out / f"11_{n}_big.png"))
+    print(n, box.tip_text.text())
+    box.hidePopup()
+d.grab().save(str(out / "11_grass_plants.png"))
+d.close()
 d = A.LibraryDialog(w, "under", growth.library(w.mod / "levels", "under"))
 d.show()
 spin(0.2)

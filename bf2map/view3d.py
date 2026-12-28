@@ -1229,7 +1229,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                     v = np.asarray(self.grass_source.mesh(d), np.float32)
                     y = v[:, 1] - v[:, 1].min()
                     vb = c.buffer(np.ascontiguousarray(np.column_stack([v, y / max(float(y.max()), 1e-6)]), np.float32).tobytes())
-                    ins, t = c.buffer(reserve=28, dynamic=True), self._holed(self.grass_source.image(d.get("Texture", "")), LEAF_REF)
+                    ins, t = c.buffer(reserve=28, dynamic=True), self._holed(self.grass_source.image(d.get("Texture") or d.get("Mesh", "")), LEAF_REF)
                     t.repeat_x = t.repeat_y = False
                     self._grass[k] = [c.vertex_array(self.gprog, [(vb, "3f 2f 1f", "pos", "uv", "bend"), (ins, "4f 3f/i", "inst", "more")]), ins, t, 0]
                 b = np.ascontiguousarray(np.concatenate(rows), np.float32)

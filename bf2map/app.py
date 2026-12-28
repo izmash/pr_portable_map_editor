@@ -31,7 +31,7 @@ from .ui_map import MapTools
 from .ui_mech import MechTools
 from .ui_objects import ObjectTools
 from .ui_sky import SkyTools
-from .ui_plants import PlantThumbs, plant_key, plant_keys
+from .ui_plants import GrassBox, PlantThumbs, plant_key, plant_keys
 from .ui_place import PlaceFit, Sources
 from .ui_preview import AreaPreview
 from .ui_roads import BIG, PictureBox, RoadBox, Thumbs
@@ -718,6 +718,7 @@ class PlantsDialog(QDialog):
         self.table.setHorizontalHeaderLabels(["Name"] + [growth.LABELS[k] for k in self.keys])
         self.extra = [{k: v for k, v in d.items() if k not in self.keys} for _, d in mat.types]
         self.names = names
+        self.no_wheel = NoWheel(self)
         for n, d in mat.types:
             self.row(n, d)
         self.table.setIconSize(QSize(64, 64))
@@ -726,6 +727,8 @@ class PlantsDialog(QDialog):
         self.table.setColumnWidth(0, 210)
         if kind == "over":
             self.table.setColumnWidth(1, 270)
+        else:
+            self.table.setColumnWidth(1, 180), self.table.setColumnWidth(2, 180)
         self.table.itemChanged.connect(self.pictures)
         self.plants.ready.connect(self.pictures)
         self.pictures()
@@ -737,6 +740,11 @@ class PlantsDialog(QDialog):
         lay.addLayout(r)
         if kind == "over":
             lay.addWidget(QLabel("Density 1 is approx. 10 plants per hectare. Distances are measured in model radii."))
+        else:
+            q = QLabel("Grid is the shape of a clump and Texture the picture on it. Both come from BF2Editor. A new grid also brings the texture "
+                       "that PR maps use with it, if yours was not made for that shape. You can change it afterwards."
+                       if parent.grass.files else "BF2Editor was not found in this game folder, so there are no grids to choose from.", objectName="hint", wordWrap=True)
+            lay.addWidget(q)
         lay.addWidget(buttons(self, "Apply"))
 
     def row(self, name, d):
@@ -744,8 +752,15 @@ class PlantsDialog(QDialog):
         self.table.insertRow(i)
         self.table.setItem(i, 0, QTableWidgetItem(name))
         for c, k in enumerate(self.keys, 1):
-            v = d.get(k, growth.KEYS[self.kind][k])
-            if k == "geometry":
+            v = d.get(k, "" if k in ("Mesh", "Texture") else growth.KEYS[self.kind][k])
+            if k in ("Mesh", "Texture"):
+                w = GrassBox(k, v, self.plants, d)
+                self.table.setCellWidget(i, c, w)
+                if k == "Texture":
+                    w.other = self.table.cellWidget(i, self.keys.index("Mesh") + 1)
+                    w.other.other = w
+                w.currentIndexChanged.connect(self.pictures)
+            elif k == "geometry":
                 w = PictureBox()
                 w.setEditable(True)
                 w.setIconSize(QSize(32, 32))
@@ -758,6 +773,11 @@ class PlantsDialog(QDialog):
                 self.table.setCellWidget(i, c, w)
             else:
                 self.table.setItem(i, c, QTableWidgetItem(v))
+        self.no_wheel.cover(self.table)
+
+    def _text(self, r: int, c: int) -> str:
+        w, it = self.table.cellWidget(r, c), self.table.item(r, c)
+        return w.value() if isinstance(w, GrassBox) else w.currentText() if w else it.text() if it else ""
 
     def pictures(self, *_):
         """Obrazek rośliny przy jej nazwie, także po zmianie modelu albo tekstury."""
@@ -765,8 +785,7 @@ class PlantsDialog(QDialog):
         for r in range(self.table.rowCount()):
             d = dict(self.extra[r]) if r < len(self.extra) else {}
             for c, k in enumerate(self.keys, 1):
-                w, it = self.table.cellWidget(r, c), self.table.item(r, c)
-                d[k] = w.currentText() if w else it.text() if it else ""
+                d[k] = self._text(r, c)
             px = self.plants.get(plant_key(self.kind, d), (64, 64))
             if px and self.table.item(r, 0):
                 self.table.item(r, 0).setIcon(QIcon(px))
@@ -777,7 +796,8 @@ class PlantsDialog(QDialog):
         while f"plant_{i}" in used:
             i += 1
         self.extra.append({})
-        self.row(f"plant_{i}", {"geometry": self.names[0] if self.names else ""} if self.kind == "over" else {})
+        self.row(f"plant_{i}", {"geometry": self.names[0] if self.names else ""} if self.kind == "over" else dict(growth.KEYS["under"]))
+        self.pictures()
 
     def remove(self):
         r = self.table.currentRow()
@@ -790,8 +810,9 @@ class PlantsDialog(QDialog):
         for r in range(self.table.rowCount()):
             d = {}
             for c, k in enumerate(self.keys, 1):
-                w = self.table.cellWidget(r, c)
-                d[k] = (w.currentText() if w else self.table.item(r, c).text()).strip() or growth.KEYS[self.kind][k]
+                v = self._text(r, c).strip()
+                if v or k not in ("Mesh", "Texture"):               # no grid means crossed planes
+                    d[k] = v or growth.KEYS[self.kind][k]
             name = re.sub(r"\W+", "_", self.table.item(r, 0).text().strip()) or f"plant_{r + 1}"
             out.append((name, d | self.extra[r]))
         return out
@@ -1153,15 +1174,23 @@ class MainWindow(QMainWindow, Saving):
         box = QWidget()
         self.where_box = Fold(self, "Only in chosen places", box)
         g = QGridLayout(box)
+        self.where_info = QLabel(wordWrap=True, objectName="hint")
+        g.addWidget(self.where_info, 5, 0, 1, 3)
         self.slope_on, self.height_on = QCheckBox("slope"), QCheckBox("height")
         self.slope = spin(25, 0, 90, 1, 0, "°"), spin(90, 0, 90, 1, 0, "°")
         self.hband = spin(0, 0, 8000, 1, 1, " m"), spin(100, 0, 8000, 1, 1, " m")
         for i, (c, (lo, hi)) in enumerate(((self.slope_on, self.slope), (self.height_on, self.hband))):
             g.addWidget(c, i, 0), g.addWidget(lo, i, 1), g.addWidget(hi, i, 2)
+        for t, L in (("Only ground this steep: 0° is flat, 45° a steep hill, 90° a wall.\nExample: from 25° to 90° paints only slopes, "
+                      "from 0° to 10° only flat ground.", (self.slope_on, *self.slope)),
+                     ("Only ground between these two heights, in metres.\nThe height under the cursor is shown at the bottom of the window.\n"
+                      "Example: a narrow range just above the water paints only the shore.", (self.height_on, *self.hband))):
+            for q in L:
+                q.setToolTip(t)
         self.everywhere = QPushButton("Apply to the whole map using these conditions", clicked=self.paint_all)
         self.on_layer = QComboBox()
-        self.on_layer.setToolTip("For plants: only where the selected detail dominates")
-        self.on_layer_label = QLabel("detail")
+        self.on_layer.setToolTip("Only where this painted detail is the strongest one, e.g. grass only on a meadow and not on rock.\n“any” turns this condition off.")
+        self.on_layer_label = QLabel("detail", toolTip=self.on_layer.toolTip())
         g.addWidget(self.on_layer_label, 2, 0), g.addWidget(self.on_layer, 2, 1, 1, 2)
         g.addWidget(self.everywhere, 3, 0, 1, 3)
         self.far_all = QPushButton("Apply to the surroundings", clicked=self.paint_far)
@@ -1437,6 +1466,18 @@ class MainWindow(QMainWindow, Saving):
         self.whole_boxes = {n: group("Whole map", A) for n, A in self.whole_map().items() if n != "Finish"}
         for b in self.whole_boxes.values():
             lay.addWidget(b)
+        self.ground_box = QGroupBox("Textures in the game")
+        v = QVBoxLayout(self.ground_box)
+        self.ground_auto = QCheckBox("Compile them on every save", checked=self.cfg.get("compile_ground", True))
+        self.ground_auto.setToolTip("The game does not read the painted ground itself, but textures compiled from it.\n"
+                                    "Turned off, saving in this section is faster, and the textures are compiled when you go to another section,\n"
+                                    "leave the map or press the button below. Until then the game shows the old ground.")
+        self.ground_auto.toggled.connect(lambda on: (self.cfg.update(compile_ground=on), self._save_cfg()))
+        self.ground_auto.setEnabled(self.a_compile.isChecked())
+        self.a_compile.toggled.connect(self.ground_auto.setEnabled)
+        v.addWidget(self.ground_auto)
+        v.addWidget(QPushButton("Save and compile them now", clicked=lambda: self.compile_ground()))
+        lay.addWidget(self.ground_box)
         lay.addStretch(1)
         sc = QScrollArea(widgetResizable=True, frameShape=QScrollArea.NoFrame)
         sc.setWidget(w)
@@ -1632,6 +1673,7 @@ class MainWindow(QMainWindow, Saving):
     # ---- ustawienia narzędzi ----
     def _select_tool(self, k):
         old, new = self.owner.get(self.tool), self.owner.get(k)
+        old_sec = next((n for n, v in self.sections.items() if self.tool in v), "")
         if old and old is not new:
             old.leave()
         self.tool, self.poly, self.ramp_a, self.road_pts, self.held = k, [], None, [], None
@@ -1673,6 +1715,15 @@ class MainWindow(QMainWindow, Saving):
             w.setVisible(far if w is self.far_on else k == "layer")
         self._far_changed()
         self._where_marked()
+        what = {"over": "trees", "under": "grass"}.get(k, "the detail")
+        self.where_info.setText(f"Limits where {what} may appear. The brush skips places that do not meet every ticked condition, and the button "
+                                f"above fills all places that meet them. With nothing ticked the brush paints everywhere.")
+        self.where_box.head.setToolTip(self.where_info.text().replace(". ", ".\n"))
+        self.everywhere.setToolTip(f"Puts {what} at once in every place on the map that meets the ticked conditions, without painting by hand.\n"
+                                   + ("Replaces other sets there, but keeps off roads and fields if that is turned on. " if k in ("over", "under") else "") + "Ctrl+Z takes it back.")
+        self.ground_box.setVisible(sec == "Ground")
+        if old_sec == "Ground" != sec:
+            QTimer.singleShot(0, lambda lv=self.lv: lv is self.lv and self.compile_ground_left())
         if k in self.dig_rows:
             for row in self.dig_rows.values():
                 for w in row:
@@ -1926,6 +1977,12 @@ class MainWindow(QMainWindow, Saving):
         w.start()
 
     def _confirm_leave(self) -> bool:
+        ok = self._ask_to_save()
+        if ok:
+            self.compile_ground_left()
+        return ok
+
+    def _ask_to_save(self) -> bool:
         if not self.dirty:
             return True
         b = QMessageBox(QMessageBox.Question, "Unsaved changes", "Save changes to map {0}?".format(self.lv.name),
