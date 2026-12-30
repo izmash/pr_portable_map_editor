@@ -1,6 +1,18 @@
 {
  "history": [
   {
+   "version": "2.12.0",
+   "changes": [
+    "Ground > Apply an image to the surroundings: your own picture of the whole area, or a texture that repeats, becomes the colour of the terrain around the map.",
+    "Live shadows (Shift+F8) are counted much like baked ones: soft edges of shadows, and less light beside walls, under roofs and in forests. The light in the 3D view now follows the formulas of the PR shaders.",
+    "Railway track can also use the tracks of the game (train_rail), so it works without izmash_pack. Add to track has their crossings and a Y turnout. Both sets join each other.",
+    "With the grid on, each tile shows the name of its files, e.g. tx05x02 on the map and tx_s2 around it.",
+    "View > Surrounding terrain (Shift+F6) hides the terrain around the map. The brush option is now called Affect surrounding terrain.",
+    "Plants sway as in PR by default. The waves of wind are now an experiment: View > Gusts of wind.",
+    "None of this was tested in the game or BF2Editor, so work on a copy of the map."
+   ]
+  },
+  {
    "version": "2.11.1",
    "changes": [
     "The surroundings now have the same 1 m grid as the map: each of the eight tiles has as many points as the map itself, with finer heights. In 2.11.0 they stayed on the old grid of 8 or 16 m.",
