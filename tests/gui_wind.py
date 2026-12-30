@@ -83,7 +83,7 @@ print("in the background: frames/s %.1f, loading %d, trees %s" % (f, V.loading, 
 assert f < 2
 V.isActiveWindow = lambda: True                          # somebody may be working on the computer during the test
 ui_ambient.QApplication = type("Q", (), {"activeWindow": staticmethod(lambda: w)})
-w.a_gusts.setChecked(False)                             # first as in the game
+assert not w.a_gusts.isChecked() and not V.gusts_on and w.sway_trees.isEnabled()      # as in PR until somebody turns the experiment on
 for on in (False, True):
     w.a_sway.setChecked(on)
     pause(.3)

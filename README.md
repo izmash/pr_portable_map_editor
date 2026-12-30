@@ -165,7 +165,13 @@ New maps are made this way, and older ones can be upgraded in **Terrain > Height
 The eight tiles around the playable area are shaped and painted with the same tools as the map.
 
 - **Raise / lower, Smooth, Flatten, Roughen, Even ramp, Paint detail** and **Paint colour** work across the edge of the map. Turn it off with
-  **Also beyond the edge of the map** under the brush. On old maps their points lie 8–16 m apart, so a small brush grows there to reach them, as its ring shows. The surroundings always take the height of the map at its edge, so no gap opens.
+  **Affect surrounding terrain** under the brush. On old maps their points lie 8–16 m apart, so a small brush grows there to reach them, as its ring shows. The surroundings always take the height of the map at its edge, so no gap opens.
+- **Ground > Apply an image to the surroundings** gives them their own colour: a picture of the whole area with the map in the middle, or a texture that
+  repeats every so many metres. A preview shows the result, the colours of the map can fade into it, and Ctrl+Z takes it back. One pixel covers 4 m on
+  a 2 km map. **Apply an image as ground colour** still changes only the map itself.
+- **View > Surrounding terrain** (Shift+F6) hides them. They stay in the map.
+- **Names of the tiles**: with the grid (G) each yellow square has its name in the north-western corner, e.g. `tx05x02` on the map and `tx_s2` around it.
+  The files in `Colormaps`, `Detailmaps` (with `_1` and `_2` added) and `Lightmaps` have the same names. The line at the bottom shows the tile under the cursor.
 - **Terrain > Smooth the surroundings** and **Fit the surroundings to the map edges** work on all of them at once.
 - **Ground > Only in chosen places > Apply to the surroundings** paints them by slope or height, e.g. rock on steep slopes.
 - The game draws no detail textures there. A painted layer leaves its colour and its **Seen from afar** type: smooth, slightly bumpy or rocky.
@@ -267,8 +273,8 @@ the terrain as in `Undergrowth.fx`. They stand where the game puts them:
 - **Bushes and trees placed as objects** move as in `RaShaderLeaf.fx`. Maps have no setting for them.
 - **Overgrowth** stands still in the game: that part of the shader is switched off for it. **Move overgrowth trees too** shows it moving in the
   preview only.
-- **Gusts of wind (preview only)** shows waves travelling over grass, crops and trees in the direction of the map's wind. The game does not look
-  like that, because its shaders do not know where a plant stands. **View > Gusts of wind** turns it off and shows the sway as in the game.
+- The preview moves plants as PR does. **View > Gusts of wind (experimental)** shows waves travelling over grass, crops and trees in the direction of the
+  map's wind instead. The game does not look like that, because its shaders do not know where a plant stands.
 - The preview then redraws about 30 times a second. **View > Sway in the wind** turns that off, and it also stops when another program is in front.
 
 ## Walking as a soldier (C)
@@ -362,9 +368,14 @@ barriers, hesco and others.
 
 ### Railway track
 
-Needs the `railway` folder of izmash_pack in `objects/staticobjects/izmash_pack` of the mod, and `railway_01_*.dds` in its `textures` folder.
+There are two sets with the same ends, so they can be joined:
 
-- Click the route, Enter lays the track. Single or double, curves of 150, 70 or 40 m. The modules bend only by fixed angles, so a corner may
+- **izmash_pack** (single or double) needs its `railway` folder in `objects/staticobjects/izmash_pack` of the mod, and `railway_01_*.dds` in its `textures` folder.
+- **From the game**: `train_rail_24`, `48`, `96` and the bends of 10° and 20° from `industry/ind_objects`, which are in the mod already. There are no
+  shorter pieces, buffer stops or signals, so the track keeps to your line less closely. **Add to track** has its crossings (`train_rail_crossing…`) and
+  the **Y turnout** (`trail_rail_shift`), which goes to a free end, because it splits evenly to both sides.
+
+- Click the route, Enter lays the track. Curves of 150, 70 or 40 m. The modules bend only by fixed angles, so a corner may
   pass a few metres away from your point; the yellow outline shows it before you lay anything.
 - The gradient is limited (2.5 % by default). The terrain gets embankments and cuttings under the track, Ctrl+Z takes back both.
 - **Start** and **End**: a buffer stop, a track that sinks into the ground, or an open end. Open ends are green points. Start at one to continue
@@ -467,10 +478,13 @@ outside this window too. After changing the sun bake the lightmaps again.
 
 ### Shadows (Shift+F8)
 
-- A quick preview of what the lightmaps will look like: the graphics card draws the shadows of terrain, buildings and trees live, from the
-  sun set for the map. They follow every change at once. It costs about 1 ms a frame, and nothing when turned off.
+- A preview of what the lightmaps will look like, counted live on the graphics card in the same way as baking does it, and with the light formulas of the
+  PR shaders. The sun throws shadows whose edges get softer the further away the thing that throws them. The sky lights a place the less, the less of it
+  can be seen from there, so it is darker beside walls, under roofs and in forests. After a change the light of the sky settles within half a second.
+- On Fading Reach the brightness of a pixel differs from the view with baked lightmaps by 1–2 % on average. Beyond about 700 m and in small gaps it differs more.
+- **View > Soft light of the sky with them** turns the second part off, for slow graphics cards.
 - Crops throw no shadows, only receive them. The same holds for baking, here and in BF2Editor or Blender.
-- Shadows are sharp near the camera and coarser up to about 700 m away. Reflected light and darker corners are not shown.
+- Leaves are not shaded, as in the game. Lamps show only after baking.
 - Nothing is saved: the game uses lightmaps, which are baked separately.
 
 ### Baking lightmaps

@@ -26,6 +26,7 @@ FS = """#version 330
 uniform sampler2D hmap; uniform float half_size, clear; uniform vec2 origin; uniform int plain, above;
 uniform sampler3D waves; uniform samplerCube env; uniform sampler2DArray sheets; uniform sampler2D bmap; uniform int sea; uniform vec4 water, shine; uniform vec4 flow; uniform float power;
 uniform vec3 sun_dir, fog_col, fog, eye; in vec3 wp, lm; flat in float sel; out vec4 frag;
+#define SEED gl_FragCoord.xy
 """ + "%s" + """void main(){
   vec3 q = vec3(wp.xz / vec2(29.13, 31.81) + flow.xy * flow.z, 0.0); q.z = flow.z * 10.0 + dot(q.xy, vec2(0.7, 1.13));
   vec3 N = normalize(texture(waves, q).rgb * 2.0 - 1.0), V = above == 1 ? vec3(0, 1, 0) : normalize(eye - wp);
@@ -115,7 +116,7 @@ class WaterView:
     def _water_start(self, shade: str) -> None:
         c = self.ctx
         self._wprog = P = c.program(vertex_shader=VS, fragment_shader=FS % shade)
-        P["near_map"].value, P["far_map"].value, P["sheets"].value, P["env"].value, P["waves"].value, P["hmap"].value, P["bmap"].value = 10, 11, 13, 1, 2, 0, 12
+        P["near_raw"].value, P["near_map"].value, P["far_map"].value, P["sheets"].value, P["env"].value, P["waves"].value, P["hmap"].value, P["bmap"].value = 16, 10, 11, 13, 1, 2, 0, 12
         V = np.zeros((4, 14), np.float32)
         V[:, :3], V[:, 12:] = [(-1, 0, -1), (1, 0, -1), (-1, 0, 1), (1, 0, 1)], -9
         self._sea_ins = c.buffer(ONE.tobytes(), dynamic=True)
@@ -228,7 +229,7 @@ class WaterView:
             lit = self._lights is not None and self._lights.ground is not None
             mirror.use(1)
             P["water"].value = *map(float, self.env["water"]), SEA
-            for h, (x, z) in ((self.tex["height"], (0, 0)), *((s[0], s[3]) for s in self.sec)):
+            for h, (x, z) in ((self.tex["height"], (0, 0)), *((s[0], s[3]) for s in self.sec if self.around_on)):
                 at = ONE.copy()
                 at[[0, 10]], at[[3, 7, 11]] = lv.half, (x * lv.world, lv.sea_level, z * lv.world)
                 self._sea_ins.write(at.tobytes())

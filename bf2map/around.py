@@ -218,6 +218,15 @@ def tile(i: int) -> tuple[int, int]:
     return z + 1, x + 1
 
 
+def tile_name(lv: Level, x: float, z: float) -> str:
+    """Name of the files with the ground at this place, without _1 and _2 of the Detailmaps."""
+    if max(abs(x), abs(z)) <= lv.half:
+        c, r = (int(np.clip((v + lv.half) / lv.world * lv.tiles, 0, lv.tiles - 1)) for v in (x, z))
+        return f"tx{c:02d}x{r:02d}"
+    k = tuple(int(np.clip(np.floor(v / lv.world + .5), -1, 1)) for v in (x, z))
+    return f"tx_s{SEC_COLOR_ORDER.index(k)}" if k in SEC_COLOR_ORDER else ""
+
+
 def changed(lv: Level) -> set[int]:
     """Numbers of the tiles with unsaved painting."""
     t = lv.dirty_tiles["sec_color"] | lv.dirty_tiles["sec_low"]
@@ -290,6 +299,39 @@ def paint_everywhere(st: edit.Stroke, mask=None, layer=None, texture=None, tint=
             _apply(st, r, r + PX, c, c + PX, a, layer, texture, tint)
             done += float(a.mean())
     return round(100 * done / 8)
+
+
+def picture(lv: Level, img: np.ndarray, metres: float | None = None) -> np.ndarray:
+    """Colours of the whole 3 x 3 area made from an image, row 0 in the south like the image. Without metres it is stretched over the area,
+    with them it is a texture repeated every so many metres, from the corner of the map."""
+    from PIL import Image
+    if metres is None:
+        return np.asarray(Image.fromarray(img).resize((3 * PX, 3 * PX), Image.LANCZOS))
+    k = metres / lv.world * PX
+    w, h = max(round(k), 1), max(round(k * img.shape[0] / img.shape[1]), 1)
+    t = np.asarray(Image.fromarray(img).resize((w, h), Image.BOX if w < img.shape[1] else Image.BICUBIC))
+    return t[np.ix_((np.arange(3 * PX) - PX) % h, (np.arange(3 * PX) - PX) % w)]
+
+
+def put_picture(st: edit.Stroke, a: np.ndarray, blend: float = 0.0) -> None:
+    """Gives the surroundings the colours of picture(). blend: metres from the edge of the map over which its own colours fade into them."""
+    lv, n = st.lv, 3 * PX
+    a = a.astype(np.float32)
+    if blend > 0:
+        s = lv.world / PX
+        p = (np.arange(n) + .5) * s - 1.5 * lv.world
+        q = np.clip(p, -lv.half, lv.half)                    # the nearest point of the map
+        d = np.hypot((p - q)[None], (p - q)[:, None])
+        i = np.clip(((q + lv.half) / lv.px).astype(int), 0, lv.color.shape[0] - 1)
+        k = np.clip(d / blend, 0, 1)
+        k = (k * k * (3 - 2 * k))[..., None]
+        a = lv.color[np.ix_(i, i)] * (1 - k) + a * k
+    out = a.round().clip(0, 255).astype(np.uint8)
+    for i in range(8):
+        r, c = (PX * v for v in tile(i))
+        st.touch("sec_color", r, r + PX, c, c + PX)
+        lv.sec_color[r:r + PX, c:c + PX] = out[r:r + PX, c:c + PX]
+        lv.mark_px("sec_color", r, r + PX, c, c + PX)
 
 
 def at(lv: Level, x: float, z: float) -> tuple[int, int]:

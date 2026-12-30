@@ -22,7 +22,7 @@ def wait(ok, s=60):
     assert ok(), "waiting"
 def spin(s): t = time.time(); wait(lambda: time.time() - t > s)
 def shot(name=None):
-    V.update(); spin(.3); i = V.grabFramebuffer()
+    V.update(); spin(.3); wait(lambda: not V.sky_left, 10); V.update(); spin(.1); i = V.grabFramebuffer()
     if name: i.save(str(out / name))
     i = i.convertToFormat(i.Format.Format_RGB888)
     return np.frombuffer(i.constBits(), np.uint8).reshape(i.height(), i.bytesPerLine())[:, :i.width() * 3].reshape(i.height(), i.width(), 3).astype(float)
@@ -39,7 +39,10 @@ S.a_on.setChecked(True); off = shot("s0.png"); a = cost()
 w.a_shade.trigger(); assert V.shadows_on and S.a_on.isChecked(); on = shot("s1.png"); b = cost(); d = off.mean(2) - on.mean(2)
 print("darker pixels", round(float((d > 8).mean()), 3), "brighter", round(float((d < -8).mean()), 4), "frame", round(a, 2), "->", round(b, 2), "ms", V.ctx.error)
 assert (d > 8).mean() > .03 and (d < -8).mean() < .002 and V.ctx.error == "GL_NO_ERROR"
-# drawn again only after a change
+# the light of the sky: darker beside walls and under trees, never brighter, and drawn again only after a change
+assert V._dome and V._dome[5] and not V.sky_left; V.sky_light = False; bare = shot("s4.png"); V.sky_light = True; full = shot(); d = bare.mean(2) - full.mean(2)
+print("darker where less sky is seen", round(float((d > 5).mean()), 3), "brighter", round(float((d < -5).mean()), 4)); assert (d > 5).mean() > .05 and (d < -5).mean() < .002 and np.abs(full - on).mean() < .5
+k = list(V._dome[2]); spin(.5); assert V._dome[2] == k and not V.sky_left; V._shade_new += 1; V.update(); spin(.05); assert V.sky_left > 0; shot(); assert all(a != b for a, b in zip(k, V._dome[2]))
 # crops only receive shadows: without them the picture of depth is the same
 def depth(): return [np.frombuffer(h[0].read(), np.uint8) for h in V._shade]
 V.makeCurrent(); a = depth(); V.doneCurrent(); keep, V._clump_data = V._clump_data, {}; assert sum(map(len, keep.values())) > 1000; V._shade_new += 1; shot()

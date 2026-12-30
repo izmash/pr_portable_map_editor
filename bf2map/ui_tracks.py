@@ -14,7 +14,7 @@ from .ui_shell import Tip, beside
 
 YELLOW = (1, .8, .2, 1)
 GREEN = (.35, 1, .45, 1)
-MISSING = ("The mod has no railway tracks. Copy the folder railway of izmash_pack to objects/staticobjects/izmash_pack in the mod, and the three files "
+MISSING = ("The mod has no railway tracks: neither train_rail_24 of the game nor izmash_pack. For the second one copy the folder railway of izmash_pack to objects/staticobjects/izmash_pack in the mod, and the three files "
            "railway_01_*.dds to its folder textures. Then restart the program.")
 
 
@@ -39,19 +39,25 @@ class TrackTools(Ext):
         self.box_draw = QGroupBox("Track")
         f = QFormLayout(self.box_draw)
         self.kind, self.radius, self.first, self.last, self.signal = (QComboBox() for _ in range(5))
-        for q, items, now in ((self.kind, {"single": "Single", "double": "Double"}, c.get("kind", o.kind)), (self.radius, tk.RADII, c.get("radius", o.radius)),
+        for q, items, now in ((self.kind, {"single": "Single", "double": "Double", "game": "Single, from the game"}, c.get("kind", o.kind)), (self.radius, tk.RADII, c.get("radius", o.radius)),
                               (self.first, tk.ENDS, o.start), (self.last, tk.ENDS, o.end), (self.signal, tk.SIGNALS, c.get("signal", ""))):
             for k, name in items.items():
                 q.addItem(name, k)
             q.setCurrentIndex(max(q.findData(now), 0))
             q.currentIndexChanged.connect(self._later)
+        for q in (self.kind, self.radius, self.first, self.last, self.signal):
+            q.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            q.setMinimumContentsLength(12)
         self.steep = spin(c.get("steep", o.steep), .5, 8, .5, 1, " %")
         self.stones = spin(c.get("stones", 0), 0, 1000, 50, 0, " m")
         self.stones.setSpecialValueText("none")
         self.every = spin(c.get("every", o.every), 50, 2000, 50, 0, " m")
         for q in (self.steep, self.stones, self.every):
             q.valueChanged.connect(self._later)
-        f.addRow("Tracks", self.kind)
+        self.kind.currentIndexChanged.connect(self._sets)
+        f.addRow("Tracks", beside(self.kind, "Single and double tracks come from izmash_pack and have short pieces, three kinds of curves, buffer stops and signals. The "
+                                             "tracks of the game (train_rail) are in every mod, but come only in 24, 48 and 96 m and in curves of 10° and 20°, so they "
+                                             "keep to your line less closely. Both have the same ends, so they can be joined."))
         f.addRow("Curves", beside(self.radius, "Tracks bend only in the radii and angles of the modules, so the track may pass a corner a few metres away from your "
                                                "point. The yellow outline shows where it goes. Where a corner has no room, a tighter curve is used."))
         f.addRow("Start", self.first)
@@ -90,8 +96,31 @@ class TrackTools(Ext):
         return self.win.ext[0]
 
     def options(self) -> tk.Options:
-        return tk.Options(self.kind.currentData(), self.radius.currentData(), self.first.currentData(), self.last.currentData(), self.steep.value(),
-                          self.stones.value(), self.signal.currentData(), self.every.value())
+        o = tk.Options(self.kind.currentData(), self.radius.currentData(), self.first.currentData(), self.last.currentData(), self.steep.value(),
+                       self.stones.value(), self.signal.currentData(), self.every.value())
+        if self.objects.lib is not None and tk.FIRST not in self.objects.lib.templates:
+            o.start = o.end = o.signal = ""
+            o.stones = 0
+        return o
+
+    def _sets(self, *_):
+        """Which tracks the mod has, and what makes sense for the chosen ones."""
+        lib = self.objects.lib
+        if lib is None:
+            return
+        pack, game = tk.FIRST in lib.templates, tk.FIRST_GAME in lib.templates
+        for k, on in (("single", pack), ("double", pack), ("game", game)):
+            i = self.kind.findData(k)
+            self.kind.model().item(i).setEnabled(on)
+            if not on and self.kind.currentIndex() == i and (pack or game):
+                self.kind.setCurrentIndex(self.kind.findData("game" if game else "single"))
+        self.radius.setEnabled(self.kind.currentData() != "game")
+        for q in (self.first, self.last, self.stones, self.signal, self.every):
+            q.setEnabled(pack)
+        for i in range(self.item.count()):
+            self.item.model().item(i).setEnabled(any(n in lib.templates for n in tk.ITEMS[self.item.itemText(i)]))
+        if not self.item.model().item(self.item.currentIndex()).isEnabled():
+            self.item.setCurrentIndex(next((i for i in range(self.item.count()) if self.item.model().item(i).isEnabled()), 0))
 
     def select(self, tool):
         self.box_draw.setVisible(tool == "objrail")
@@ -126,7 +155,8 @@ class TrackTools(Ext):
         if lib is None:
             self.info.setText("The object library is still loading")
             return False
-        if tk.FIRST not in lib.templates:
+        self._sets()
+        if tk.FIRST not in lib.templates and tk.FIRST_GAME not in lib.templates:
             self.info.setText(MISSING)
             return False
         if not self.pts:
@@ -137,7 +167,7 @@ class TrackTools(Ext):
     def _marks(self) -> list:
         """Green crosses at the free ends."""
         out = []
-        if self.lv is not None and self.tool == "objrail":
+        if self.lv is not None and (self.tool == "objrail" or self.tool == "objrailadd" and self.item.currentText().startswith("Y ")):
             for p, _, _, _, free in tk.sockets(tk.existing(self.objects.objs)):
                 if free:
                     out += [(np.array([p + (0, .4, 0), p + (0, 6, 0)]), GREEN, False), (np.array([p + a for a in ((-3, .5, 0), (0, .5, -3), (3, .5, 0), (0, .5, 3))]), GREEN, True)]
@@ -150,7 +180,7 @@ class TrackTools(Ext):
             self.timer.start()
 
     def _preview(self):
-        if not self.active or self.lv is None or self.objects.lib is None or tk.FIRST not in self.objects.lib.templates:
+        if not self.active or self.lv is None or self.objects.lib is None or not {tk.FIRST, tk.FIRST_GAME} & self.objects.lib.templates.keys():
             return
         t, p = time.perf_counter(), self.view.cursor3d
         if self.tool == "objrail":
@@ -158,7 +188,7 @@ class TrackTools(Ext):
             self.plan = tk.plan(self.lv, self.objects.objs, P, self.options()) if len(P) > 1 else None
         else:
             P, self.plan = [], None
-            q = tk.add(self.objects.objs, self.item.currentText(), p, self.flip, self.size.value()) if p else ""
+            q = tk.add(self.objects.objs, self.item.currentText(), p, self.flip, self.size.value(), self.objects.lib.templates) if p else ""
             if isinstance(q, str):
                 self.info.setText(q)
             else:
@@ -255,9 +285,9 @@ class TrackTools(Ext):
 
     def _add(self, x, z):
         k = self.item.currentText()
-        p = tk.add(self.objects.objs, k, (x, z), self.flip, self.size.value())
+        p = tk.add(self.objects.objs, k, (x, z), self.flip, self.size.value(), self.objects.lib.templates)
         if isinstance(p, str):
             self.info.setText(p)
             self.say(p)
             return
-        self._place(p, f"{k} added. Ctrl+Z undoes it." + (" Draw the branch from the green point with “Railway track”." if "Turnout" in k else ""))
+        self._place(p, f"{k} added. Ctrl+Z undoes it." + (" Draw the branch from the green point with “Railway track”." if "turnout" in k.lower() else ""))

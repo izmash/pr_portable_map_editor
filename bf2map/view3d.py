@@ -7,6 +7,7 @@ import sys
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 import moderngl
 import numpy as np
@@ -17,7 +18,7 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
 from . import around, dds, effects, keys, objects as ob, walk, water
-from .level import SECONDARY, Level
+from .level import SEC_COLOR_ORDER, SECONDARY, Level
 
 
 def _is_up(code: int) -> bool:
@@ -59,24 +60,77 @@ def patches(n: int, low: int = 0, eye=None, far: int = 0) -> np.ndarray:
 # of the detail layers in the preview: red, green, yellow, blue, purple, cyan, far apart so that they show through the ground
 LAYER_COLORS = np.array([[225, 45, 40], [60, 190, 60], [245, 205, 40], [50, 110, 240], [205, 70, 215], [40, 210, 215]], np.float32)
 
-# Shadows of the sun, drawn live instead of baked: two pictures of depth seen from the sun, a sharp one near the camera and a wide one.
-_SHADE = """
-uniform sampler2DShadow near_map, far_map; uniform mat4 near_sun, far_sun; uniform vec2 shade_texel; uniform int shadows; uniform vec3 shade_dir;
+# Light counted live instead of baked, in the same way as bake.py does it. The sun: two pictures of depth seen from it, a sharp one near the camera
+# and a wide one, with an edge that is the softer the further away the thing that throws the shadow. The sky: small pictures of depth from
+# RAYS directions, near and wide, and every point asks how much of the sky it sees. SEED: a different number for every pixel.
+RAYS, CELL, AMBIENT = 16, 1024, 0.4                     # AMBIENT as in bake.Options: light where no sky is seen
+SUN_WIDE = math.tan(math.radians(1.0))                  # half of bake.Options.softness
+_SHADE = f"""
+#define RAYS {RAYS}
+#define AMBIENT {AMBIENT}
+#define SUN_WIDE {SUN_WIDE:.6f}
+""" + """
+uniform sampler2DShadow near_map, far_map, sky_map; uniform sampler2D near_raw; uniform mat4 near_sun, far_sun; uniform vec2 shade_texel, sky_texel;
+uniform int shadows, sky_rays; uniform vec3 shade_dir, sun_box; uniform mat4 sky_box[2 * RAYS]; uniform vec4 sky_ray[RAYS];
+// the light of the game on terrain, roads and grass: 2 x sky x blue + 4 x sun x green of the lightmap (RaCommon.fxh). The colours reach the shaders
+// at 0.4 of what the map says, which was found by comparing the ground, houses and trees with pictures taken in the game.
+#define ON_GROUND(sun, open) (0.8 * sky_col * (open) + 1.6 * sun_col * (sun))
 float soft(sampler2DShadow m, vec3 q){
   float s = 0.0, d = 1.0 / float(textureSize(m, 0).x);
   for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) s += textureLod(m, vec3(q.xy + vec2(i, j) * d, q.z), 0.0);
   return s / 9.0;
+}
+vec2 disc(int i, int n, float turn){ float r = sqrt((float(i) + 0.5) / float(n)), a = float(i) * 2.399963 + turn; return r * vec2(cos(a), sin(a)); }
+#ifndef QUICK
+float grain(){ return 6.2832 * fract(52.9829189 * fract(dot(SEED, vec2(0.06711056, 0.00583715)))); }
+float edge(vec3 q, float lean){                        // sun_box: width and depth of the picture in metres, how many samples
+  float turn = grain(), near = 0.0, n = 0.0;
+  int m = int(sun_box.z); for (int i = 0; i < m; i++) { float z = textureLod(near_raw, q.xy + disc(i, m, turn) * 1.6 / sun_box.x, 0.0).r; if (z < q.z - 0.1 / sun_box.y) { near += z; n += 1.0; } }
+  if (n == 0.0) return textureLod(near_map, q, 0.0);
+  float r = clamp((q.z - near / n) * sun_box.y * SUN_WIDE, 0.0, 1.6) + 0.12, s = 0.0; q.z -= r * lean / sun_box.y;
+  for (int i = 0; i < m; i++) s += textureLod(near_map, vec3(q.xy + disc(i, m, turn) * r / sun_box.x, q.z), 0.0);
+  return s / float(m);
+}
+#endif
+float open_part(vec3 p, vec3 N, float k, int i, float px, out float rim){
+  vec3 d = sky_ray[i & (RAYS - 1)].xyz; float t = min(sqrt(max(1.0 - k * k, 0.0)) / max(k, 0.05), 4.0);
+  vec3 a = (sky_box[i] * vec4(p + N * (0.02 + px) + d * (0.02 + px * t), 1)).xyz; rim = max(abs(a.x), abs(a.y));
+  float o = textureLod(sky_map, vec3((clamp(a.xy, -0.995, 0.995) * 0.5 + 0.5 + vec2(i & 7, i >> 3)) / vec2(8, 4), a.z * 0.5 + 0.5), 0.0);
+  return rim > 0.995 ? 1.0 : o;
+}
+float open_sky(vec3 p, vec3 N){                        // the blue channel of a lightmap
+  float v = 0.0;
+  for (int i = 0; i < sky_rays; i++) {                 // a number the driver does not know: one by AMD made 16 copies of this and stopped working
+    float k = max(dot(N, sky_ray[i].xyz), 0.0), rim, far;
+    float o = open_part(p, N, k, i, sky_texel.x, rim), w = open_part(p, N, k, i + RAYS, sky_texel.y, far);
+    v += k * mix(o, w, smoothstep(0.75, 0.97, rim));
+  }
+  return sky_rays > 0 ? AMBIENT + (1.0 - AMBIENT) * min(v * sky_ray[0].w, 1.0) : 1.0;
 }
 uniform int baked;                                     // lightmaps instead of light counted live
 float sunlit(vec3 p, vec3 N){                          // 0 in the shadow, 1 in the sun
   if (shadows == 0) return 1.0;
   if (dot(N, shade_dir) < 0.0) N = -N;
   vec3 a = (near_sun * vec4(p + (N * 1.5 + shade_dir) * shade_texel.x + shade_dir * 0.04, 1)).xyz;
+#ifdef QUICK
   if (max(abs(a.x), abs(a.y)) < 0.98) return soft(near_map, a * 0.5 + 0.5);
+#else
+  float c = dot(N, shade_dir);
+  if (max(abs(a.x), abs(a.y)) < 0.98) return edge(a * 0.5 + 0.5, c > 0.0 ? min(sqrt(max(1.0 - c * c, 0.0)) / max(c, 0.05), 4.0) : 0.0);
+#endif
   a = (far_sun * vec4(p + (N * 1.5 + shade_dir) * shade_texel.y, 1)).xyz; float e = max(abs(a.x), abs(a.y));
   return e < 1.0 ? mix(soft(far_map, a * 0.5 + 0.5), 1.0, smoothstep(0.85, 1.0, e)) : 1.0;
 }
 """
+@lru_cache(1)
+def _dome() -> np.ndarray:
+    """(RAYS, 4): directions spread evenly over the sky, as bake.dome, and one over the sum of their heights."""
+    i = np.arange(RAYS) + .5
+    y, a = i / RAYS, i * 2.399963
+    s = np.sqrt(1 - y * y)
+    return np.stack([s * np.cos(a), y, s * np.sin(a), np.full(RAYS, 1 / y.sum())], 1).astype(np.float32)
+
+
 _VS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size; uniform float step_m;
 uniform vec2 origin; uniform float drop;
@@ -102,6 +156,7 @@ uniform sampler2D gmap; uniform int growth; uniform vec3 pal[16];
 uniform vec3 sun_dir, sun_col, sky_col, fog_col, fog;
 uniform sampler2D bmap, amap; uniform int around; uniform float overlay; uniform vec3 far_pal[3];            // where which detail lies
 uniform sampler2D smap, ltex; uniform int low_on, far_brush; uniform vec3 far_tile; uniform float low_type[6];
+#define SEED gl_FragCoord.xy
 uniform vec3 brush; uniform float hard; uniform sampler2D bshape; uniform int shaped; uniform vec2 bturn; uniform int show_brush, grid, primary; uniform vec2 hrange; uniform vec3 eye;
 """ + _SHADE + """vec3 detail(vec2 p, vec3 N){
   vec3 a = texture(w1, p).rgb, b = texture(w2, p).rgb; float w[6] = float[6](a.r, a.g, a.b, b.r, b.g, b.b);
@@ -131,9 +186,10 @@ void main(){
   vec2 p = (wp.xz - origin + half_size) / (2.0 * half_size);
   vec2 uv = (p * (n - 1.0) + 0.5) / n; float d = 1.0 / n;
   vec3 N = normalize(vec3(H(uv - vec2(d,0)) - H(uv + vec2(d,0)), 2.0 * step_m, H(uv - vec2(0,d)) - H(uv + vec2(0,d))));
-  vec3 light = 0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0) * sunlit(wp, N);
-  if (baked == 1 && primary == 1) { vec2 q = texture(bmap, p).rg; light = 0.48 * sky_col * q.y + 0.88 * sun_col * q.x; }
-  if (baked == 1 && primary == 0 && around == 1) { vec2 q = texture(amap, wp.xz / (6.0 * half_size) + 0.5).rg; light = 0.48 * sky_col * q.y + 0.88 * sun_col * q.x; }
+  vec3 light;
+  if (baked == 1 && primary == 1) { vec2 q = texture(bmap, p).rg; light = ON_GROUND(q.x, q.y); }
+  else if (baked == 1 && around == 1) { vec2 q = texture(amap, wp.xz / (6.0 * half_size) + 0.5).rg; light = ON_GROUND(q.x, q.y); }
+  else light = ON_GROUND(max(dot(N, sun_dir), 0.0) * sunlit(wp, N), open_sky(wp, N));
   vec3 c = texture(cmap, p).rgb;
   float dist = length(wp - eye);
   if (primary == 0 && mode < 2) {
@@ -169,6 +225,10 @@ void main(){
     c = mix(c, vec3(0), 0.35 * (1.0 - min(min(e.x, e.y), 1.0)) * clamp(1.0 - max(w.x, w.y) * 3.0, 0.0, 1.0));
     vec2 b = (wp.xz + half_size) / patch_m; vec2 k = abs(fract(b - 0.5) - 0.5) / fwidth(b);
     c = mix(c, vec3(1.0, 0.85, 0.2), 0.5 * (1.0 - min(min(k.x, k.y), 1.0)));
+  }
+  if (primary == 0 && grid == 1) {                       // each tile of the surroundings has its own files
+    vec2 b = wp.xz / (2.0 * half_size), k = abs(fract(b) - 0.5) / fwidth(b) / 1.6;
+    c = mix(c, vec3(1.0, 0.85, 0.2), 0.7 * (1.0 - min(min(k.x, k.y), 1.0)));
   }
   if (primary == 0 && far_brush == 1 && grid == 1) {
     vec2 g = (wp.xz + half_size) / step_m, w = fwidth(g), e = abs(fract(g - 0.5) - 0.5) / w;
@@ -228,14 +288,15 @@ uniform vec3 sun_dir, tree_sun, tree_amb; uniform float dense;     // dense > 1:
 float cover(float a, float ref){ return clamp((a - ref) / max(fwidth(a), 0.002) + 0.5, 0.0, 1.0); }
 vec3 leaf(vec3 c, vec3 N, float sun){
   float h = 0.5 + 0.5 * dot(normalize(N + vec3(0.0, 1e-4, 0.0)), sun_dir);
-  return pow(clamp(pow(c, vec3(2.2)) * (tree_amb + h * h * tree_sun * sun), 0.0, 1.0), vec3(1.0 / 2.2));
+  return clamp(c * (tree_amb + h * h * tree_sun * sun), 0.0, 1.0);
 }
 """
 _CFS = """#version 330
-uniform sampler2D tex; uniform vec3 fog_col, fog, eye; uniform int lit; in vec2 t; in float sel, shade; in vec3 wp, N; out vec4 frag;""" + _SHADE + _LEAF + """
+uniform sampler2D tex; uniform vec3 fog_col, fog, eye; uniform int lit; in vec2 t; in float sel, shade; in vec3 wp, N; out vec4 frag;
+#define SEED gl_FragCoord.xy""" + _SHADE + _LEAF + """
 void main(){
   vec4 c; float k;
-  if (lit == 1) { c = texture(tex, t, 1.0); k = cover(c.a * dense, 0.25); c.rgb = leaf(c.rgb, N, sunlit(wp, vec3(0))); }
+  if (lit == 1) { c = texture(tex, t, 1.0); k = cover(c.a * dense, 0.25); c.rgb = leaf(c.rgb, N, 1.0); }      // the game does not shade leaves
   else {                               // zboże: z daleka ma być zwartym łanem, więc wzmacniam przezroczystość
     c = texture(tex, t); vec2 s = vec2(textureSize(tex, 0)), x = dFdx(t) * s, y = dFdy(t) * s;
     float lod = 0.5 * log2(max(max(dot(x, x), dot(y, y)), 1e-8)); k = cover(c.a * (1.0 + max(lod, 0.0) * 0.6), 0.35);
@@ -248,6 +309,7 @@ _GVS = """#version 330
 uniform mat4 mvp; uniform sampler2D hmap; uniform float half_size, range; uniform vec3 eye, sun_dir, sun_col, sky_col; uniform sampler2D bmap;
 uniform float time, sway;
 in vec3 pos; in vec2 uv; in float bend; in vec4 inst; in vec3 more; out vec2 t, p; out vec3 wp, light; flat out float own;
+#define QUICK
 """ + _SHADE + _GUST + """float H(vec2 w){ float n = float(textureSize(hmap, 0).x); return texture(hmap, ((w + half_size) / (2.0 * half_size) * (n - 1.0) + 0.5) / n).r; }
 void main(){
   float a = radians(inst.z), c = cos(a), s = sin(a); vec3 q = pos * inst.w;
@@ -263,8 +325,9 @@ void main(){
   float grow = clamp((range - distance(vec3(inst.x, h, inst.y), eye)) / (range * 0.25), 0.0, 1.0); h = H(w0);
   wp = vec3(w.x, h + more.y + blade * grow, w.y); gl_Position = grow > 0.0 ? mvp * vec4(wp, 1) : vec4(2, 2, 2, 1);
   vec3 N = normalize(vec3(H(w - vec2(1, 0)) - H(w + vec2(1, 0)), 2.0, H(w - vec2(0, 1)) - H(w + vec2(0, 1))));
-  light = (0.48 * sky_col + 0.88 * sun_col * max(dot(N, sun_dir), 0.0) * sunlit(wp, N)) * shade;
-  p = (w0 + half_size) / (2.0 * half_size); if (baked == 1) { vec2 k = textureLod(bmap, p, 0.0).rg; light = (0.48 * sky_col * k.y + 0.88 * sun_col * k.x) * shade; }
+  p = (w0 + half_size) / (2.0 * half_size);
+  if (baked == 1) { vec2 k = textureLod(bmap, p, 0.0).rg; light = ON_GROUND(k.x, k.y) * shade; }
+  else light = ON_GROUND(max(dot(N, sun_dir), 0.0) * sunlit(wp, N), open_sky(vec3(w0.x, h, w0.y), N)) * shade;
   t = uv; own = more.x;
 }"""
 _GFS = """#version 330
@@ -283,11 +346,14 @@ void main(){
   gl_Position = mvp * vec4(wp, 1); t = uv; a = alpha; if (max(abs(pos.x), abs(pos.y)) > half_size) a = 0.0;
 }"""
 _RFS = """#version 330
-uniform sampler2D bmap; uniform float half_size; uniform sampler2D t0, t1; uniform vec3 fog_col, fog, eye; uniform float blend; uniform int sel; in vec4 t; in float a; in vec3 wp; out vec4 frag;""" + _SHADE + """
+uniform sampler2D bmap; uniform float half_size; uniform sampler2D t0, t1; uniform vec3 fog_col, fog, eye; uniform float blend; uniform int sel; in vec4 t; in float a; in vec3 wp; out vec4 frag;
+uniform vec3 sun_dir, sun_col, sky_col;
+#define SEED gl_FragCoord.xy""" + _SHADE + """
 void main(){
   vec3 N = normalize(cross(dFdx(wp), dFdy(wp))); if (N.y < 0.0) N = -N;
-  float light = 0.45 + 0.75 * max(dot(N, normalize(vec3(0.45, 0.65, -0.61))), 0.0) * sunlit(wp, N);
-  if (baked == 1) { vec2 q = texture(bmap, (wp.xz + half_size) / (2.0 * half_size)).rg; light = 0.45 * q.y + 0.75 * q.x; }
+  vec3 light;
+  if (baked == 1) { vec2 q = texture(bmap, (wp.xz + half_size) / (2.0 * half_size)).rg; light = ON_GROUND(q.x, q.y); }
+  else light = ON_GROUND(max(dot(N, sun_dir), 0.0) * sunlit(wp, N), open_sky(wp, N));
   vec4 c0 = texture(t0, t.xy); vec3 c = mix(texture(t1, t.zw * 0.1).rgb, c0.rgb, blend) * light;   // jak RoadCompiled.fx
   c = mix(mix(c, vec3(1.0, 0.75, 0.2), float(sel) * 0.18), fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, length(wp - eye)) : 0.0);
   frag = vec4(c, c0.a * clamp(a, 0.0, 1.0));
@@ -304,14 +370,18 @@ out vec2 a, b, d; out vec3 N, wp, lm; flat out float sel;
 }"""
 _OFS = """#version 330
 uniform sampler2D t0, t1, t2; uniform sampler2DArray sheets; uniform int cut; uniform vec3 sun_col, sky_col, fog_col, fog, eye, lamp_col;
-in vec2 a, b, d; in vec3 N, wp, lm; flat in float sel; out vec4 frag;""" + _SHADE + _LEAF + """
+in vec2 a, b, d; in vec3 N, wp, lm; flat in float sel; out vec4 frag;
+#define SEED gl_FragCoord.xy""" + _SHADE + _LEAF + """
 void main(){
   vec4 c = texture(t0, a, cut == 3 ? 1.0 : 0.0), q = texture(t1, b); vec3 e = c.rgb * q.rgb * texture(t2, d).rgb;      // jak RaShaderSTM.fx
   float k = cut == 0 ? 1.0 : cover(cut == 1 ? q.a : cut == 3 ? c.a * dense : c.a, cut == 3 ? 0.25 : 0.4); if (k <= 0.0) discard;
-  vec3 n = normalize(N); float s = sunlit(wp, cut == 3 ? vec3(0) : n), l = max(dot(n, sun_dir), 0.0) * s;
-  float o = 1.0, lamp = 0.0; if (baked == 1 && lm.z > -0.5) { vec3 q = texture(sheets, lm).rgb; o = q.y; lamp = q.z; l = max(dot(n, sun_dir), 0.0) * q.x; }
-  if (cut == 3) e = leaf(c.rgb, N, s);
-  else { e *= (0.75 + 0.25 * n.y) * 0.85 * o * sky_col + 1.15 * sun_col * l + lamp_col * lamp; e = sqrt(clamp(e, 0.0, 1.0)) * 0.35 + e * 0.75; }
+  if (cut == 3) e = leaf(c.rgb, N, 1.0);
+  else {                                               // as RaShaderSTM.fx. q: sun, sky and lamps of the lightmap
+    vec3 n = normalize(N), q; float l = dot(n, sun_dir), h = 0.5 + 0.5 * l;
+    if (baked == 1 && lm.z > -0.5) q = texture(sheets, lm).rgb;
+    else q = vec3(min(max(l, 0.0) * 2.0, 1.0) * sunlit(wp, n), open_sky(wp, n), 0.0);
+    e *= 2.0 * (sky_col * q.y * clamp((1.0 - l * 0.2) * 0.65, 0.0, 1.0) + sun_col * h * h * q.x + lamp_col * q.z);
+  }
   float dist = length(wp - eye);
   if (sel > 0.5) e = mix(e, sel > 1.5 ? vec3(0.35, 0.8, 1.0) : vec3(1.0, 0.75, 0.2), 0.45);
   frag = vec4(mix(e, fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, dist) : 0.55 * smoothstep(1500.0, 9000.0, dist)), k);
@@ -414,10 +484,22 @@ class Overlay(QWidget):
 
     def paintEvent(self, _) -> None:
         v = self.view
-        if v.lv is None or not (v.labels or v.band or v.soldier or v.sun_mark or v.gizmo or v._pace_seen > time.monotonic()):
+        if v.lv is None or not (v.grid or v.labels or v.band or v.soldier or v.sun_mark or v.gizmo or v._pace_seen > time.monotonic()):
             return
         q = QPainter(self)
         q.setRenderHint(QPainter.Antialiasing)
+        if v.grid and not v.soldier:
+            f = QFont(self.font())
+            f.setPointSizeF(8)
+            q.setFont(f)
+            m = q.fontMetrics()
+            for text, (a, b), far in v.tile_labels():
+                p = a + (b - a) / max(np.hypot(*(b - a)), 1) * 34
+                r = QRectF(p[0] - m.horizontalAdvance(text) / 2 - 3, p[1] - m.height() / 2, m.horizontalAdvance(text) + 6, m.height())
+                if r.intersects(QRectF(self.rect())):
+                    q.fillRect(r, QColor(20, 22, 26, 130))
+                    q.setPen(QColor(255, 220, 90) if far else QColor(255, 240, 180))
+                    q.drawText(r, Qt.AlignCenter, text)
         if v.sun_mark:
             self._sun(q)
         if v.soldier:
@@ -513,10 +595,11 @@ class View3D(water.WaterView, QOpenGLWidget):
         self.band = None                                             # ramka zaznaczania: dwa punkty ekranu
         self.gizmo = None                                            # uchwyty zaznaczonych obiektów (ui_gizmo.Gizmo)
         self.far = False                                             # the brush reaches the surroundings
+        self.around_on = True                                        # the surroundings are drawn
         self.layer_tint, self.layer_colors = 0.0, LAYER_COLORS.copy()       # 0-1: how strongly the colours of the layers cover the ground
         self._low, self._low_dirty, self.low_on, self.low_types = None, False, True, [0.0] * 6      # low detail texture and its size
         self.sky_clicks = False                                      # klik ponad horyzontem też coś znaczy
-        self.env = {"sun_dir": (0.45, 0.65, -0.61), "sun": (0.91, 0.85, 0.72), "sky": (0.97, 0.93, 0.84),
+        self.env = {"sun_dir": (0.45, 0.65, -0.61), "sun": (0.50, 0.47, 0.40), "sky": (0.58, 0.56, 0.50), "osun": (0.66, 0.61, 0.52), "osky": (0.70, 0.67, 0.60),
                     "fog_color": (0.73, 0.80, 0.81), "fog": (100.0, 750.0), "fog_on": False, "water": (0.2, 0.32, 0.35)}
         self.sun_mark, self._sky_tex = False, {}                     # znacznik słońca i wczytane tekstury nieba
         self.objects_on = True
@@ -530,6 +613,7 @@ class View3D(water.WaterView, QOpenGLWidget):
         self._wait, self._ready, self._pool = set(), deque(), ThreadPoolExecutor(3)
         self._obj_dirty, self._obj_eye, self._batches = True, None, []
         self.shadows_on, self._shade_use, self._shade_new, self._shade = False, False, 0, []     # live shadows, a counter of changes
+        self.sky_light, self.sky_left, self._dome = True, 0, None                                # the sky with them; pictures still to be drawn
         self.baked_on, self._lights, self._light_tex, self._spots = False, None, None, None       # lightmaps shown on the map
         self.overlay = Overlay(self)
 
@@ -876,7 +960,7 @@ class View3D(water.WaterView, QOpenGLWidget):
     def _moment(self) -> float:
         return (time.perf_counter() - self._fx_t0) % 3600.0
 
-    wind, gusts_on = None, True                             # wind: (strength, direction) from the map
+    wind, gusts_on = None, False                             # wind: (strength, direction) from the map
 
     def _gust(self) -> tuple[float, float, float, float]:
         s, a = self.wind or (1.5, 90.0)
@@ -950,9 +1034,20 @@ class View3D(water.WaterView, QOpenGLWidget):
         if "shadows" in P:
             P["shadows"].value = int(self._shade_use)
             if self._shade_use:
+                if "sun_box" in P:
+                    P["sun_box"].value = self._shade[0][4] * 4096, 3000.0, 16.0
+                if "near_raw" in P:
+                    self._shade[0][0].use(16), self._raw.use(16)
                 P["near_sun"].write(self._shade[0][3]), P["far_sun"].write(self._shade[1][3])
                 P["shade_texel"].value, P["shade_dir"].value = (self._shade[0][4], self._shade[1][4]), tuple(map(float, self.sun()))
                 self._shade[0][0].use(10), self._shade[1][0].use(11)
+            if "sky_rays" in P:
+                k = self._dome
+                P["sky_rays"].value = RAYS * int(self._shade_use and k is not None and k[5] and self.sky_light)
+                if P["sky_rays"].value:
+                    k[0].use(15)
+                    P["sky_box"].write(b"".join(k[3])), P["sky_ray"].write(_dome().tobytes())
+                    P["sky_texel"].value = k[4]
         if "dense" in P:
             P["dense"].value = 4.0 if self._all_near else 1.0
 
@@ -985,7 +1080,7 @@ class View3D(water.WaterView, QOpenGLWidget):
         M = np.eye(4)
         M[0, :3], M[1, :3], M[2, :3] = V[0] / (s * w / 2), V[1] / (s * h / 2), V[2] / (R * 1.1)
         M[:3, 3] = -M[:3, :3] @ mid
-        self.eye, self.env = mid, {"fog": (0, 1), "fog_color": (0, 0, 0), "fog_on": False, "sun_dir": (0.75, 0.6, -0.45), "sun": (0.9, 0.87, 0.8), "sky": (1, 1, 1)}
+        self.eye, self.env = mid, {"fog": (0, 1), "fog_color": (0, 0, 0), "fog_on": False, "sun_dir": (0.75, 0.6, -0.45), "sun": (0.65, 0.63, 0.58), "sky": (0.72, 0.72, 0.72)}
         O["mvp"].write(M.T.astype("f4").tobytes())
         O["girth"].value = 0.0
         self._light(O)
@@ -1064,6 +1159,20 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         q = np.c_[pts, np.ones(len(pts))] @ self._mvp().T
         w = np.where(np.abs(q[:, 3]) < 1e-6, 1e-6, q[:, 3])
         return np.stack([(q[:, 0] / w + 1) * self.width() / 2, (1 - q[:, 1] / w) * self.height() / 2], 1), q[:, 3] > 0.5
+
+    def tile_labels(self) -> list[tuple[str, np.ndarray, bool]]:
+        """(name, north-western corner and middle on the screen, whether of the surroundings) of the tiles big enough to be named. The names
+        are those of the files in Colormaps, Detailmaps and Lightmaps."""
+        lv = self.lv
+        H, s = lv.half, lv.world / lv.tiles
+        T = [(f"tx{c:02d}x{r:02d}", c * s - H, (r + 1) * s - H, s, False) for r in range(lv.tiles) for c in range(lv.tiles)]
+        if self.around_on and self.sec:
+            T += [(f"tx_s{i}", x * lv.world - H, z * lv.world + H, lv.world, True) for i, (x, z) in enumerate(SEC_COLOR_ORDER)]
+        P = np.array([(x + dx * w, z - dz * w) for _, x, z, w, _ in T for dx, dz in ((0, 0), (.5, .5), (1, 0))])
+        y = around.ground_at(lv, P[:, 0], P[:, 1]) if around.side(lv) else lv.height_at(P[:, 0], P[:, 1])
+        S, ok = self.screen(np.c_[P[:, 0], y, P[:, 1]])
+        S, ok = S.reshape(-1, 3, 2), ok.reshape(-1, 3).all(1) if len(ok) else ok
+        return [(t[0], q[:2], t[4]) for t, q, on in zip(T, S, ok) if on and min(np.hypot(*(q[2] - q[0])), 2 * np.hypot(*(q[1] - q[0]))) > 80]
 
     def _ray(self, pos) -> np.ndarray:
         r, u, f = self._axes()
@@ -1323,7 +1432,10 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self.oprog = c.program(vertex_shader=_OVS, fragment_shader=_OFS)
         self.sprog = c.program(vertex_shader=_SVS, fragment_shader=_SFS)
         self._water_start(_SHADE)
-        self.svao, self._sky_tex, self._shade, self._light_tex = c.vertex_array(self.sprog, []), {}, [], None
+        self.svao, self._sky_tex, self._shade, self._dome, self._light_tex = c.vertex_array(self.sprog, []), {}, [], None, None
+        self._blank = c.depth_texture((1, 1))
+        self._blank.compare_func = "<="
+        self._raw = c.sampler(filter=(moderngl.NEAREST, moderngl.NEAREST), compare_func="", repeat_x=False, repeat_y=False)
         self._kinds, self._otex, self._obj_dirty = {}, {}, True
         self.rprog = c.program(vertex_shader=_RVS, fragment_shader=_RFS)
         self.gprog = c.program(vertex_shader=_GVS, fragment_shader=_GFS)
@@ -1331,7 +1443,9 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         self._fx_buf, self._fx_tex, self._fx_names, self._fx_dirty = c.buffer(reserve=68 * 4096, dynamic=True), None, [], True
         self._fx_vao = c.vertex_array(self.pprog, [(self._fx_buf, effects.FORMAT, *({"mix": "mix_", "flat": "flat_"}.get(n, n) for n in effects.NAMES))])
         for P in (self.prog, self.cprog, self.oprog, self.rprog, self.gprog):          # two kinds of samplers must not share a place
-            P["near_map"].value, P["far_map"].value = 10, 11
+            for k, v in (("near_map", 10), ("far_map", 11), ("sky_map", 15), ("near_raw", 16)):
+                if k in P:
+                    P[k].value = v
         self.prog["amap"].value = 14
         self.prog["bmap"].value = self.rprog["bmap"].value = self.gprog["bmap"].value = 12
         self.oprog["sheets"].value = 13
@@ -1534,7 +1648,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
 
     def _joined(self) -> bool:
         """Whether the surroundings have the grid of the map, so that all nine tiles are divided together, without cracks between them."""
-        return len(self.sec) == 8 and all(s[4] == self.lv.n - 1 for s in self.sec) and self.lv.n > 257
+        return self.around_on and len(self.sec) == 8 and all(s[4] == self.lv.n - 1 for s in self.sec) and self.lv.n > 257
 
     def _tile(self, x: int, z: int) -> None:
         """One of the nine tiles, its height map in use."""
@@ -1604,6 +1718,10 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self._upload_details()
         self._upload_roads()
         self._shade_use = self._shadows()
+        if self._shade_use and self.sky_light:
+            self._shade_use = False                        # the pictures must not read themselves
+            self._open_sky()
+            self._shade_use = True
         fbo.use()
         self._draw_sky()
         self._scene(self._mvp())
@@ -1655,6 +1773,41 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self._cast(H[3])
         return True
 
+    def _open_sky(self) -> None:
+        """Pictures of depth from many directions of the sky, all in one texture. After a move or a change one is drawn anew in every frame."""
+        c, lv = self.ctx, self.lv
+        if self._dome is None:
+            t = c.depth_texture((8 * CELL, 4 * CELL))
+            t.compare_func, t.repeat_x, t.repeat_y, t.filter = "<=", False, False, (moderngl.LINEAR, moderngl.LINEAR)
+            self._dome = [t, c.framebuffer(depth_attachment=t), [None] * 2 * RAYS, [b""] * 2 * RAYS, (0.0, 0.0), False]
+        k, up, f = self._dome, max(self._above(), 0.0), self._axes()[2]
+        px, left = [], 0
+        for wide, (size, deep) in enumerate(((70 + up * 0.8, 1500.0), (600 + up * 1.5, 6000.0))):
+            size = 70 * 1.5 ** math.ceil(math.log(size / 70) / math.log(1.5))
+            x, z = (round((self.eye[i] + f[i] * size * 0.4) / size * 3) * size / 3 for i in (0, 2))
+            key = x, z, size, self._shade_new, self.objects_on
+            px.append(2 * size / CELL)
+            old = [i for i in range(wide * RAYS, (wide + 1) * RAYS) if k[2][i] != key]
+            for i in old[:int(not left)]:
+                s, q = _dome()[i % RAYS, :3].astype(float), np.array([x, float(lv.height_at(x, z)), z])
+                r = np.cross([0.0, 1.0, 0.0], s) if s[1] < 0.999 else np.array([1.0, 0.0, 0.0])
+                r /= np.linalg.norm(r)
+                M = np.eye(4)
+                M[:3, :3] = r / size, np.cross(s, r) / size, -s / deep
+                M[:3, 3] = -M[:3, :3] @ q
+                k[2][i], k[3][i] = key, M.T.astype("f4").tobytes()
+                at = i % 8 * CELL, i // 8 * CELL, CELL, CELL
+                k[1].viewport = at
+                k[1].use()
+                k[1].clear(depth=1.0, viewport=at)
+                self._cast(k[3][i])
+            left += len(old)
+        k[4], left = tuple(px), left - (left > 0)
+        self.sky_left = left
+        k[5] |= not left                                   # not shown before there is a picture from every side
+        if left:
+            QTimer.singleShot(8, self.update)
+
     def _cast(self, mvp: bytes) -> None:
         """Everything that throws a shadow, seen with the given matrix. The colour goes nowhere. Crops throw none: fields are not baked
         into lightmaps either, because Fields.con stands in the game part of Init.con."""
@@ -1662,6 +1815,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         c.enable(moderngl.DEPTH_TEST)
         c.disable(moderngl.CULL_FACE | moderngl.BLEND)
         c.polygon_offset = 1.5, 4.0
+        for i in (10, 11, 15, 16):                         # a picture must not be read while it is drawn: some drivers stop working for good
+            self._blank.use(i)
         sway, self.sway_on = self.sway_on, False
         self._light(P)
         P["mvp"].write(mvp)
@@ -1671,7 +1826,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         one = self._joined()
         self._tile(0, 0) if one else self._ground(lv.n - 1, max(lv.low_n - 1, 0))
         P["primary"].value, P["drop"].value = 0, 0.0 if one else 0.3
-        for h, _, _, (x, z), k in self.sec:
+        for h, _, _, (x, z), k in self.sec if self.around_on else ():
             h.use(0)
             P["origin"].value, P["step_m"].value = (x * lv.world, z * lv.world), lv.world / k
             self._tile(x, z) if one else self._ground(k)
@@ -1749,7 +1904,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         one = self._joined()
         self._tile(0, 0) if one else self._ground(lv.n - 1, max(lv.low_n - 1, 0))
         u("primary", 0), u("drop", 0.0 if one else 0.3)
-        for h, col, part, (x, z), k in self.sec:
+        for h, col, part, (x, z), k in self.sec if self.around_on else ():
             h.use(0), col.use(1), part.use(8)
             u("origin", (x * lv.world, z * lv.world)), u("step_m", lv.world / k)
             self._tile(x, z) if one else self._ground(k)
@@ -1851,8 +2006,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.ctx is None or self.lv is None:
             return None
         c = self.ctx
-        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on", "far", "layer_tint")}
-        self.far = False
+        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on", "far", "layer_tint", "around_on")}
+        self.far, self.around_on = False, True
         self.makeCurrent()
         old = c.detect_framebuffer(self.defaultFramebufferObject())
         out, none = [], (np.zeros((0, 6)), np.zeros(0, int), [])

@@ -60,5 +60,16 @@
 "rail_crossing_footpath": {"group":"crossing","bounds":[-6.0,-6.0,6.0,6.0],"connectors":[[-0.0,-6.0,-90.0,"single"],[0.0,6.0,90.0,"single"]],"axis":[[[-0.0,-6.0],[0.0,6.0]]],"length":12},
 "rail_platform_12m": {"group":"platform","bounds":[1.75,-6.0,4.75,6.0],"length":12},
 "rail_platform_ramp_end": {"group":"platform","bounds":[1.75,-2.0,4.75,2.0],"length":4},
-"rail_platform_ramp_start": {"group":"platform","bounds":[1.75,-2.0,4.75,2.0],"length":4}
+"rail_platform_ramp_start": {"group":"platform","bounds":[1.75,-2.0,4.75,2.0],"length":4},
+"train_rail_24": {"group":"straight","bounds":[-2.483,-12.0,2.483,12.0],"connectors":[[0,-12.0,-90,"single"],[0,12.0,90,"single"]],"axis":[[[0,-12.0],[0,12.0]]],"length":24},
+"train_rail_48": {"group":"straight","bounds":[-2.483,-24.0,2.483,24.0],"connectors":[[0,-24.0,-90,"single"],[0,24.0,90,"single"]],"axis":[[[0,-24.0],[0,24.0]]],"length":48},
+"train_rail_96": {"group":"straight","bounds":[-2.483,-48.0,2.483,48.0],"connectors":[[0,-48.0,-90,"single"],[0,48.0,90,"single"]],"axis":[[[0,-48.0],[0,48.0]]],"length":96},
+"train_rail_bend_v2_10degs": {"group":"curve","bounds":[-2.86,-6.19,2.89,6.19],"connectors":[[0.402,-6.185,-90,"single"],[-0.411,5.758,100,"single"]],"axis":[[[0.402,-6.185],[0.346,-2.184],[0.109,1.798],[-0.411,5.758]]],"length":11.98},
+"train_rail_bend_v2_20degs": {"group":"curve","bounds":[-4.41,-12.43,4.41,12.43],"connectors":[[1.926,-12.425,-90,"single"],[-2.075,11.576,110,"single"]],"axis":[[[1.926,-12.425],[1.823,-8.349],[1.508,-4.282],[0.971,-0.24],[0.201,3.761],[-0.811,7.705],[-2.075,11.576]]],"length":24.45},
+"train_rail_bend": {"group":"curve","bounds":[-4.41,-12.43,4.41,12.43],"connectors":[[1.926,-12.425,-90,"single"],[-2.075,11.576,110,"single"]],"axis":[[[1.926,-12.425],[1.823,-8.349],[1.508,-4.282],[0.971,-0.24],[0.201,3.761],[-0.811,7.705],[-2.075,11.576]]],"length":24.45},
+"train_rail_crossing": {"group":"crossing","bounds":[-7.0,-12.0,7.0,12.0],"connectors":[[0,-12.0,-90,"single"],[0,12.0,90,"single"]],"axis":[[[0,-12.0],[0,12.0]]],"length":24},
+"train_rail_crossing_open": {"group":"crossing","bounds":[-7.0,-12.0,7.0,12.0],"connectors":[[0,-12.0,-90,"single"],[0,12.0,90,"single"]],"axis":[[[0,-12.0],[0,12.0]]],"length":24},
+"train_rail_crossing_open_oneside": {"group":"crossing","bounds":[-7.0,-12.0,7.0,12.0],"connectors":[[0,-12.0,-90,"single"],[0,12.0,90,"single"]],"axis":[[[0,-12.0],[0,12.0]]],"length":24},
+"xp2_train_rail_crossing": {"group":"crossing","bounds":[-7.0,-12.0,7.0,12.0],"connectors":[[0,-12.0,-90,"single"],[0,12.0,90,"single"]],"axis":[[[0,-12.0],[0,12.0]]],"length":24},
+"trail_rail_shift": {"group":"switch","bounds":[-6.33,-12.0,6.33,12.85],"connectors":[[0,-12.0,-90,"single"],[-4.001,12.0,110,"single"],[4.001,12.0,70,"single"]],"axis":[[[0.0,-12.0],[-0.103,-7.924],[-0.418,-3.857],[-0.955,0.184],[-1.725,4.185],[-2.737,8.129],[-4.001,12.0]],[[0.0,-12.0],[0.103,-7.924],[0.418,-3.857],[0.955,0.184],[1.725,4.185],[2.737,8.129],[4.001,12.0]]],"length":24}
 }

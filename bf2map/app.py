@@ -922,7 +922,8 @@ class MainWindow(QMainWindow, Saving):
         O, S, M, D = self.ext[0], self.ext[2], self.ext[3], self.ext[4]
         return {"Terrain": [("Height range and water level…", self.heights), ("Heightmap resolution…", self.resolution), ("Smooth the whole map", self.smooth_all),
                             ("Smooth the surroundings", self.smooth_far), ("Fit the surroundings to the map edges", self.join_far)],
-                "Ground": [("Apply an image as ground colour…", self.import_image), ("Low detail texture (view from afar)…", self.low_detail)],
+                "Ground": [("Apply an image as ground colour…", self.import_image), ("Apply an image to the surroundings…", self.import_far_image),
+                           ("Low detail texture (view from afar)…", self.low_detail)],
                 "Roads": [("Load roads from OpenStreetMap…", self.import_osm), ("Make missing junctions", self.all_junctions)],
                 "Fields": [("Merge fields into objects and save", self.export_fields)],
                 "Plants": [("Remove plants from roads and fields", self.clear_growth)],
@@ -990,18 +991,24 @@ class MainWindow(QMainWindow, Saving):
         self.toggles = []
         self.a_trees = act(m, "Trees", self._trees_toggled, "F6", "Plants", True)
         self.a_grass = act(m, "Grass", lambda on: (setattr(self.view, "grass_on", on), self.view.update()), "F9", "trawa", True)
+        self.a_around = act(m, "Surrounding terrain", self._around_toggled, "Shift+F6", on=self.cfg.get("around", True) is not False)
+        self.a_around.setToolTip("Draws the terrain around the map. It stays in the map also when hidden.")
+        self.view.around_on = self.a_around.isChecked()
         a_objs = act(m, "Objects", lambda on: (setattr(self.view, "objects_on", on), self.view.update()), "F7", "Objects", True)
         self.a_fx = act(m, "Smoke and fire", lambda on: (setattr(self.view, "effects_on", on), self.view.update()), "Shift+F7", on=True)
         self.a_sway = act(m, "Sway in the wind", lambda on: (setattr(self.view, "sway_on", on), self.cfg.update(sway=on), self._save_cfg(), self.view.update()),
                           "Shift+F9", on=self.cfg.get("sway", True) is not False)
         self.view.sway_on = self.a_sway.isChecked()
-        self.a_gusts = act(m, "Gusts of wind (preview only)", lambda on: (setattr(self.view, "gusts_on", on), self.cfg.update(gusts=on), self._save_cfg(), self.view.update()),
-                           on=self.cfg.get("gusts", True) is not False)
-        self.a_gusts.setToolTip("Waves of wind travel over the grass, crops and trees. The game cannot do that. Turned off, plants move as in the game.")
+        self.a_gusts = act(m, "Gusts of wind (experimental)", lambda on: (setattr(self.view, "gusts_on", on), self.cfg.update(gusts=on), self._save_cfg(), self.view.update()),
+                           on=self.cfg.get("gusts") is True)
+        self.a_gusts.setToolTip("An experiment, only in this preview: waves of wind travel over the grass, crops and trees. The game cannot do that. Turned off, plants move as in PR.")
         self.view.gusts_on = self.a_gusts.isChecked()
         self.a_sound = act(m, "Ambient sounds", self.ext[4].hear, "M", on=False)
         self.a_shade = act(m, "Shadows of the sun (preview only)", self._shade_toggled, "Shift+F8", on=False)
-        self.a_shade.setToolTip("Quick shadows drawn live, without baking lightmaps. They are not saved in the map.")
+        self.a_shade.setToolTip("Light and shadows counted live in the same way as baking does it. They are not saved in the map.")
+        self.a_dome = act(m, "Soft light of the sky with them", self._dome_toggled, on=self.cfg.get("sky_light", True) is not False)
+        self.a_dome.setToolTip("Darkens places that see little of the sky: beside walls, under roofs and trees. Turn it off on a slow graphics card.")
+        self.view.sky_light = self.a_dome.isChecked()
         self.a_baked = act(m, "Baked lightmaps", self._baked_toggled, "Ctrl+F8", on=False)
         self.a_baked.setToolTip("The shadows the game will show: from the files of the map or from the last baking.")
         S.a_on = act(m, "In-game lighting", S.show_env, "F8", "swiatlo", False)
@@ -1126,7 +1133,7 @@ class MainWindow(QMainWindow, Saving):
         self.shape = BrushShape(self)
         f.addRow(self.shape)
         f.addRow("Hardness", self.hard)
-        self.far_on = QCheckBox("Also beyond the edge of the map")
+        self.far_on = QCheckBox("Affect surrounding terrain")
         self.far_on.setToolTip("The same brush shapes and paints the surroundings. Their grid is coarser, so a small brush grows there\n"
                                "to reach its points. The game draws them without detail textures, only with the low detail texture.")
         self.far_on.setChecked(self.cfg.get("beyond_edge", True))
@@ -1449,7 +1456,7 @@ class MainWindow(QMainWindow, Saving):
         q = QPushButton("Show it in the preview", checkable=True, checked=self.a_sway.isChecked(), clicked=self.a_sway.setChecked)
         self.a_sway.toggled.connect(q.setChecked)
         g.addRow(q)
-        c = QCheckBox("Gusts of wind (preview only)", checked=self.a_gusts.isChecked(), toolTip=self.a_gusts.toolTip(), clicked=self.a_gusts.setChecked)
+        c = QCheckBox("Gusts of wind (experimental)", checked=self.a_gusts.isChecked(), toolTip=self.a_gusts.toolTip(), clicked=self.a_gusts.setChecked)
         self.a_gusts.toggled.connect(c.setChecked)
         self.a_gusts.toggled.connect(lambda on: self.sway_trees.setDisabled(on))
         g.addRow(c)
@@ -1836,10 +1843,17 @@ class MainWindow(QMainWindow, Saving):
         mats = [l.material.lower() for l in lv.layers]
         self.dig_layer.setCurrentIndex(next((mats.index(m) for m in ("dirt", "mud", "sand") if m in mats), 2))
 
+    def _around_toggled(self, on: bool) -> None:
+        self.view.around_on = on
+        self.view._shade_new += 1
+        self.cfg["around"] = on
+        self._save_cfg()
+        self._far_changed()
+
     def _far_changed(self, *_):
         ok = self.lv is not None and around.side(self.lv) > 0
         self.far_on.setEnabled(ok), self.far_all.setEnabled(ok)
-        self.view.far = ok and self.tool in FAR and self.far_on.isChecked()
+        self.view.far = ok and self.view.around_on and self.tool in FAR and self.far_on.isChecked()
         self.view.far_least = around.least(self.lv) if self.view.far and self.tool not in ("layer", "color") else 0.0
         if self.sender() is self.far_on:
             self.cfg["beyond_edge"] = self.far_on.isChecked()
@@ -2208,11 +2222,12 @@ class MainWindow(QMainWindow, Saving):
     # ---- malowanie ----
     def _hover(self, p):
         if p and self.lv and max(map(abs, p)) > self.lv.half:
-            self.pos.setText("x {0:.1f}   z {1:.1f}   height {2:.2f} m   surroundings, grid {3:g} m   from afar: {4}".format(
-                p[0], p[1], float(around.ground_at(self.lv, *p)), around.step(self.lv), around.LOW_NAMES[around.type_at(self.lv, *p)].split(" (")[0].lower()))
+            self.pos.setText("x {0:.1f}   z {1:.1f}   height {2:.2f} m   surroundings, {5}, grid {3:g} m   from afar: {4}".format(
+                p[0], p[1], float(around.ground_at(self.lv, *p)), around.step(self.lv), around.LOW_NAMES[around.type_at(self.lv, *p)].split(" (")[0].lower(), around.tile_name(self.lv, *p)))
         elif p and self.lv:
             i = np.rint((np.array(p) + self.lv.half) / self.lv.scale).astype(int)
-            self.pos.setText("x {0:.1f}   z {1:.1f}   height {2:.2f} m   vertex {3}, {4}   detail: {5}".format(p[0], p[1], float(self.lv.height_at(*p)), i[0], i[1], self._detail_at(*p)))
+            self.pos.setText("x {0:.1f}   z {1:.1f}   height {2:.2f} m   {6}   vertex {3}, {4}   detail: {5}".format(
+                p[0], p[1], float(self.lv.height_at(*p)), i[0], i[1], self._detail_at(*p), around.tile_name(self.lv, *p)))
             if self.poly:
                 self._poly_lines(p)
             if self.trench_pts:
@@ -3094,7 +3109,7 @@ class MainWindow(QMainWindow, Saving):
         self.sway_form.setRowVisible(self.sway_trees, not under)
         self.sway_info.tell("Each plant has its own sway too: Edit plants, column Sway. 0 there keeps it still." if under else
                                "In the game overgrowth stands still: its shader has no wind. Bushes and trees placed as objects do move. "
-                               "The gusts are only a picture of what a new shader could do. Their direction and strength: Finish > Sky, sun, fog and water.")
+                               "The gusts are an experiment, a picture of what a new shader could do. Their direction and strength: Finish > Sky, sun, fog and water.")
         if under:
             self.sway.blockSignals(True)
             self.sway.setValue(grass.head(g, "SwayScale", 0.0))
@@ -3152,6 +3167,11 @@ class MainWindow(QMainWindow, Saving):
         self.view.update()
         if on:
             self.statusBar().showMessage("Shadows are only a preview. Those in the game are lightmaps: Finish > Lightmaps bakes them")
+
+    def _dome_toggled(self, on: bool) -> None:
+        self.view.sky_light = self.cfg["sky_light"] = on
+        self._save_cfg()
+        self.view.update()
 
     def show_lightmaps(self, on: bool) -> None:
         """Turns the view of lightmaps on or off without reading the files again."""
@@ -3534,6 +3554,26 @@ class MainWindow(QMainWindow, Saving):
         self.view.invalidate("color", 0, c, 0, c)
         self._title()
 
+    def import_far_image(self):
+        if not self.lv:
+            return
+        if not around.side(self.lv):
+            self.statusBar().showMessage("This map has no surroundings")
+            return
+        p, _ = QFileDialog.getOpenFileName(self, "Image or texture for the surroundings", "", "Images (*.png *.jpg *.jpeg *.tif *.bmp *.dds *.tga)")
+        if not p:
+            return
+        Image.MAX_IMAGE_PIXELS = 20000 * 20000
+        try:
+            img = np.asarray(Image.open(p).convert("RGB"))[::-1]
+        except Exception as e:                                  # PIL raises many kinds of errors for damaged files
+            QMessageBox.warning(self, "This image cannot be read", f"{Path(p).name}\n{e}")
+            return
+        from .ui_around import FarImageDialog
+        d = FarImageDialog(self, img, Path(p).name)
+        if d.exec():
+            self._far_stroke(d.apply, "The surroundings have the colours of the image")
+
     def help(self):
         QMessageBox.information(self, "Controls", (
             ("Every key below except Esc, Enter, Backspace, Delete and copying can be changed in Help > Change keys. These are the default ones.\n\n"
@@ -3547,7 +3587,7 @@ class MainWindow(QMainWindow, Saving):
              "paste, Ctrl+Shift+C and Ctrl+Shift+V the position with rotation, Ctrl while rotating jumps by 45°\nPlacing an "
              "object: the middle button rotates, clicking it changes the axis\nCtrl+K: check map, Ctrl+M: minimap\nMoving: “Make "
              "movable” and click an object, then “Add button”, Space shows the movement\nF1–F5: view modes, F6: trees, F7: "
-             "objects, F8: in-game light and fog, Shift+F8: shadows, F9: grass, Shift+F9: sway, M: ambient sounds, G: grid, T: top view\nC: walk as a soldier where the centre of the "
+             "objects, Shift+F6: surrounding terrain, F8: in-game light and fog, Shift+F8: shadows, F9: grass, Shift+F9: sway, M: ambient sounds, G: grid, T: top view\nC: walk as a soldier where the centre of the "
              "view points. W A S D, mouse, Shift sprint, Space jump, Ctrl crouch, Z prone, Esc ends\nCtrl+Z / Ctrl+Y: undo / "
              "redo\n\nCtrl+S saves what has changed and compiles it for the game. Ctrl+Shift+S: only chosen parts, Ctrl+B: "
              "compile everything. Finish > Lightmaps bakes the shadows.\n\n")

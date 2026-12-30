@@ -182,3 +182,44 @@ def test_a_ramp_outside_the_map():
     st = edit.Stroke(lv)
     around.ramp(st, (H - 100, 300), (H + 100, 300), 20, .5, (50, 60))       # its part on the map belongs to the other grid
     assert abs(float(around.ground_at(lv, H + 60, 300)) - 58) < 1.5 and around.heights(lv)[:, 2 * 256][300 // 8 + 128 + 256] == 50
+
+
+def test_image_as_colour_of_the_surroundings(lv, tmp_path):
+    img = np.zeros((300, 300, 3), np.uint8)
+    img[:, :, 0] = np.linspace(0, 250, 300)              # brighter to the east
+    img[200:, :, 1] = 200                                # green in the north
+    before = lv.color.copy(), lv.sec_color.copy()
+    st, h = edit.Stroke(lv), edit.History()
+    around.put_picture(st, around.picture(lv, img))
+    h.push(st)
+    c = lambda x, z: lv.sec_color[around.at(lv, x * lv.world, z * lv.world)].astype(int)
+    assert c(-1.2, 0)[0] < 60 < 200 < c(1.2, 0)[0] and c(0, 1)[1] > 190 and c(0, -1)[1] == 0
+    n = around.PX
+    assert np.array_equal(lv.color, before[0]) and np.array_equal(lv.sec_color[n:2 * n, n:2 * n], before[1][n:2 * n, n:2 * n])
+    assert around.changed(lv) == set(range(8))
+    level.save(lv, tmp_path / "b")
+    again = level.load(lv.path).sec_color
+    o = np.ones((3 * n, 3 * n), bool)
+    o[n:2 * n, n:2 * n] = False
+    assert np.array_equal(again[o], lv.sec_color[o])
+    h.undo().apply(True)
+    assert np.array_equal(lv.sec_color, before[1])
+
+
+def test_texture_repeated_in_the_surroundings(lv):
+    img = np.zeros((64, 64, 3), np.uint8)
+    img[:, :32] = 255
+    a = around.picture(lv, img, lv.world / 4)
+    k = around.PX // 4
+    assert a.shape == (3 * around.PX,) * 2 + (3,) and np.array_equal(a[:, k:], a[:, :-k]) and a[0, 5, 0] > 250 and a[0, k - 5, 0] < 5
+    lv.color[:] = 40
+    around.put_picture(edit.Stroke(lv), np.full_like(a, 200), blend=lv.world / 4)
+    c = lambda x: int(lv.sec_color[around.at(lv, x * lv.world, 0)][0])
+    assert c(.502) < 45 < c(.6) < c(.7) < 200 == c(.8)
+
+
+def test_tile_names(lv):
+    e = lv.half - 1
+    assert around.tile_name(lv, -e, -e) == "tx00x00" and around.tile_name(lv, e, -e) == f"tx{lv.tiles - 1:02d}x00"
+    for i, (x, z) in enumerate(level.SEC_COLOR_ORDER):
+        assert around.tile_name(lv, x * lv.world, z * lv.world) == f"tx_s{i}"

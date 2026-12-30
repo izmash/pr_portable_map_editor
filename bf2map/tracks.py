@@ -1,4 +1,4 @@
-"""Railway tracks from ready-made modules (izmash_pack/railway): a drawn line -> straights and curves, terrain fitted to them, and things added later.
+"""Railway tracks from ready-made modules (izmash_pack/railway or the train_rail objects of the game): a drawn line -> straights and curves, terrain fitted to them, and things added later.
 
 A module runs along its +Z (y in the kit), 0 is the height at which the objects are placed, SINK above the ground. Curves come only in a few
 radii and angles, so the track is built like a real one: straights and arcs, chosen so that it passes the drawn points as closely as it can.
@@ -21,25 +21,29 @@ SINK = .22                                              # the origin of a module
 HALF, SPACING = 2.483, 4.5                              # half of the ballast at the bottom, distance of double tracks
 REACH = 9.0                                             # a line starting so near a free end continues that track
 SLOPE = 1.5                                             # embankments and cuttings: metres sideways per metre of height
-FIRST = "rail_straight_12m"
+FIRST, FIRST_GAME = "rail_straight_12m", "train_rail_24"   # is the set there?
 RADII = {150: "Gentle (150 m)", 70: "Normal (70 m)", 40: "Tight (40 m)"}
 ENDS = {"rail_end_buffer_6m": "Buffer stop", "rail_end_ramp_9m": "Sinks into the ground", "": "Open (to continue later)"}
 _ARCS = {"single": {150: ((10, "rail_curve_r150_10deg"), (5, "rail_curve_r150_5deg")),
                     70: ((45, "rail_curve_r70_45deg"), (20, "rail_curve_r70_20deg"), (10, "rail_curve_r70_10deg")),
                     40: ((45, "rail_curve_r40_45deg"), (22.5, "rail_curve_r40_22_5deg"))},
          "double": {150: ((10, "rail_double_curve_r150_10deg"),),
-                    70: ((45, "rail_double_curve_r70_45deg"), (20, "rail_double_curve_r70_20deg"), (10, "rail_double_curve_r70_10deg"))}}
-_STRAIGHT = {"single": {n: f"rail_straight_{n}m" for n in (48, 24, 12, 6, 3)}, "double": {n: f"rail_double_straight_{n}m" for n in (48, 24, 12, 6)}}
-UNIT = {"single": 3, "double": 6}
-# what can be added to a track: name -> (module for a single track, for a double one)
-ITEMS = {"Turnout to the left": ("rail_switch_r70_20deg_left", ""), "Turnout to the right": ("rail_switch_r70_20deg_right", ""),
-         "Road crossing": ("rail_crossing_road", "rail_double_crossing_road"),
-         "Road crossing with signs": ("rail_crossing_road_signs", "rail_double_crossing_road_signs"),
-         "Road crossing with lights": ("rail_crossing_road_lights", "rail_double_crossing_road_lights"),
-         "Road crossing, barriers open": ("rail_crossing_road_barriers_open", "rail_double_crossing_road_barriers_open"),
-         "Road crossing, barriers closed": ("rail_crossing_road_barriers_closed", "rail_double_crossing_road_barriers_closed"),
-         "Farm track crossing": ("rail_crossing_farm", ""), "Footpath crossing": ("rail_crossing_footpath", ""),
-         "Platform": ("rail_platform_12m", "rail_platform_12m")}
+                    70: ((45, "rail_double_curve_r70_45deg"), (20, "rail_double_curve_r70_20deg"), (10, "rail_double_curve_r70_10deg"))},
+         "game": {70: ((20, "train_rail_bend_v2_20degs"), (10, "train_rail_bend_v2_10degs"))}}
+_STRAIGHT = {"single": {n: f"rail_straight_{n}m" for n in (48, 24, 12, 6, 3)}, "double": {n: f"rail_double_straight_{n}m" for n in (48, 24, 12, 6)},
+             "game": {n: f"train_rail_{n}" for n in (96, 48, 24)}}
+UNIT = {"single": 3, "double": 6, "game": 24}            # game: a single track with the same ends, so both sets can be mixed
+# what can be added to a track: name -> (module for a single track, for a double one, the one of the game)
+ITEMS = {"Turnout to the left": ("rail_switch_r70_20deg_left", "", ""), "Turnout to the right": ("rail_switch_r70_20deg_right", "", ""),
+         "Y turnout at the end of a track": ("", "", "trail_rail_shift"),
+         "Road crossing": ("rail_crossing_road", "rail_double_crossing_road", ""),
+         "Road crossing with signs": ("rail_crossing_road_signs", "rail_double_crossing_road_signs", "xp2_train_rail_crossing"),
+         "Road crossing with lights": ("rail_crossing_road_lights", "rail_double_crossing_road_lights", ""),
+         "Road crossing, barriers open": ("rail_crossing_road_barriers_open", "rail_double_crossing_road_barriers_open", "train_rail_crossing_open"),
+         "Road crossing, barriers closed": ("rail_crossing_road_barriers_closed", "rail_double_crossing_road_barriers_closed", ""),
+         "Road crossing, one barrier open": ("", "", "train_rail_crossing_open_oneside"), "Road crossing, barriers without bars": ("", "", "train_rail_crossing"),
+         "Farm track crossing": ("rail_crossing_farm", "", ""), "Footpath crossing": ("rail_crossing_footpath", "", ""),
+         "Platform": ("rail_platform_12m", "rail_platform_12m", "")}
 SIGNALS = {"": "None", "rail_signal_light_green": "Colour light, green", "rail_signal_light_red": "Colour light, red",
            "rail_signal_semaphore_clear": "Semaphore, clear", "rail_signal_semaphore_stop": "Semaphore, stop"}
 
@@ -77,6 +81,10 @@ def kit() -> dict[str, Module]:
             box = np.vstack([_offset(A[-1], HALF), _offset(A[0], -HALF)[::-1]])
         out[n] = Module(np.array([s[:3] for s in S], float).reshape(-1, 3), box, no, no, 0.0, e["group"], tuple(s[3] for s in S), A, L)
     return out
+
+
+def is_game(name: str) -> bool:
+    return name.startswith(("train_rail_", "trail_rail_", "xp2_train_rail_"))
 
 
 def _piece(name: str, R, pos) -> Piece:
@@ -259,7 +267,7 @@ def _fine(chain, S, z) -> list:
     K = kit()
 
     def cut(name, i, j, a):
-        L, kind = K[name].length, "double" if K[name].double else "single"
+        L, kind = K[name].length, "game" if is_game(name) else "double" if K[name].double else "single"
         half = _STRAIGHT[kind].get(L / 2)
         y = np.interp((a, a + L / 2, a + L), S, z)
         if K[name].group.endswith("straight") and half and L > 6 and abs(y[1] - (y[0] + y[2]) / 2) > .05:
@@ -321,6 +329,8 @@ def plan(lv: Level, objs, pts, o: Options) -> Plan | None:
     if len(pts) < 2 or sum(np.hypot(*(b - a)) for a, b in zip(pts[:-1], pts[1:])) < 12:
         return None
     o = Options(**o.__dict__)
+    if o.kind == "game":
+        o.radius = 70
     old, out, K = existing(objs), Plan(), kit()
     a, b = _free(old, pts[0]), _free(old, pts[-1])
     if a is None and b is not None:                     # it always starts at the track that is there
@@ -330,10 +340,12 @@ def plan(lv: Level, objs, pts, o: Options) -> Plan | None:
     chain, pin = [], None
     if a is not None:
         P, h, pin = a[0][[0, 2]], a[1], float(a[0][1])
-        if a[2] != o.kind:                              # from one track to two or back
+        if a[2] != ("single" if o.kind == "game" else o.kind):      # from one track to two or back
             u, v = _dir(h), pts[1] - P
             name = "rail_switch_double_" + ("left" if u[0] * v[1] - u[1] * v[0] >= 0 else "right")
             chain.append((name, 0, 1) if o.kind == "double" else (name, 1, 0))
+            if o.kind == "game":
+                out.notes.append("The double track ends in a turnout of izmash_pack")
         o.start = ""
     else:
         P, h = pts[0], _angle(pts[1] - pts[0])
@@ -432,9 +444,21 @@ def _run(old: dict[int, Piece], i: int):
     return out, _wrap(h + 180), np.array(G)
 
 
-def add(objs, item: str, p, flip: bool = False, length: float = 48) -> Plan | str:
-    """Puts one of ITEMS into the straight track at p. Returns what to change, or why it cannot be done."""
+def _y_turnout(old: dict[int, Piece], p, flip: bool) -> Plan | str:
+    """The turnout of the game splits evenly to both sides, so it cannot replace a straight track, only end it."""
+    e = _free(old, p, 25.0)
+    if e is None or e[2] != "single":
+        return "Point at a green point: the free end of a single track"
+    out, y = Plan(), float(e[0][1])
+    out.pieces = _lay([("trail_rail_shift", *((1, 0) if flip else (0, 1)))], e[0][[0, 2]], e[1], lambda t: y, "game")
+    return out
+
+
+def add(objs, item: str, p, flip: bool = False, length: float = 48, have=None) -> Plan | str:
+    """Puts one of ITEMS into the straight track at p. Returns what to change, or why it cannot be done. have: names of the objects in the mod."""
     old, p = existing(objs), np.asarray(p, float)
+    if ITEMS[item][2] == "trail_rail_shift":
+        return _y_turnout(old, p, flip)
     best = None
     for i, q in old.items():
         if q.part.group.endswith("straight"):
@@ -445,15 +469,21 @@ def add(objs, item: str, p, flip: bool = False, length: float = 48) -> Plan | st
     if best is None:
         return "Point at a straight piece of track"
     double = old[best[1]].part.double
-    kind, name = "double" if double else "single", ITEMS[item][double]
+    kind, own = "double" if double else "single", not double and is_game(old[best[1]].name)
+    has = lambda n: bool(n) and (have is None or n in have)
+    pack = has(FIRST)
+    name = next(filter(has, ITEMS[item][1:2] if double else ITEMS[item][::-2] if own else ITEMS[item][::2]), "")
     if not name:
-        return "There is no such module for a double track"
+        return "There is no such module for a double track" if double else "The mod has no such module"
+    game = own or is_game(name) and not pack             # what fills the rest of the track that is replaced
+    if own and not pack and kit()[name].length % UNIT["game"]:
+        return "This needs the short tracks of izmash_pack"
     run, h, G = _run(old, best[1])
     A, Y = G[0][[0, 2]], G[:, 1]
     J, u, total = np.array([0.0] + [r[2] for r in run]), _dir(h), run[-1][2]
     height = lambda t: np.interp(t, J, Y)
     place = lambda t: np.array([np.interp(t, J, G[:, 0]), np.interp(t, J, G[:, 2])])    # sloping modules cover a little less than their length
-    s, unit, K = float((p - A) @ u), UNIT[kind], kit()
+    s, unit, K = float((p - A) @ u), UNIT["game" if game and not pack else kind], kit()
     out = Plan()
     if item == "Platform":
         n = max(int(round(length / 12)), 1)
@@ -479,7 +509,18 @@ def add(objs, item: str, p, flip: bool = False, length: float = 48) -> Plan | st
     a = float(np.clip(round((s - L / 2) / unit) * unit, 0, total - L))
     hit = [r for r in run if r[1] < a + L - .1 and r[2] > a + .1]
     b0, b1 = hit[0][1], hit[-1][2]
-    chain = _straights(kind, a - b0) + [(name, 1, 0) if flip else (name, 0, 1)] + _straights(kind, b1 - a - L)
+    if own:                                             # whole tracks of the game stay as they are
+        a = float(np.clip(b0 + round((a - b0) / 24) * 24, 0, total - L)) if L == 24 else a
+        hit = [r for r in run if r[1] < a + L - .1 and r[2] > a + .1]
+        b0, b1 = hit[0][1], hit[-1][2]
+
+    def fill(d):
+        n = int(round(d)) // 24 * 24 if game else 0
+        return (_straights("game", n) if n else []) + _straights(kind, d - n)
+    left, right = fill(a - b0), fill(b1 - a - L)
+    chain = left + [(name, 1, 0) if flip else (name, 0, 1)] + right[::-1]
+    if not pack and abs(sum(K[n].length for n, *_ in chain) - (b1 - b0)) > .1 or have is not None and any(n not in have for n, *_ in chain):
+        return "This needs the short tracks of izmash_pack"
     out.pieces = _lay(chain, place(b0), h, lambda t: height(b0 + t), kind)
     out.drop = {r[0] for r in hit}
     return out
@@ -502,7 +543,7 @@ def fit(st: edit.Stroke, pieces: list[Piece], others: list[Piece]):
     x, z = np.arange(c0, c1) * lv.scale - lv.half, np.arange(r0, r1) * lv.scale - lv.half
     dist, want = np.full((len(z), len(x)), np.inf), np.zeros((len(z), len(x)))
     for q, C in Q:
-        half = {"crossing": 6.0 + (SPACING / 2 if q.part.double else 0), "platform": 1.6}.get(q.part.group, HALF)
+        half = 7.0 if q.part.group == "crossing" and is_game(q.name) else {"crossing": 6.0 + (SPACING / 2 if q.part.double else 0), "platform": 1.6}.get(q.part.group, HALF)
         for A in C:
             i0, i1 = np.searchsorted(x, [A[:, 0].min() - reach, A[:, 0].max() + reach])
             j0, j1 = np.searchsorted(z, [A[:, 2].min() - reach, A[:, 2].max() + reach])

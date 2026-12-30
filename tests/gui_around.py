@@ -145,4 +145,53 @@ if spots:
     shot("6_vehicles")
 w.lv.dirty.clear()
 print("OK")
+# an image as the colour of the surroundings, the names of the tiles, and hiding the surroundings
+from PIL import Image
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QFileDialog
+from bf2map import ui_around
+g = np.zeros((1200, 1200, 3), np.uint8)
+g[..., 0], g[..., 1], g[..., 2] = np.linspace(60, 200, 1200), np.linspace(180, 90, 1200)[:, None], 60
+Image.fromarray(g).save(out / "far.png")
+QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(out / "far.png"), ""))
+was, inner = lv.sec_color.copy(), lv.color.copy()
+
+
+def answer():
+    d = QApplication.activeModalWidget()
+    assert isinstance(d, ui_around.FarImageDialog) and d.whole.isChecked()
+    d.blend.setValue(200)
+    d.grab().save(str(out / "far_dialog.png"))
+    d.accept()
+
+
+QTimer.singleShot(400, answer)
+w.import_far_image()
+c = lambda x, z: lv.sec_color[around.at(lv, x * lv.world, z * lv.world)].astype(int)
+assert abs(c(-1.3, 1.3) - (69, 174, 60)).max() < 12 and abs(c(1.3, -1.3) - (190, 96, 60)).max() < 12, (c(-1.3, 1.3), c(1.3, -1.3))
+assert np.array_equal(lv.color, inner)
+w._select_tool("raise")
+V.top_view()
+V.eye[1] = lv.world * 3.2
+V.update()
+shot("names_far")
+N = {n: p for n, p, _ in V.tile_labels()}
+assert {f"tx_s{i}" for i in range(8)} <= set(N), sorted(N)
+x0, y0 = V.screen(np.array([[-1.5 * lv.world, 0, 1.5 * lv.world]]))[0][0]
+assert np.hypot(*(N["tx_s0"][0] - (x0, y0))) < 40 and N["tx_s0"][0][0] < N["tx_s0"][1][0] and N["tx_s0"][0][1] < N["tx_s0"][1][1]
+V.eye[1] = lv.world * .5
+V.update()
+shot("names_near")
+print("names:", sorted(n for n, *_ in V.tile_labels())[:40])
+assert V.far and w.a_around.isChecked()
+w.a_around.trigger()
+assert not V.around_on and not V.far and not any(n.startswith("tx_s") for n, *_ in V.tile_labels())
+V.eye, V.yaw, V.pitch = np.array([H - 500.0, 420.0, -100.0]), 90.0, -22.0
+shot("hidden")
+w.a_around.trigger()
+shot("shown")
+assert V.around_on and V.far
+w._undo(True)
+assert np.array_equal(lv.sec_color, was)
+print("image of the surroundings, names and hiding: fine")
 w._confirm_leave = lambda: True; w.close()

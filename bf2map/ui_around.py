@@ -1,19 +1,100 @@
-"""Window for putting together the low detail texture: what the ground looks like from afar and in the surroundings."""
+"""Windows for the look of the surroundings: an image as their colour, and the low detail texture used there and from afar."""
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 import numpy as np
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFormLayout, QGridLayout, QLabel, QSlider, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QGridLayout, QHBoxLayout, QLabel, QRadioButton, QSlider, QVBoxLayout,
+                               QWidget)
 
-from . import around
+from . import around, edit
 
 ROWS = (("flat", "Flat ground (type 1)", "Grass, sand and dirt. This lies on most of the map, so choose the texture you painted most."),
         ("top", "Rock seen from above (type 2)", "Usually the same picture as the detail texture of your rock."),
         ("slope", "Rock on slopes (type 2)", "The same rock, projected from the sides so that it does not stretch."))
 CHANNEL = {"top": 0, "slope": 1, "flat": 2}
 AS_IS = "as it is now"
+
+
+class FarImageDialog(QDialog):
+    """An image as the colour of the surroundings."""
+
+    def __init__(self, win, img: np.ndarray, name: str):
+        from .app import buttons, spin
+        super().__init__(win)
+        self.setWindowTitle("Colour of the surroundings")
+        self.lv, self.img = win.lv, img
+        lay = QHBoxLayout(self)
+        self.pic = QLabel(alignment=Qt.AlignCenter)
+        self.pic.setFixedSize(384, 384)
+        lay.addWidget(self.pic)
+        side = QVBoxLayout()
+        lay.addLayout(side)
+        side.addWidget(QLabel(f"<b>{name}</b>, {img.shape[1]} × {img.shape[0]} px"))
+        self.whole = QRadioButton("A picture of the map with its surroundings, north at the top")
+        self.whole.setToolTip(f"It is stretched over {3 * win.lv.world:g} × {3 * win.lv.world:g} m. The map lies in the middle, in the yellow square.")
+        self.tiled = QRadioButton("A texture that repeats")
+        side.addWidget(self.whole), side.addWidget(self.tiled)
+        f = QFormLayout()
+        self.every = spin(100, 4, 3 * win.lv.world, 10, 0, " m")
+        f.addRow("Repeats every", self.every)
+        self.middle = QCheckBox("Colour the map with it too")
+        self.middle.setToolTip("Its middle becomes the colour of the map. For a sharp map use a separate image: Ground > Apply an image as ground colour.")
+        f.addRow(self.middle)
+        self.blend = spin(0, 0, win.lv.world, 25, 0, " m")
+        self.blend.setToolTip("The colours of the map run out into the surroundings over this distance, so the edge does not show. 0: a sharp edge.")
+        f.addRow("Blend with the map over", self.blend)
+        side.addLayout(f)
+        t = QLabel(f"One pixel covers {win.lv.world / around.PX:g} m there, so finer patterns turn into a plain colour. The game adds the low detail texture on top.",
+                   objectName="hint", wordWrap=True)
+        side.addWidget(t)
+        side.addStretch(1)
+        side.addWidget(buttons(self, "Use it"))
+        big = min(img.shape[:2]) >= 1024 and img.shape[0] == img.shape[1]
+        (self.whole if big else self.tiled).setChecked(True)
+        for s in (self.whole.toggled, self.every.valueChanged, self.middle.toggled, self.blend.valueChanged):
+            s.connect(self.show_it)
+        self.show_it()
+
+    def result(self) -> np.ndarray:
+        return around.picture(self.lv, self.img, None if self.whole.isChecked() else self.every.value())
+
+    def show_it(self, *_) -> None:
+        from .app import pixmap
+        lv, on = self.lv, self.whole.isChecked()
+        self.every.setEnabled(not on)
+        self.blend.setEnabled(not self.middle.isChecked())
+        look = replace(lv, sec_color=lv.sec_color.copy(), dirty=set(), dirty_tiles={k: set() for k in lv.dirty_tiles})
+        a = self.result()
+        around.put_picture(edit.Stroke(look), a, 0 if self.middle.isChecked() else self.blend.value())
+        p, n = look.sec_color, around.PX
+        from PIL import Image
+        p[n:2 * n, n:2 * n] = a[n:2 * n, n:2 * n] if self.middle.isChecked() else np.asarray(Image.fromarray(lv.color).resize((n, n), Image.BOX))
+        q = pixmap(p, 384)
+        d = QPainter(q)
+        d.setPen(QPen(QColor(255, 210, 60), 2))
+        d.drawRect(128, 128, 128, 128)
+        d.end()
+        self.pic.setPixmap(q)
+
+    def apply(self, st) -> None:
+        a = self.result()
+        if self.middle.isChecked():
+            from PIL import Image
+            c, n = self.lv.color.shape[0], around.PX
+            st.touch("color", 0, c, 0, c)
+            if self.whole.isChecked():                       # from the image itself, sharper than from the picture of the surroundings
+                h, w = self.img.shape[:2]
+                self.lv.color[:] = np.asarray(Image.fromarray(self.img).resize((c, c), Image.LANCZOS, box=(w / 3, h / 3, w * 2 / 3, h * 2 / 3)))
+            else:
+                k = max(round(self.every.value() / self.lv.px), 1)
+                t = np.asarray(Image.fromarray(self.img).resize((k, max(round(k * self.img.shape[0] / self.img.shape[1]), 1)), Image.LANCZOS))
+                self.lv.color[:] = t[np.ix_(np.arange(c) % t.shape[0], np.arange(c) % t.shape[1])]
+            self.lv.mark_px("color", 0, c, 0, c)
+        around.put_picture(st, a, 0 if self.middle.isChecked() else self.blend.value())
 
 
 class LowDetailDialog(QDialog):
