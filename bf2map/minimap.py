@@ -42,6 +42,7 @@ class Scene:
     """To, co ma trafić na mapę, w metrach mapy."""
     trees: np.ndarray = field(default_factory=lambda: np.zeros((0, 3)))      # x, z, promień korony
     fields: list[np.ndarray] = field(default_factory=list)                   # (n, 2) kępy każdego pola
+    field_areas: list[float] = field(default_factory=list)                   # m² taken by one clump or plant, without it 27.8
     roads: list[tuple[str, np.ndarray, float]] = field(default_factory=list)   # rodzaj, oś (n, 2), szerokość
     houses: list[np.ndarray] = field(default_factory=list)                   # (4, 2)
     walls: list[np.ndarray] = field(default_factory=list)                    # (2, 2) płoty i mury
@@ -72,7 +73,7 @@ def _box(o: ob.Obj, b) -> np.ndarray:
     return ob.footprint(o, b)
 
 
-def collect(lv: Level, lib: ob.Library | None, objs, trees: dict[str, np.ndarray], radius, crops, roads, templates) -> Scene:
+def collect(lv: Level, lib: ob.Library | None, objs, trees: dict[str, np.ndarray], radius, crops, roads, templates, areas=()) -> Scene:
     """trees: jak z growth.Scatter.place, radius(nazwa): promień modelu, crops: lista tablic (n, 2+)."""
     s = Scene()
     pts = [np.column_stack([a[:, :2], np.full(len(a), min(max(radius(n) * 0.45, 0.6), 5.0))]) for n, a in trees.items()
@@ -108,6 +109,7 @@ def collect(lv: Level, lib: ob.Library | None, objs, trees: dict[str, np.ndarray
         s.trees = np.concatenate(pts)
         s.trees = s.trees[lv.height_at(s.trees[:, 0], s.trees[:, 1]) > lv.sea_level]
     s.fields = [np.asarray(a, float)[:, :2] for a in crops if len(a)]
+    s.field_areas = [m for a, m in zip(crops, areas) if len(a)]
     for r in roads:
         t = templates.get(r.template.lower())
         k = road_class(t) if t and r.usable else None
@@ -260,7 +262,8 @@ def field_cover(lv: Level, s: Scene) -> np.ndarray | None:
     n = max(int(round(lv.world / 4)), 8)
     a = np.zeros((n, n), np.float32)
     if s.fields:
-        a = np.maximum(a, np.minimum(_cover(np.concatenate(s.fields), 27.8, lv.half, 7.0), 1))
+        areas = np.repeat(s.field_areas or [27.8] * len(s.fields), [len(q) for q in s.fields])
+        a = np.maximum(a, np.minimum(_cover(np.concatenate(s.fields), areas, lv.half, 7.0), 1))
     own = [i for i, l in enumerate(lv.layers[:lv.weights.shape[-1]]) if re.search(r"field|plow|plough|crop|wheat", l.detail_name, re.I)]
     if own:
         c = lv.weights.shape[0]

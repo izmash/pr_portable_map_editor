@@ -32,7 +32,8 @@ class MapTools(Ext):
     def scene(self) -> mm.Scene:
         w, o = self.win, self.win.ext[0]
         trees = w.forest.place(w.lv, w.growth["over"], w.meshes) if w.growth else {}
-        return mm.collect(w.lv, o.lib, [q for q in o.objs if not q.where], trees, w.meshes.radius, [f.array() for f in w.fields], w.roads, w.templates)
+        return mm.collect(w.lv, o.lib, [q for q in o.objs if not q.where], trees, w.meshes.radius, [f.array() for f in w.fields], w.roads, w.templates,
+                          [f.step(w.crops[f.crop]) ** 2 if f.crop in w.crops and w.crops[f.crop].single else 27.8 for f in w.fields])
 
 
 class MapDialog(QDialog):

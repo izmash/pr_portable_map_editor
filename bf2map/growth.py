@@ -300,7 +300,7 @@ def layer_mask(lv: Level, layer: int):
 
 
 def road_block(lv: Level, a: np.ndarray, rs, templates, margin: float = 1.5, outlines=(), clumps=()) -> np.ndarray:
-    """Siatka miejsc zajętych przez drogi, skrzyżowania i pola."""
+    """Siatka miejsc zajętych przez drogi, skrzyżowania i pola. clumps: x, z and how far around each one the ground is taken."""
     n, step = grid(a, lv)
     out = np.zeros((n, n), bool)
     for r in rs:
@@ -318,12 +318,13 @@ def road_block(lv: Level, a: np.ndarray, rs, templates, margin: float = 1.5, out
             X, Z = np.meshgrid(np.arange(lo[0], hi[0]) * step - lv.half, np.arange(lo[1], hi[1]) * step - lv.half)
             out[lo[1]:hi[1], lo[0]:hi[0]] |= edit.polygon_distance(X, Z, o) > -margin
     if len(clumps):
-        C, k = np.asarray(clumps, float)[:, :2], int(np.ceil(3.5 / step))
+        C, far = np.asarray(clumps, float)[:, :2], np.maximum(np.asarray(clumps, float)[:, 2], step * .75)
+        k = int(np.ceil(far.max() / step))
         g = np.rint((C + lv.half) / step).astype(int)
         for i in range(-k, k + 1):
             for j in range(-k, k + 1):
                 q = np.clip(g + (j, i), 0, n - 1)
-                m = np.hypot(*(q * step - lv.half - C).T) <= 3.5
+                m = np.hypot(*(q * step - lv.half - C).T) <= far
                 out[q[m, 1], q[m, 0]] = True
     return out
 

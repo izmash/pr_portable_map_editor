@@ -94,6 +94,7 @@ class Level:
     sec_color: np.ndarray | None = None         # the surroundings as one 3 × 3 picture with the map in the middle, see around.py
     sec_low: np.ndarray | None = None           # which part of the low detail texture lies there
     sec_height: np.ndarray | None = None        # heights of all eight tiles together, made when needed
+    photo: tuple | None = None                  # imagery a new map is made from: (map, with surroundings), until overlays.py keeps it
     sec_bound: bool = False                     # secondary holds windows of sec_height
     low_texture: np.ndarray | None = None       # new low detail texture, its recipe and size, until saved
     low_recipe: dict | None = None
@@ -181,8 +182,9 @@ class Level:
         return self.world / self.tiles
 
     def set_layer(self, i: int, detail: str | None = None, material: str | None = None, tiling: int | None = None,
-                  low: int | None = None):
-        """Zmienia teksturę detalu, materiał fizyczny albo gęstość warstwy na całej mapie."""
+                  low: int | None = None, color: str | None = None, sides: tuple[float, float] | bool | None = None):
+        """Zmienia teksturę detalu, materiał fizyczny albo gęstość warstwy na całej mapie.
+        sides: repeats on a tile along slopes, False: the texture is laid only from above."""
         l = self.layers[i] = replace(self.layers[i])
         if detail:
             l.detail_texture = _T + "detail\\" + detail + ".dds"
@@ -190,13 +192,18 @@ class Level:
             l.top_tiling = int(tiling)
         if low is not None:
             l.low_detail = low
+        if color:
+            l.color_texture = _T + "color\\" + color + ".dds"
+            l.name = color
+        if sides is not None:
+            l.plane_map, l.side_tiling = int(bool(sides)), tuple(map(float, sides)) if sides else l.side_tiling
         if material and material != l.material:
             l.material = material
             k = self.color.shape[0] / (self.n - 1)
             at = np.minimum((np.arange(self.n) * k).astype(int), self.color.shape[0] - 1)
             self.mat[self.weights[np.ix_(at, at)].argmax(-1) == i] = l.material_id
             self.dirty.add("mat")
-        self.dirty.add("ground")
+        self.dirty.add("ground" if detail or material or tiling or low is not None or sides is not None else "slots")      # the game does not need the colour of a slot
 
     # ---- wysokości ----
     def fit_height_range(self, margin: float = 1.02) -> None:
@@ -449,7 +456,7 @@ def save(lv: Level, backup_root: Path, parts=("terrain", "textures"), bk: Backup
         lv.dirty -= {"height", "secondary", "sea", "geo", "game"}
     if "textures" in parts:
         _save_ground(lv, bk)
-        lv.dirty -= {"ground", "mat"}
+        lv.dirty -= {"ground", "mat", "slots"}
         for s in lv.dirty_tiles.values():
             s.clear()
     return bk
@@ -500,13 +507,17 @@ def _save_heights(lv: Level, bk: Backup) -> None:
 
 def _save_ground(lv: Level, bk: Backup) -> None:
     p = lv.path
-    if "ground" in lv.dirty:
+    if {"ground", "slots"} & lv.dirty:
         f = p / "Editor" / "GroundProperties.con"
         t = _read(f)
         if t:
+            was = _load_layers(t)
             for i, l in enumerate(lv.layers):
                 for key, val in (("DetailTexture", f'"{l.detail_texture}"'), ("Material", l.material),
-                                 ("TopTiling", str(l.top_tiling)), ("LowDetailType", str(l.low_detail))):
+                                 ("TopTiling", str(l.top_tiling)), ("LowDetailType", str(l.low_detail)), ("ColorTexture", f'"{l.color_texture}"'),
+                                 ("PlaneMap", str(l.plane_map)), ("SideTiling", "{:g}/{:g}".format(*l.side_tiling))) if was[i] != l else ():
+                    if not re.search(rf"GroundProperties\.Set{key}[ \t]+{i}[ \t]", t, re.I):       # some maps do not name every setting
+                        t = t.rstrip() + f"\r\nGroundProperties.Set{key} {i} {val}\r\n"
                     t = _sub(t, rf"(GroundProperties\.Set{key}[ \t]+{i}[ \t]+)[^\r\n]+", val)
         else:
             from .newlevel import _ground

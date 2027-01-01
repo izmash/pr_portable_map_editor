@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QPoint, QSize, Qt
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QComboBox, QLabel, QStyledItemDelegate, QVBoxLayout, QWidget
 
@@ -164,6 +164,7 @@ class PictureBox(QComboBox):
         self.view().setMinimumWidth(self.view().sizeHintForColumn(self.modelColumn()) + 30)
         super().showPopup()
         self._big(self.currentIndex())
+        QTimer.singleShot(220, lambda: self.view().isVisible() and not self.tip.isVisible() and self._big(self.currentIndex()))      # the list unrolls first
 
     def hidePopup(self):
         self.tip.hide()

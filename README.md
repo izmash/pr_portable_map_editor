@@ -42,7 +42,7 @@ Explanations are behind the small square question marks: point at one or click i
 3. **Terrain** section: raise/lower, smooth, flatten, roughen, even ramp. **Ground** section: ground detail and colour.
    Trenches and craters: **Sharp cut**, **Trench**, **Craters** (see below).
 4. Roads: **Roads > Load roads from OpenStreetMap**, or by hand with **Draw road** and **Edit road** (see below).
-5. Fields: **Outline field** (corners, then Enter) or **Paint field with clumps**.
+5. Fields: **Outline field** (corners, then Enter) or **Paint field**, with single plants or PR's clumps (see below).
    Saving merges each field into one object whose centre lies on a terrain grid vertex.
 6. Plants: **Trees (overgrowth)** and **Grass (undergrowth)** (see below).
 7. Objects: buildings, fences, rocks, smoke and fire (see below).
@@ -124,12 +124,30 @@ A map has 6 detail layers, and colour and detail are separate things. Colour is 
 - Ctrl + click picks the detail under the cursor, and also the colour when it comes from the palette.
 - A slope or height condition limits the brush, e.g. rock only on slopes above 25°.
   The button under the conditions applies the layer to the whole map at once.
-- The detail texture, its size and the in-game surface can be changed for every layer. Ctrl+Z does not undo this change.
+- **Slots 1–6**: each layer is a pair of a **detail texture** (the pattern seen up close) and a **colour texture** (what it paints with and what you see from
+  afar). You choose both from lists with pictures; below them are the detail, the colour, and both together as the game mixes them.
+  The guides of DICE and Forgotten Hope 2 advise this order: 1 rock, 2 grass, 3 sand or dirt, 4 tarmac, 5 and 6 anything.
+- Another detail texture changes the slot on the whole map at once. With **Set the rest as on PR maps** the slot also gets the colour, in-game surface, size
+  and look from afar that PR maps use most often with it. Ctrl+Z does not undo this. Ground that is already painted keeps its colour.
+- **More settings of this slot**: size of one texture, in-game surface, look from afar, and laying the texture on slopes from the side (for rock).
+- The lists also have the textures a map brings itself, in `common/terrain/textures` or `Editor/common/terrain/textures`.
 - **Show on the map** under the list of layers (Shift+F3) colours the ground by detail layer, so you see which detail lies where. It is off
   until you turn it on and works with every tool. The slider sets how see-through the colours are, **Colour** changes the colour of the
   selected layer: at first red, green, yellow, blue, purple and cyan from the top of the list. The surroundings show their type of ground in the
   colour of the first layer of that type. None of this is saved to the map.
 - F1 shows colour with detail, F2 colour alone, F3 the layer layout.
+
+## Overlay pictures
+
+**Ground > Overlay pictures…** lays up to three pictures over the terrain, e.g. an old map, an aerial photo from the war or a sketch. The window can stay open
+while you work, and the tools draw on the terrain under the picture.
+
+- **Align by two points**: click a spot on the picture, then where it belongs on the map, and the same for a second spot far away.
+  The picture is moved, turned and scaled to fit. You can also type the width, position and rotation, or drag it with **Move with the mouse**.
+- Opacity is set for each picture. **Shift+F2** hides and shows them all.
+- The pictures are copied to `Editor/tmp` of the map, their settings are in `Editor/bf2pme_overlays.json`. The game, the minimap and the packed map never have them.
+- A **new map from a real place** keeps its imagery there as a backup, as it was downloaded: `satellite.jpg` and `satellite_surroundings.jpg`.
+  The first one is ready as overlay 1, turned off.
 
 ## Heightmap resolution
 
@@ -175,7 +193,7 @@ The eight tiles around the playable area are shaped and painted with the same to
 - **Terrain > Smooth the surroundings** and **Fit the surroundings to the map edges** work on all of them at once.
 - **Ground > Only in chosen places > Apply to the surroundings** paints them by slope or height, e.g. rock on steep slopes.
 - The game draws no detail textures there. A painted layer leaves its colour and its **Seen from afar** type: smooth, slightly bumpy or rocky.
-  F3 shows the types in the colours of the layers. The type is a setting of the layer, under **Change the selected layer on the whole map**.
+  F3 shows the types in the colours of the layers. The type is a setting of the layer, under **More settings of this slot**.
 - In the present game the surroundings are coarse: on a 2 km map one grid square is 8 m, one pixel of colour 4 m and one step of height usually below 1 m.
 
 ### Low detail texture
@@ -230,6 +248,15 @@ The 3D view shows the result. The minimap does not use this texture.
 - Loaded roads are named `osm_...` and are edited like any other. Importing again replaces them
   but leaves roads drawn by hand. Ctrl+Z undoes the whole import.
 - The largest PR map has 383 roads, so in a town turn off the less important kinds.
+
+## Fields
+
+- **Single plants**: two crossed pictures cut out of PR's clumps. They follow the edge of a field to a metre or two. You set the spacing, and
+  they can stand **in rows** in any direction. Corn and cannabis need about a third of the vertices of clumps, wheat and the like about the same number.
+- **PR clumps**: the ready bunches, about 9.5 m wide, which were made for placing by hand in BF2Editor.
+- A click on a field in the list brings back its settings. Change them and press **Apply to the selected field** to plant it again inside the same outline.
+  **Change all clumps to single plants** does it for every field of clumps. Ctrl+Z takes both back.
+- Either way a field is one object in the game.
 
 ## Trenches and craters
 
@@ -616,7 +643,8 @@ Triggers and birds from `AmbientObjects.con` stay unchanged, but cannot be edite
 - `Editor/bf2pme_location.json`: coordinates of the map centre, scale and rotation
 - fields: `objects/vegitation/fields/<name>/` (the game draws leaves see-through only in a folder of that name), `Fields.con` and `run Fields.con` in the game part of `Init.con`
 - models of fields, poles and moving objects for the game: `objects_server.zip`, `objects_client.zip`
-- `Editor/bf2pme_fields.json`: field clumps, so that fields can be edited later
+- `Editor/bf2pme_fields.json`: field clumps and plants, so that fields can be edited later
+- overlay pictures: `Editor/tmp` and `Editor/bf2pme_overlays.json`, written at once and not with the map
 - compiled files: see “Saving and compiling”; `Editor/bf2pme_uncompiled.json` lists what was saved but not compiled yet
 
 The previous version of every overwritten file goes to `backups/<map>/<date>/`.

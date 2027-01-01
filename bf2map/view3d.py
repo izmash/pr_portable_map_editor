@@ -246,6 +246,13 @@ void main(){
   }
   frag = vec4(mix(c, fog_col, fog.z > 0.5 ? smoothstep(fog.x, fog.y, dist) : 0.55 * smoothstep(1500.0, 9000.0, dist)), 1);
 }"""
+_OVERLAY = """#version 330
+in vec3 wp; out vec4 frag; uniform sampler2D pic; uniform vec2 mid, size, right, up; uniform float strength; uniform vec3 eye, fog;
+void main(){
+  vec2 d = wp.xz - mid, q = vec2(dot(d, right), dot(d, up)) / size + 0.5; vec4 c = texture(pic, q);
+  if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) discard;
+  frag = vec4(c.rgb, c.a * strength * (fog.z > 0.5 ? 1.0 - smoothstep(fog.x, fog.y, length(wp - eye)) : 1.0));
+}"""                                                    # a picture laid over the terrain, see overlays.py
 # Wind as in the game. Leaves (RaShaderLeaf.fx): the whole crown moves, big plants slowly and far. In overgrowth that part of the shader
 # is switched off, so its trees stand still. Grass (Undergrowth.fx) bends more towards the top; the 16 movements the game
 # chooses from are computed by the engine, so their speed here is a guess.
@@ -596,6 +603,7 @@ class View3D(water.WaterView, QOpenGLWidget):
         self.gizmo = None                                            # uchwyty zaznaczonych obiektów (ui_gizmo.Gizmo)
         self.far = False                                             # the brush reaches the surroundings
         self.around_on = True                                        # the surroundings are drawn
+        self._overlays, self._laying = [], 0                         # pictures over the terrain: (image, overlays.Overlay); 1 while they are drawn
         self.layer_tint, self.layer_colors = 0.0, LAYER_COLORS.copy()       # 0-1: how strongly the colours of the layers cover the ground
         self._low, self._low_dirty, self.low_on, self.low_types = None, False, True, [0.0] * 6      # low detail texture and its size
         self.sky_clicks = False                                      # klik ponad horyzontem też coś znaczy
@@ -1427,6 +1435,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
     def initializeGL(self) -> None:
         self.ctx = c = moderngl.create_context(require=330)
         self.prog = c.program(vertex_shader=_VS, fragment_shader=_FS)
+        self.vprog, self._over_tex = c.program(vertex_shader=_VS, fragment_shader=_OVERLAY), {}
         self.cprog = c.program(vertex_shader=_CVS, fragment_shader=_CFS)
         self.lprog = c.program(vertex_shader=_LVS, fragment_shader=_LFS)
         self.oprog = c.program(vertex_shader=_OVS, fragment_shader=_OFS)
@@ -1663,14 +1672,14 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
                 p = self._nine[1].get(i)
                 if p is None:
                     buf = self.ctx.buffer(reserve=32, dynamic=True)
-                    p = self._nine[1][i] = [self.ctx.vertex_array(self.prog, [(buf, "4i 4i/i", "node", "side")], index_buffer=self._patch_index, index_element_size=4), buf, 0]
+                    p = self._nine[1][i] = [self._patch_arrays(buf), buf, 0]
                 q = a[at == i]
                 p[1].orphan(max(q.nbytes, 32))
                 p[1].write(q.tobytes())
                 p[2] = len(q)
             self._nine[0] = key
-        vao, _, count = self._nine[1][z * 3 + x + 4]
-        vao.render(moderngl.TRIANGLES, instances=count)
+        both, _, count = self._nine[1][z * 3 + x + 4]
+        both[self._laying].render(moderngl.TRIANGLES, instances=count)
 
     def _ground(self, n: int, low: int = 0) -> None:
         """Draws n x n cells of the height map in use. low: side of the coarsest grid, for a map too fine to be drawn whole."""
@@ -1678,14 +1687,60 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         p = self._patches.get(low > 0 and "fine" or n)
         if p is None:
             buf = self.ctx.buffer(reserve=32 * max((n // 128) ** 2, 1), dynamic=True)
-            p = self._patches[low > 0 and "fine" or n] = [self.ctx.vertex_array(self.prog, [(buf, "4i 4i/i", "node", "side")], index_buffer=self._patch_index, index_element_size=4), buf, None, 0]
+            p = self._patches[low > 0 and "fine" or n] = [self._patch_arrays(buf), buf, None, 0]
         if p[2] != key:
             y = float(self.lv.height_at(self.eye[0], self.eye[2])) if low else 0.0
             a = patches(n, low, (self.eye + [self.lv.half, -y, self.lv.half]) / self.lv.scale if low else None)
             p[1].orphan(max(a.nbytes, 32))
             p[1].write(a.tobytes())
             p[2:] = key, len(a)
-        p[0].render(moderngl.TRIANGLES, instances=p[3])
+        p[0][self._laying].render(moderngl.TRIANGLES, instances=p[3])
+
+    def _patch_arrays(self, buf) -> tuple:
+        """The same patches for the terrain and for the pictures laid over it."""
+        return tuple(self.ctx.vertex_array(P, [(buf, "4i 4i/i", "node", "side")], index_buffer=self._patch_index, index_element_size=4) for P in (self.prog, self.vprog))
+
+    def set_overlays(self, pictures: list) -> None:
+        """pictures: (image, first row at the top, its overlays.Overlay). The later ones lie on top."""
+        self._overlays = pictures
+        self.update()
+
+    def _draw_overlays(self, mvp: bytes, one: bool) -> None:
+        c, P, lv = self.ctx, self.vprog, self.lv
+        for k in [k for k in self._over_tex if k not in {id(a) for a, _ in self._overlays}]:
+            self._over_tex.pop(k)[0].release()
+        P["mvp"].write(mvp)
+        P["hmap"].value, P["pic"].value, P["half_size"].value, P["eye"].value = 0, 1, lv.half, tuple(map(float, self.eye))
+        e = self.env
+        P["fog"].value = (*map(float, e["fog"]), float(e["fog_on"]))
+        c.enable(moderngl.BLEND)
+        c.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
+        c.depth_func, c.polygon_offset = "<=", (-1.0, -2.0)
+        fbo = c.fbo
+        fbo.depth_mask, self._laying = False, 1
+        try:
+            for a, o in self._overlays:
+                if id(a) not in self._over_tex:
+                    t = c.texture((a.shape[1], a.shape[0]), a.shape[2], np.ascontiguousarray(a[::-1]).tobytes(), alignment=1)
+                    t.build_mipmaps()
+                    t.filter, t.anisotropy, t.repeat_x, t.repeat_y = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR), 8.0, False, False
+                    self._over_tex[id(a)] = t, a                # the picture is kept, so that its number is not given to another one
+                self._over_tex[id(a)][0].use(1)
+                right, up = o.axes()
+                P["mid"].value, P["size"].value, P["strength"].value = (o.x, o.z), (max(o.width, .1), max(o.height, .1)), o.strength
+                P["right"].value, P["up"].value = tuple(map(float, right)), tuple(map(float, up))
+                self.tex["height"].use(0)
+                P["step_m"].value, P["origin"].value, P["drop"].value = lv.scale, (0.0, 0.0), 0.0
+                self._tile(0, 0) if one else self._ground(lv.n - 1, max(lv.low_n - 1, 0))
+                P["drop"].value = 0.0 if one else 0.3
+                for h, _, _, (x, z), k in self.sec if self.around_on else ():
+                    h.use(0)
+                    P["origin"].value, P["step_m"].value = (x * lv.world, z * lv.world), lv.world / k
+                    self._tile(x, z) if one else self._ground(k)
+        finally:
+            fbo.depth_mask, self._laying = True, 0
+            c.polygon_offset, c.depth_func = (0.0, 0.0), "<"
+            c.disable(moderngl.BLEND)
 
     def _mvp(self) -> np.ndarray:
         r, u, f = self._axes()
@@ -1908,6 +1963,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             h.use(0), col.use(1), part.use(8)
             u("origin", (x * lv.world, z * lv.world)), u("step_m", lv.world / k)
             self._tile(x, z) if one else self._ground(k)
+        if self._overlays:
+            self._draw_overlays(mvp, one)
         self.tex["height"].use(0)
         self._draw_roads(mvp)
         self.tex["height"].use(0)
@@ -1948,7 +2005,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             return None
         lv, c = self.lv, self.ctx
         keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "objects_on", "_tree_data",
-                                              "_tree_range", "_ghost", "_extra", "low_on", "far", "layer_tint")}
+                                              "_tree_range", "_ghost", "_extra", "low_on", "far", "layer_tint", "_overlays")}
         H = lv.half
         M = np.array([[1 / H, 0, 0, 0], [0, 0, 1 / H, 0], [0, -1 / 5000, 0, 0], [0, 0, 0, 1]], float)
         self.makeCurrent()
@@ -1960,6 +2017,7 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
             self.grid, self.mode, self.brush_visible, self.growth, self._growth_dirty, self.layer_tint = False, 0, False, None, True, 0.0
             self.objects_on, self._ghost, self._extra, self._tree_range = objects, none, none, 1e9
             self.low_on = self.far = False                     # the minimap keeps the plain colour of the ground
+            self._overlays = []
             if not trees:
                 self._tree_data = {}
             self.eye = np.array([0.0, 60.0, 0.0])
@@ -2006,8 +2064,8 @@ void main(){ vec4 c = texture(tex, t); if (c.a < 0.3) discard;
         if self.ctx is None or self.lv is None:
             return None
         c = self.ctx
-        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on", "far", "layer_tint", "around_on")}
-        self.far, self.around_on = False, True
+        keep = {k: getattr(self, k) for k in ("eye", "env", "grid", "mode", "brush_visible", "growth", "_ghost", "_extra", "grass_on", "sway_on", "effects_on", "objects_on", "far", "layer_tint", "around_on", "_overlays")}
+        self.far, self.around_on, self._overlays = False, True, []
         self.makeCurrent()
         old = c.detect_framebuffer(self.defaultFramebufferObject())
         out, none = [], (np.zeros((0, 6)), np.zeros(0, int), [])

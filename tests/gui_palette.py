@@ -29,7 +29,7 @@ while w.lv is None and time.time() - t < 40: spin(.05)
 lv = w.lv; V.objects_on = False; V.look_at(0, 0, 160); w.radius.setValue(12); w.strength.setValue(100); w.hard.setValue(90); spin(.3)
 tool("layer"); P = w.palettes[0]
 assert w.color_from.currentIndex() == 0 and w.tex.isVisible() and not P.isVisible(); shot("1_z_tekstury")
-w.color_from.setCurrentIndex(1); w.color_from.activated.emit(1); spin(.1); assert P.isVisible() and not w.tex.isVisible() and not w.tex_view.isVisible()
+w.color_from.setCurrentIndex(1); w.color_from.activated.emit(1); spin(.1); assert P.isVisible() and w.tex_view.isVisible()
 w.paint_what.setCurrentIndex(1); spin(.05); assert not P.isVisible() and not w.color_from.isVisible(); w.paint_what.setCurrentIndex(0); spin(.05)
 # kolor z palety i pędzel
 i = (int(lv.weights[lv.weights.shape[0] // 2, lv.weights.shape[1] // 2].argmax()) + 2) % 6; w.layer_list.setCurrentRow(i)

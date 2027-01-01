@@ -97,7 +97,7 @@ class Saving:
         D, T = lv.dirty, lv.dirty_tiles
         if D & {"height", "secondary", "sea", "geo", "game"}:
             out.add("terrain")
-        if D & {"ground", "mat"} or lv.low_changed or any(T.values()):
+        if D & {"ground", "mat", "slots"} or lv.low_changed or any(T.values()):
             out.add("textures")
         if self.roads_dirty or self.junc_dirty or self.road_lag or "junctions" in D or junctions.outdated(lv):
             out.add("roads")
@@ -189,6 +189,7 @@ class Saving:
         if self.new_level:
             newlevel.write_skeleton(lv)
             self.new_level = False
+            self.pictures.saved()
         bk = level.Backup(self.backups, lv.path)
         old = level.rename_old_files(lv.path, bk)
         D, T = set(lv.dirty), {k: set(v) for k, v in lv.dirty_tiles.items()}
@@ -265,7 +266,7 @@ class Saving:
         if "fields" in parts and (self.fields_dirty or self.field_lag or "height" in D and "terrain" in parts and has_fields):
             r = fields.export(played(lv), self.fields, self.crops, bk)
             self.fields_dirty = self.field_lag = False
-            msg += f" Fields: {r['count']} objects from {r['clumps']} clumps ({r['bytes'] / 1e6:.1f} MB)."
+            msg += f" Fields: {r['count']} objects from {r['clumps']} plants and clumps ({r['bytes'] / 1e6:.1f} MB)."
         notes = archives.pack(lv, bk)
         if not notes:
             lv.dirty.discard("archives")

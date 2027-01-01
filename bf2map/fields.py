@@ -1,7 +1,11 @@
-"""Pola uprawne: malowanie kępami i scalanie całego pola w jeden obiekt .staticmesh."""
+"""Fields of crops, painted with single plants or with PR's clumps. Each whole field is merged into one .staticmesh.
+
+PR's clumps were made for placing by hand in BF2Editor: about 9.5 m wide, so they have to overlap, and the edge of a field is ragged.
+A single plant is two crossed pictures cut out of a clump. It follows the edge to a metre, can stand in rows, and needs fewer vertices."""
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,10 +32,16 @@ class Crop:
     mesh: sm.StaticMesh
     radius: float
     texture: str
+    gap: float = 0.0             # metres between single plants, 0: a clump
+    wide: bool = False           # a piece of a wall of wheat or the like, which in rows has to stand along them
+
+    @property
+    def single(self) -> bool:
+        return self.gap > 0
 
     @property
     def spacing(self) -> float:
-        return self.radius * 1.2     # 5,7 m dla kęp o promieniu 4,75 m, jak na mapach PR
+        return self.gap or self.radius * 1.2     # 5,7 m dla kęp o promieniu 4,75 m, jak na mapach PR
 
     @property
     def verts(self) -> int:
@@ -53,7 +63,69 @@ def load_crops(objects: Path) -> dict[str, Crop]:
         lod = m.geoms[0][0]
         r = float(max(np.abs(lod.bmin[[0, 2]]).max(), np.abs(lod.bmax[[0, 2]]).max()))
         out[name] = Crop(name, f, m, r, lod.materials[0].maps[0].decode("latin-1"))
+    return out | single_plants(out)
+
+
+WALL = 1.6                          # a picture longer than this is a wall of crops, of which one repeat of the texture makes a plant
+PLANT = "_plant"
+
+
+def single_plants(clumps: dict[str, Crop]) -> dict[str, Crop]:
+    """One plant out of every kind of clump: "wheat_clump_01" -> "wheat_plant"."""
+    out, seen = {}, set()
+    for name, c in clumps.items():
+        key = c.texture.lower().replace("\\", "/")
+        if key in seen:
+            continue                                        # a smaller clump of the same crop
+        p = _plant(c)
+        if p:
+            seen.add(key)
+            p.name = re.sub(r"_clump(_0?1(?!\d))?", "", name) + PLANT
+            out[p.name] = p
     return out
+
+
+def _plant(c: Crop) -> Crop | None:
+    src, lod = c.mesh, c.mesh.geoms[0][0]
+    m, P, U = lod.materials[0], src.offset(sm.USAGE_POSITION), src.offset(5)
+    tris = src.indices[m.istart:m.istart + m.inum].astype(int).reshape(-1, 3)
+    if U is None or m.vnum < 8:
+        return None
+    pick, way = [], None
+    for k in range(m.vnum // 4):                            # clumps are made of pictures with four corners each
+        v, t = src.vertices[m.vstart + 4 * k:m.vstart + 4 * k + 4], tris[(tris // 4 == k).all(1)]
+        d = v[:, [P, P + 2]] - v[:, [P, P + 2]].mean(0)
+        a = d[np.hypot(*d.T).argmax()]
+        long = float(np.hypot(*a))
+        if len(t) != 2 or long < .05:
+            return None
+        a = a / long
+        if way is None or abs(float(a @ way)) < .2:
+            pick.append((v.copy(), t - 4 * k, a, d @ a, long))
+            way = a
+        if len(pick) == 2:
+            break
+    if len(pick) < 2:
+        return None
+    wide, V, I, half = 2 * pick[0][4] > WALL, [], [], 0.0
+    for n, (v, t, a, s, long) in enumerate(pick):
+        half = half or long
+        u = v[:, U].copy()
+        if wide:
+            rate = (u[s > 0].mean() - u[s < 0].mean()) / (2 * long)
+            if n == 0:
+                half = float(np.clip(1 / max(abs(rate), 1e-3), 1.5, 4.0)) / 2
+            u = n * .37 + rate * (np.sign(s) * half + half)
+        v[:, [P, P + 2]] = np.sign(s)[:, None] * a * half
+        v[:, U] = u
+        V.append(v), I.append(t + 4 * n)
+        half = half if wide else 0.0
+    V, I = np.concatenate(V), np.concatenate(I).ravel().astype(np.uint16)
+    lo, hi = V[:, P:P + 3].min(0), V[:, P:P + 3].max(0)
+    mesh = sm.StaticMesh(src.head, src.attribs, src.vertformat, src.stride, V, I, src.u2,
+                         [[sm.Lod(lo, hi, lod.nodes, [sm.Material(m.alphamode, m.fx, m.technique, m.maps, 0, 0, len(I), len(V), m.tail, lo, hi)])]])
+    r = float(np.abs(V[:, [P, P + 2]]).max())
+    return Crop("", c.mesh_path, mesh, r, c.texture, round(max(r, 1.5), 1) if wide else 1.0, wide)
 
 
 @dataclass
@@ -61,16 +133,25 @@ class Field:
     name: str
     crop: str
     clumps: dict[tuple[int, int], tuple[float, float, float]] = field(default_factory=dict)  # x, z, obrót
+    spacing: float = 0.0                # single plants: metres between them, 0: as the crop has it
+    rows: bool = False                  # they stand in straight rows
+    turn: float = 0.0                   # direction of the rows in degrees from north
+    _made: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     def array(self) -> np.ndarray:
-        return np.array(list(self.clumps.values()), np.float32).reshape(-1, 3)
+        if self._made is None or len(self._made) != len(self.clumps):
+            self._made = np.array(list(self.clumps.values()), np.float32).reshape(-1, 3)
+        return self._made
 
-    @property
-    def area(self) -> float:
+    def copy(self) -> "Field":
+        return Field(self.name, self.crop, dict(self.clumps), self.spacing, self.rows, self.turn)
+
+    def step(self, crop: Crop) -> float:
+        return (self.spacing or crop.spacing) if crop.single else crop.spacing
+
+    def area(self, crop: Crop) -> float:
         """Przybliżona powierzchnia w hektarach."""
-        return self._cell_area * len(self.clumps) / 10000
-
-    _cell_area: float = 27.8
+        return len(self.clumps) * self.step(crop) ** 2 * (1 if crop.single else .866) / 10000
 
 
 def cell_clump(i: int, j: int, spacing: float) -> tuple[float, float, float]:
@@ -88,8 +169,98 @@ def _cells(x0, x1, z0, z1, s):
             yield i, j
 
 
+# ---- single plants: a square net of cells, turned with the rows, one plant in each
+def _dice(i, j, k: int) -> np.ndarray:
+    """Always the same number 0-1 for the same cell."""
+    h = (np.asarray(i, np.int64) * 73856093 ^ np.asarray(j, np.int64) * 19349663 ^ k * 83492791).astype(np.uint64)
+    h = (h ^ h >> np.uint64(30)) * np.uint64(0xBF58476D1CE4E5B9)
+    h = (h ^ h >> np.uint64(27)) * np.uint64(0x94D049BB133111EB)
+    return ((h ^ h >> np.uint64(31)) >> np.uint64(11)).astype(np.float64) / 2 ** 53
+
+
+def _net(f: Field) -> tuple[float, float]:
+    a = math.radians(f.turn) if f.rows else 0.0
+    return math.cos(a), math.sin(a)
+
+
+def _middles(f: Field, crop: Crop, i, j) -> tuple[np.ndarray, np.ndarray]:
+    (c, s), d = _net(f), f.step(crop)
+    return (i * c + j * s) * d, (j * c - i * s) * d
+
+
+def _cell_of(f: Field, crop: Crop, x, z) -> tuple[np.ndarray, np.ndarray]:
+    (c, s), d = _net(f), f.step(crop)
+    return np.rint((x * c - z * s) / d).astype(np.int64), np.rint((x * s + z * c) / d).astype(np.int64)
+
+
+def plants(f: Field, crop: Crop, i, j) -> np.ndarray:
+    """(n, 3): x, z and angle of the plants in these cells."""
+    i, j = np.asarray(i, np.int64), np.asarray(j, np.int64)
+    a, b, t = (_dice(i, j, k) for k in (1, 2, 3))
+    if f.rows:                                              # a row runs along j
+        x, z = _middles(f, crop, i + (a - .5) * .06, j + (b - .5) * (.1 if crop.wide else .3))
+        t = f.turn + 90 + 180 * (t > .5) if crop.wide else t * 360
+    else:
+        x, z = _middles(f, crop, i + (a - .5) * .7, j + (b - .5) * .7)
+        t = t * 360
+    return np.stack([x, z, t], 1)
+
+
+def _cells_in(f: Field, crop: Crop, x0, x1, z0, z1) -> tuple[np.ndarray, np.ndarray]:
+    X, Z = np.array([x0, x1, x0, x1], float), np.array([z0, z0, z1, z1], float)
+    i, j = _cell_of(f, crop, X, Z)
+    I, J = np.meshgrid(np.arange(i.min() - 1, i.max() + 2), np.arange(j.min() - 1, j.max() + 2))
+    return I.ravel(), J.ravel()
+
+
+def _add(f: Field, i, j, Q) -> int:
+    before = len(f.clumps)
+    for k, q in zip(zip(i.tolist(), j.tolist()), Q.tolist()):
+        if k not in f.clumps:
+            f.clumps[k] = tuple(q)
+    f._made = None
+    return len(f.clumps) - before
+
+
+def remake(f: Field, crop: Crop, old: Field, was: Crop) -> None:
+    """Fills f with single plants where the field old grows, painted with the crop was."""
+    f.clumps, f._made = {}, None
+    a = old.array()
+    if not len(a):
+        return
+    m = 2 * was.spacing
+    i, j = _cells_in(f, crop, a[:, 0].min() - m, a[:, 0].max() + m, a[:, 1].min() - m, a[:, 1].max() + m)
+    x, z = _middles(f, crop, i, j)
+    if was.single:                                          # by cells and not by distance, so that the field does not grow with every change
+        have = old.clumps
+        on = np.array([k in have for k in zip(*(v.tolist() for v in _cell_of(old, was, x, z)))], bool)
+    else:
+        reach, cell = was.spacing * .62, 1.0
+        x0, z0 = a[:, 0].min() - m - 1, a[:, 1].min() - m - 1
+        G = np.zeros((int((a[:, 1].max() + m + 1 - z0) / cell) + 2, int((a[:, 0].max() + m + 1 - x0) / cell) + 2), bool)
+        k = int(np.ceil(reach / cell))
+        u, v = np.rint((a[:, 0] - x0) / cell).astype(int), np.rint((a[:, 1] - z0) / cell).astype(int)
+        for p in range(-k, k + 1):
+            for q in range(-k, k + 1):
+                if math.hypot(p, q) * cell <= reach:
+                    G[np.clip(v + p, 0, G.shape[0] - 1), np.clip(u + q, 0, G.shape[1] - 1)] = True
+        on = G[np.clip(np.rint((z - z0) / cell).astype(int), 0, G.shape[0] - 1), np.clip(np.rint((x - x0) / cell).astype(int), 0, G.shape[1] - 1)]
+    _add(f, i[on], j[on], plants(f, crop, i[on], j[on]))
+
+
 def paint(f: Field, crop: Crop, x, z, radius, erase=False, half=1e9) -> bool:
     """Dodaje lub usuwa kępy w kole. Zwraca True, gdy coś się zmieniło."""
+    f._made = None
+    if crop.single:
+        d = f.step(crop)
+        r = radius if erase else max(radius - crop.radius * .6, d * .5)
+        i, j = _cells_in(f, crop, x - r - d, x + r + d, z - r - d, z + r + d)
+        Q = plants(f, crop, i, j)
+        on = np.hypot(Q[:, 0] - x, Q[:, 1] - z) <= r
+        if erase:
+            return sum(f.clumps.pop(k, None) is not None for k in zip(i[on].tolist(), j[on].tolist())) > 0
+        on &= np.abs(Q[:, :2]).max(1) < half - crop.radius
+        return _add(f, i[on], j[on], Q[on]) > 0
     if erase:
         gone = [k for k, (a, b, _) in f.clumps.items() if (a - x)**2 + (b - z)**2 <= radius**2]
         for k in gone:
@@ -111,6 +282,12 @@ def paint(f: Field, crop: Crop, x, z, radius, erase=False, half=1e9) -> bool:
 def fill_polygon(f: Field, crop: Crop, pts, margin: float, half=1e9) -> int:
     """Wypełnia wielokąt kępami, zostawiając margines od brzegu."""
     P = np.asarray(pts, float)
+    f._made = None
+    if crop.single:
+        i, j = _cells_in(f, crop, P[:, 0].min(), P[:, 0].max(), P[:, 1].min(), P[:, 1].max())
+        Q = plants(f, crop, i, j)
+        on = (polygon_distance(Q[:, 0], Q[:, 1], P) >= margin) & (np.abs(Q[:, :2]).max(1) < half - crop.radius)
+        return _add(f, i[on], j[on], Q[on])
     keys = list(_cells(P[:, 0].min(), P[:, 0].max(), P[:, 1].min(), P[:, 1].max(), crop.spacing))
     if not keys:
         return 0
@@ -264,13 +441,35 @@ def unique_name(level: str, fields: list[Field]) -> str:
     return f"field_{level}_{i:02d}"
 
 
+def _packed(f: Field, crop: Crop) -> dict:
+    """A field for the state file. Plants are counted from their cells, so only runs of cells are kept: row, first, how many."""
+    if not crop.single:
+        return {"name": f.name, "crop": f.crop, "clumps": [[*k, *(round(c, 3) for c in v)] for k, v in f.clumps.items()]}
+    a = np.array(sorted((j, i) for i, j in f.clumps), np.int64).reshape(-1, 2)
+    cut = np.flatnonzero(np.r_[True, (np.diff(a[:, 0]) != 0) | (np.diff(a[:, 1]) != 1)]) if len(a) else np.zeros(0, int)
+    runs = np.column_stack([a[cut], np.diff(np.r_[cut, len(a)])]).tolist()
+    return {"name": f.name, "crop": f.crop, "spacing": f.step(crop), "rows": f.rows, "turn": f.turn, "wide": crop.wide, "runs": runs}
+
+
+def _unpacked(d: dict, crops: dict[str, Crop]) -> Field:
+    if "runs" not in d:
+        return Field(d["name"], d["crop"], {tuple(c[:2]): tuple(c[2:]) for c in d["clumps"]})
+    f = Field(d["name"], d["crop"], {}, float(d["spacing"]), bool(d["rows"]), float(d["turn"]))
+    R = np.array(d["runs"], np.int64).reshape(-1, 3)
+    j = np.repeat(R[:, 0], R[:, 2])
+    i = np.concatenate([np.arange(a, a + n) for _, a, n in R.tolist()] or [np.zeros(0, np.int64)])
+    crop = crops.get(f.crop) or Crop(f.crop, Path(), None, 1.0, "", f.spacing, bool(d["wide"]))
+    _add(f, i, j, plants(f, crop, i, j))
+    return f
+
+
 def load_state(lv: Level, crops: dict[str, Crop]) -> list[Field]:
     """Pola zapisane przez edytor albo pojedyncze kępy z istniejącego Fields.con."""
     out: list[Field] = []
     f = state_file(lv.path, STATE_FILE)
     if f.exists():
         for d in json.loads(f.read_text("utf-8")):
-            out.append(Field(d["name"], d["crop"], {tuple(c[:2]): tuple(c[2:]) for c in d["clumps"]}))
+            out.append(_unpacked(d, crops))
     src = lv.path / "Fields.con"
     if src.exists():
         found, _ = read_clumps(src.read_bytes().decode("latin-1"), crops)
@@ -334,8 +533,7 @@ def export(lv: Level, fields: list[Field], crops: dict[str, Crop], bk: Backup, l
     added = _hook_init(lv, bk)
     _hook_archives(lv, bk)
     old.parent.mkdir(parents=True, exist_ok=True)
-    bk.keep(old).write_text(json.dumps([{"name": f.name, "crop": f.crop, "clumps": [
-        [*k, *(round(c, 3) for c in v)] for k, v in f.clumps.items()]} for f in fields]), "utf-8")
+    bk.keep(old).write_text(json.dumps([_packed(f, crops[f.crop]) for f in fields]), "utf-8")
     return {"count": len(fields), "clumps": sum(len(f.clumps) for f in fields), "bytes": total, "init_changed": added}
 
 

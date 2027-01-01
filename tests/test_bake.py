@@ -258,3 +258,33 @@ def test_list_reads_like_the_one_from_bf2editor():
     theirs = [q for q in PR.read_text("latin-1").splitlines() if q and not q.startswith("#")]
     ours = [q for q in bake.listing("Muttrah_City_2", ["a=00=1=2=3"], [(0, 128, 0)], [(64, 64)]).splitlines() if q and not q.startswith("#")]
     assert line.match(theirs[0]) and line.match(ours[0])
+
+
+def askew(depth):
+    """A bank or a ditch running askew to the grid, so that the cells on it are twisted."""
+    lv = ground(65, 2.0)
+    x = (np.arange(65) - 32) * 2.0
+    X, Z = np.meshgrid(x, x)
+    return lv, (10 + depth * np.clip(1 - np.abs(X * np.cos(.8) - Z * np.sin(.8)) / 4, 0, 1)).astype(np.float32)
+
+
+@pytest.mark.parametrize("depth", [1.6, -1.6])
+def test_twisted_ground_throws_no_spots_on_itself(depth):
+    lv, h = askew(depth)
+    lv.height = h
+    g = make(lv, [], sun=(.5, .7, .3)).ground[150:-150, 150:-150]
+    assert g[..., 1].min() > 90 and g[..., 2].min() > 225
+
+
+def test_no_dark_line_beside_a_thin_wall():
+    c, s = np.cos(.8), np.sin(.8)
+    m = np.float32([[c, 0, s, 0], [0, 1, 0, 10], [-s, 0, c, 0]])
+    b = make(ground(), [bake.Thing(model("wall", (.4, 3, 60), 64), m)], sun=(0, 1, .01)).ground[226:286, 226:286, 2]
+    assert 75 < b.min() and b[30, 30] < 200                                             # half of the sky, but not black under the wall
+
+
+def test_ground_deep_inside_stays_dark():
+    a = np.full((20, 20, 3), 200, np.uint8)
+    a[5:15, 5:15] = 0, 0, 100
+    bake.unbury(a, .4)
+    assert (a[5:7, 5:15, 1:] == 200).all() and (a[7:13, 7:13, 2] == 100).all() and (a[7:13, 7:13, 1] == 0).all() and (a[5:15, 5:15, 0] == 0).all()

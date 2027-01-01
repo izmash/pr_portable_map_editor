@@ -28,4 +28,4 @@ assert lv.geo_fit == (2.0, 37.0) and abs(np.ptp(lv.height) - np.ptp(d.preview.ra
 w.set_level(lv, True); wait(lambda: w.ext[0].lib is not None)
 o = A.OsmDialog(w, True); o.show(); wait(lambda: o.net is not None or o.get.isEnabled(), 100, "roads"); print(o.info.text()); assert o.net and len(o.net.lines) > 5; o.grab().save(str(out / "p4.png")); assert o.fit.value() == (2.0, 37.0); o.reject()
 b = UO.BuildingsDialog(w.ext[0]); b.show(); b.download(); wait(lambda: b.out or b.get.isEnabled(), 100, "buildings"); print(b.info.text()); b.grab().save(str(out / "p5.png")); assert len(b.out) > 20; b.reject()
-assert w.save(); assert level.load(out / "place").geo_fit == (2.0, 37.0); print("OK"); w._confirm_leave = lambda: True; w.close()
+assert w.save(); assert level.load(out / "place").geo_fit == (2.0, 37.0); P = sorted(p.name for p in (out / "place/Editor/tmp").iterdir()); print("backup of the imagery:", P); assert P == ["satellite.jpg", "satellite_surroundings.jpg"] and w.pictures.store.slots[0].file == P[0] and not w.pictures.store.slots[0].on; print("OK"); w._confirm_leave = lambda: True; w.close()

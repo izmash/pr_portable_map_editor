@@ -37,6 +37,9 @@ from .ui_place import PlaceFit, Sources
 from .ui_preview import AreaPreview
 from .ui_roads import BIG, PictureBox, RoadBox, Thumbs
 from .ui_around import LowDetailDialog
+from .ui_fields import CropPanel, nice
+from . import ui_ground
+from .ui_overlay import Overlays
 from .ui_keys import KeysDialog
 from .ui_brush import SHAPED, BrushShape
 from .ui_gizmo import Gizmo
@@ -76,7 +79,7 @@ TOOLS = [("raise", "Raise / lower", "Left button raises, with Ctrl lowers."),
          ("roadedit", "Edit road", ("Click a road to select it, then a point and move it with the arrows, also up and down. The terrain changes only when "
                                            "you press Enter. Ctrl + click on the road adds a point, on a point removes it. Delete removes the selected point or, when none is selected, the road.")),
          ("junction", "Junction", "Click where roads meet. Click an existing junction to change it. Delete removes it."),
-         ("field", "Paint field with clumps", "Adds clumps to the selected field, with Ctrl removes them."),
+         ("field", "Paint field", "Adds plants to the selected field, with Ctrl removes them."),
          ("poly", "Outline field", "Click the corners, double-click or Enter fills the field. Esc cancels."),
          ("over", "Trees (overgrowth)", "Paints the selected set of trees and bushes, with Ctrl removes them."),
          ("under", "Grass (undergrowth)", "Paints the selected set of grass, with Ctrl removes it.")]
@@ -469,6 +472,7 @@ def build_real(path, n, s, lat, lon, lo, hi, want_photo=True, want_cls=True, bri
             lv.update_materials()
         lv.color[:] = geo.grade(img, bri, 1.0, sat)
         far, _ = geo.photo(fr, -1.5 * w, -1.5 * w, 3 * w, 1536, progress, own[1])
+        lv.photo = img, far
         far = geo.grade(far, bri, 1.0, sat)
         lv.sec_color[:] = far
     lv.mark_all()
@@ -867,6 +871,7 @@ class MainWindow(QMainWindow, Saving):
         self.lv, self.history, self.stroke = None, edit.History(), None
         self.fields: list[fields.Field] = []
         self.fields_dirty, self.new_level, self.worker = False, False, None
+        self.pictures, self.grab_clicks = Overlays(self), None       # grab_clicks: takes the clicks on the map instead of the tool
         self.crops, self.textures, self.details, self.templates = {}, {}, {}, {}
         self.roads: list[roads.Road] = []
         self.road_disk: dict[str, roads.Road] = {}
@@ -899,7 +904,7 @@ class MainWindow(QMainWindow, Saving):
         v.pressed.connect(self._press)
         v.dragged.connect(self._drag)
         v.released.connect(self._release)
-        v.double_clicked.connect(lambda x, z: self.owner[self.tool].double(x, z) if self.tool in self.owner else {
+        v.double_clicked.connect(lambda x, z: None if self.grab_clicks else self.owner[self.tool].double(x, z) if self.tool in self.owner else {
             "poly": self._finish_poly, "road": self._finish_road, "trench": self._finish_trench}.get(self.tool, lambda: None)())
         v.resize_brush.connect(lambda k: self.tool in self.owner and self.owner[self.tool].wheel(k)
                                or self.radius.setValue(self.radius.value() * k))
@@ -923,7 +928,7 @@ class MainWindow(QMainWindow, Saving):
         return {"Terrain": [("Height range and water level…", self.heights), ("Heightmap resolution…", self.resolution), ("Smooth the whole map", self.smooth_all),
                             ("Smooth the surroundings", self.smooth_far), ("Fit the surroundings to the map edges", self.join_far)],
                 "Ground": [("Apply an image as ground colour…", self.import_image), ("Apply an image to the surroundings…", self.import_far_image),
-                           ("Low detail texture (view from afar)…", self.low_detail)],
+                           ("Low detail texture (view from afar)…", self.low_detail), ("Overlay pictures…", self.pictures.open)],
                 "Roads": [("Load roads from OpenStreetMap…", self.import_osm), ("Make missing junctions", self.all_junctions)],
                 "Fields": [("Merge fields into objects and save", self.export_fields)],
                 "Plants": [("Remove plants from roads and fields", self.clear_growth)],
@@ -994,6 +999,8 @@ class MainWindow(QMainWindow, Saving):
         self.a_around = act(m, "Surrounding terrain", self._around_toggled, "Shift+F6", on=self.cfg.get("around", True) is not False)
         self.a_around.setToolTip("Draws the terrain around the map. It stays in the map also when hidden.")
         self.view.around_on = self.a_around.isChecked()
+        self.a_pictures = act(m, "Overlay pictures", lambda on: self.pictures.show(), "Shift+F2", on=True)
+        self.a_pictures.setToolTip("Old maps or photos laid over the terrain. You choose them in Ground > Overlay pictures…")
         a_objs = act(m, "Objects", lambda on: (setattr(self.view, "objects_on", on), self.view.update()), "F7", "Objects", True)
         self.a_fx = act(m, "Smoke and fire", lambda on: (setattr(self.view, "effects_on", on), self.view.update()), "Shift+F7", on=True)
         self.a_sway = act(m, "Sway in the wind", lambda on: (setattr(self.view, "sway_on", on), self.cfg.update(sway=on), self._save_cfg(), self.view.update()),
@@ -1147,7 +1154,7 @@ class MainWindow(QMainWindow, Saving):
         p = QWidget()
         f = self.layer_form = QFormLayout(p)
         self.layer_list = QListWidget()
-        self.layer_list.setIconSize(QSize(38, 30))
+        self.layer_list.setIconSize(QSize(64, 30))
         self.layer_list.currentRowChanged.connect(self._layer_changed)
         f.addRow(self.layer_list)
         row = QHBoxLayout()
@@ -1163,6 +1170,18 @@ class MainWindow(QMainWindow, Saving):
         b.setToolTip("Changes the preview colour of the selected layer. The map itself does not change.")
         row.addWidget(c), row.addWidget(self.overlay_strength, 1), row.addWidget(b)
         f.addRow(row)
+        self.slot_name = QLabel()
+        f.addRow(beside(self.slot_name, ui_ground.SLOTS_TIP))
+        self.detail = ui_ground.box("The pattern seen up close. Another one changes this slot on the whole map at once.")
+        f.addRow("Detail texture", self.detail)
+        self.tex = ui_ground.box("The colour this slot paints with. The slot keeps it. Ground already painted does not change.")
+        f.addRow("Colour texture", self.tex)
+        self.tex_view = QLabel(alignment=Qt.AlignCenter)
+        f.addRow(self.tex_view)
+        self.slot_auto = QCheckBox("Set the rest as on PR maps", checked=self.cfg.get("slot_auto", True) is not False)
+        self.slot_auto.setToolTip("With another detail texture the slot also gets the colour texture, surface, size and look from afar that PR maps use with it")
+        self.slot_auto.toggled.connect(lambda on: (self.cfg.update(slot_auto=on), self._save_cfg()))
+        f.addRow(self.slot_auto)
         self.paint_what = QComboBox()
         self.paint_what.addItems(["Detail and colour", "Detail only", "Colour only"])
         f.addRow("Paint", self.paint_what)
@@ -1175,11 +1194,6 @@ class MainWindow(QMainWindow, Saving):
         self.paint_what.currentIndexChanged.connect(self._color_rows)
         self.color_from.currentIndexChanged.connect(self._color_rows)
         self.color_from.activated.connect(self._color_from_kept)
-        self.tex = QComboBox()
-        f.addRow("Colour texture", self.tex)
-        self.tex_view = QLabel(alignment=Qt.AlignCenter)
-        f.addRow(self.tex_view)
-        self.tex.currentTextChanged.connect(lambda n: self._show_tex(n, self.tex_view))
         self._color_rows()
         box = QWidget()
         self.where_info = Tip()
@@ -1209,13 +1223,8 @@ class MainWindow(QMainWindow, Saving):
             q.toggled.connect(self._where_marked)
         self.on_layer.currentIndexChanged.connect(self._where_marked)
         box = QWidget()
-        fold = Fold(self, "Change the selected layer on the whole map", box)
+        fold = Fold(self, "More settings of this slot, on the whole map", box)
         g = QFormLayout(box)
-        self.detail = QComboBox()
-        self.detail.setMaxVisibleItems(25)
-        g.addRow("Detail texture", self.detail)
-        self.detail_view = QLabel(alignment=Qt.AlignCenter)
-        g.addRow(self.detail_view)
         self.tiling = spin(4, 0.5, 256, 0.5, 2, " m")
         g.addRow("Size of one texture", self.tiling)
         self.material = QComboBox()
@@ -1226,8 +1235,19 @@ class MainWindow(QMainWindow, Saving):
         self.low.setToolTip("Which part of the low detail texture the layer uses from afar and in the surroundings")
         g.addRow("Seen from afar", self.low)
         self.low.activated.connect(lambda i: self._layer_edit(low=i))
+        self.sides = QCheckBox("Also lay it on slopes from the side")
+        self.sides.setToolTip("For rock: without it the texture is stretched on steep slopes. The guides advise it for everything that looks rocky from afar.")
+        g.addRow(self.sides)
+        self.side_size = spin(8, .5, 256, .5, 1, " m"), spin(16, .5, 256, .5, 1, " m")
+        r = QHBoxLayout()
+        r.addWidget(self.side_size[0]), r.addWidget(QLabel("×")), r.addWidget(self.side_size[1])
+        g.addRow("Size on slopes", r)
+        self.sides.toggled.connect(lambda _: self._layer_edit(sides=True))
+        for q in self.side_size:
+            q.editingFinished.connect(lambda: self._layer_edit(sides=True))
         g.addRow(QPushButton("Low detail texture…", clicked=self.low_detail))
-        self.detail.currentTextChanged.connect(lambda n: self._layer_edit(detail=n))
+        self.detail.currentTextChanged.connect(lambda n: self._slot_detail(n))
+        self.tex.currentTextChanged.connect(lambda n: self._layer_edit(color=n))
         self.tiling.editingFinished.connect(lambda: self._layer_edit(tiling=self.tiling.value()))
         self.material.activated.connect(lambda _: self._layer_edit(material=self.material.currentText()))
         f.addRow(fold)
@@ -1242,16 +1262,19 @@ class MainWindow(QMainWindow, Saving):
         p = QWidget()
         f = QFormLayout(p)
         self.field_list = QListWidget()
-        self.field_list.currentRowChanged.connect(lambda _: self._clumps())
+        self.field_list.currentRowChanged.connect(self._field_picked)
         self.field_list.itemDoubleClicked.connect(self._goto_field)
         f.addRow(self.field_list)
         r = QHBoxLayout()
         r.addWidget(QPushButton("New field", clicked=self.add_field))
         r.addWidget(QPushButton("Delete field", clicked=self.del_field))
         f.addRow(r)
-        self.crop = QComboBox()
-        f.addRow("Crop", self.crop)
-        self.margin = spin(4, 0, 20, 0.5, 1, " m")
+        self.crop = CropPanel()
+        f.addRow(self.crop)
+        self.crop.changed.connect(self._crop_changed)
+        self.crop.kind.currentIndexChanged.connect(lambda i: self.margin.setValue((2, 4)[i]))
+        self.crop.apply.connect(self.restyle_field), self.crop.apply_all.connect(self.all_single)
+        self.margin = spin(2, 0, 20, 0.5, 1, " m")
         f.addRow("Gap from outline", self.margin)
         self.field_form = f
         box = QWidget()
@@ -1260,7 +1283,7 @@ class MainWindow(QMainWindow, Saving):
         self.ground = QCheckBox("Also paint the ground under the field")
         self.ground.setChecked(True)
         g.addRow(self.ground)
-        self.ground_tex = QComboBox()
+        self.ground_tex = ui_ground.box("Colour painted under the crops")
         g.addRow("Ground texture", self.ground_tex)
         self.ground_view = QLabel(alignment=Qt.AlignCenter)
         g.addRow(self.ground_view)
@@ -1584,21 +1607,10 @@ class MainWindow(QMainWindow, Saving):
             except (OSError, ValueError):
                 pass
         self.view.set_crops(self.crops, tex)
-        self.crop.clear()
-        self.crop.addItems(list(self.crops))
-        self.crop.setCurrentText("wheat_clump_01")
-        d = self.mod / "common" / "Terrain" / "Textures" / "Color"
-        self.textures = {f.stem: f for f in sorted(d.glob("*.dds"), key=lambda f: f.stem.lower())} if d.exists() else {}
-        for c in (self.tex, self.ground_tex):
-            c.clear()
-            c.addItems(list(self.textures))
+        self.crop.set_crops(self.mod, self.crops)
+        self.textures, self.details = {}, {}
+        self._ground_files()
         self.ground_tex.setCurrentText("wheatfield")
-        d = self.mod / "common" / "Terrain" / "Textures" / "Detail"
-        self.details = {f.stem: f for f in sorted(d.glob("*.dds"), key=lambda f: f.stem.lower())} if d.exists() else {}
-        self._filling = True
-        self.detail.clear()
-        self.detail.addItems(list(self.details))
-        self._filling = False
         self.templates = roads.load_templates(self.mod / "objects")
         self.view._road_tex.clear()
         self.thumbs = Thumbs(self.mod, self.templates, self.suffix)
@@ -1622,6 +1634,28 @@ class MainWindow(QMainWindow, Saving):
                 e.load_library()
         if not self.crops:
             self.statusBar().showMessage("No field clumps found. Choose the mod folder in the File menu.")
+
+    def _ground_files(self, level_path: Path | None = None) -> None:
+        """Ground textures of the mod, and those the map brings itself."""
+        out = []
+        for kind in ("Color", "Detail"):
+            D = {}
+            for root in (self.mod, *((level_path / "Editor", level_path) if level_path else ())):
+                d = root / "common" / "Terrain" / "Textures" / kind
+                for f in d.glob("*.dds") if d.is_dir() else ():
+                    D = {k: v for k, v in D.items() if k.lower() != f.stem.lower()} if any(k.lower() == f.stem.lower() for k in D) else D
+                    D[f.stem] = f
+            out.append(dict(sorted(D.items(), key=lambda q: q[0].lower())))
+        if out == [self.textures, self.details]:
+            return
+        self.textures, self.details = out
+        self._tex_cache = {}
+        self.ground_thumbs = ui_ground.GroundThumbs(self)
+        self._filling = True
+        for q, kind, names in ((self.tex, "color", self.textures), (self.ground_tex, "color", self.textures), (self.detail, "detail", self.details)):
+            ui_ground.fill(q, kind, names)
+            q.set_thumbs(self.ground_thumbs)
+        self._filling = False
 
     def texture(self, name: str) -> np.ndarray | None:
         if name not in self.textures:
@@ -1689,7 +1723,8 @@ class MainWindow(QMainWindow, Saving):
             self.view.sky_clicks = k == "roadedit"                  # uchwyt punktu może być na tle nieba
         self.view.lines = []
         self.tool_btns[k].setChecked(True)
-        self.view.brush_visible = k in new.BRUSH if new else k not in ("poly", "road", "roadedit", "trench", "junction")
+        self.pictures.release()
+        self.view.brush_visible = self.brush_wanted()
         self._about(k)
         sec = next(n for n, v in self.sections.items() if k in v)
         if self.head.text() != sec:
@@ -1740,6 +1775,11 @@ class MainWindow(QMainWindow, Saving):
         if new:
             new.select(k)
         self.view.update()
+
+    def brush_wanted(self) -> bool:
+        """Whether the tool in use shows the circle of a brush."""
+        own = self.owner.get(self.tool)
+        return self.tool in own.BRUSH if own else self.tool not in ("poly", "road", "roadedit", "trench", "junction")
 
     def shape_changed(self):
         """Hardness is only for the round brush."""
@@ -1797,25 +1837,45 @@ class MainWindow(QMainWindow, Saving):
             l = self.lv.layers[i]
             self._filling = True
             self.detail.setCurrentIndex(self.detail.findText(l.detail_name, Qt.MatchFixedString))
-            self.detail_view.setPixmap(pixmap(self._detail_image(l.detail_name), 120))
+            self.tex.setCurrentIndex(self.tex.findText(Path(l.color_texture.replace("\\", "/")).stem, Qt.MatchFixedString))
+            self.sides.setChecked(l.plane_map > 0)
+            for q, v in zip(self.side_size, l.side_tiling):
+                q.setValue(self.lv.patch_m / max(v, .01))
+                q.setEnabled(l.plane_map > 0)
             self.tiling.setValue(self.lv.patch_m / max(l.top_tiling, 1))
             self.material.setCurrentIndex(self.material.findText(l.material, Qt.MatchFixedString))
             self.low.setCurrentIndex(l.low_detail if l.low_detail in (1, 2) else 0)
             self._filling = False
-            stem = Path(self.lv.layers[i].color_texture.replace("\\", "/")).stem.lower()
-            for name in self.textures:
-                if name.lower() == stem:
-                    self.tex.setCurrentText(name)
+            self.slot_name.setText(f"<b>Slot {i + 1}</b>, usually {ui_ground.ORDER[i]}")
+            img = self._detail_image(l.detail_name)
+            self.tex_view.setPixmap(ui_ground.together(img, self.texture(self.tex.currentText())))
+            self.tex_view.setToolTip("This detail texture has a colour of its own, which tints the colour texture." if ui_ground.tinted(img) else "")
 
-    def _layer_edit(self, detail=None, tiling=None, material=None, low=None):
+    def _slot_detail(self, name):
+        if self._filling or not name:
+            return
+        if not self.slot_auto.isChecked() or not self.lv:
+            self._layer_edit(detail=name)
+            return
+        a = ui_ground.advice(name)
+        have = {n.lower(): n for n in self.textures}
+        color = next((have[c] for c in a["colors"] if c in have), None)
+        material = next((m for m in level.MATERIAL_NAMES if m.lower() == a["material"]), None)
+        m = self.lv.patch_m
+        self._layer_edit(name, max(m / max(round(m / a["metres"]), 1), .5), material, a["low"], color, (m / 8, m / 16) if a["low"] == 2 else False)
+        self.statusBar().showMessage(f"Slot {self.layer_list.currentRow() + 1} is now {name}" + (f" with the colour {color}" if color else "") + ", on the whole map")
+
+    def _layer_edit(self, detail=None, tiling=None, material=None, low=None, color=None, sides=None):
         i = self.layer_list.currentRow()
         if self._filling or not self.lv or not 0 <= i < 6:
             return
         if tiling:
             tiling = max(round(self.lv.patch_m / tiling), 1)
-            if tiling == self.lv.layers[i].top_tiling:
+            if tiling == self.lv.layers[i].top_tiling and not detail:
                 return
-        self.lv.set_layer(i, detail, material, tiling, low)
+        if sides is True:
+            sides = tuple(self.lv.patch_m / q.value() for q in self.side_size) if self.sides.isChecked() else False
+        self.lv.set_layer(i, detail, material, tiling, low, color, sides)
         self._refresh_layers(i)
         self._title()
 
@@ -1827,9 +1887,11 @@ class MainWindow(QMainWindow, Saving):
         self.on_layer.addItem("any")
         for i, l in enumerate(lv.layers):
             img = np.asarray(Image.fromarray(self._detail_image(l.detail_name)).resize((60, 60)).convert("RGB")).copy()
-            img = np.concatenate([np.tile(self.view.layer_colors[i].astype(np.uint8), (60, 14, 1)), img], 1)
+            t = self.texture(next((n for n in self.textures if n.lower() == Path(l.color_texture.replace("\\", "/")).stem.lower()), ""))
+            t = np.asarray(Image.fromarray(t).resize((60, 60)).convert("RGB")).copy() if t is not None else np.full((60, 60, 3), 90, np.uint8)
+            img = np.concatenate([np.tile(self.view.layer_colors[i].astype(np.uint8), (60, 14, 1)), img, t], 1)
             text = f"{re.sub('(?i)^detail_', '', l.detail_name)}  ({l.material})"
-            self.layer_list.addItem(QListWidgetItem(QIcon(pixmap(img, 38)), text))
+            self.layer_list.addItem(QListWidgetItem(QIcon(pixmap(img, 64)), f"{i + 1}  {text}"))
             self.road_layer.addItem(text), self.dig_layer.addItem(text), self.on_layer.addItem(text)
         self.layer_list.blockSignals(False)
         fit(self.layer_list, 6, 6)
@@ -1938,7 +2000,7 @@ class MainWindow(QMainWindow, Saving):
 
     def _color_rows(self, *_):
         on, flat = self.paint_what.currentIndex() != 1, self.color_from.currentIndex() == 1
-        for q, show in ((self.color_from, on), (self.palettes[0], on and flat), (self.tex, on and not flat), (self.tex_view, on and not flat)):
+        for q, show in ((self.color_from, on), (self.palettes[0], on and flat)):
             self.layer_form.setRowVisible(q, show)
 
     def _color_from_kept(self, i):
@@ -2075,6 +2137,9 @@ class MainWindow(QMainWindow, Saving):
 
     def set_level(self, lv, new):
         self.lv, self.new_level, self.history = lv, new, edit.History()
+        self._ground_files(lv.path)
+        self.pictures.set_level(lv, new, lv.photo)
+        lv.photo = None
         self.poly, self.stroke = [], None
         self.fields = [] if new else fields.load_state(lv, self.crops)
         self.fields_dirty = self.road_lag = self.field_lag = False
@@ -2252,6 +2317,10 @@ class MainWindow(QMainWindow, Saving):
         return f"{re.sub('(?i)^detail_', '', self.lv.layers[i].detail_name)} {w[i] / 2.55:.0f}%"
 
     def _press(self, x, z, mods):
+        if self.grab_clicks:
+            if not np.isnan(x):
+                self.grab_clicks.press(x, z)
+            return
         self.invert = bool(mods & Qt.ControlModifier)
         if self.tool in self.owner:
             self.owner[self.tool].press(x, z, mods)
@@ -2322,6 +2391,10 @@ class MainWindow(QMainWindow, Saving):
             self.shape.next()
 
     def _drag(self, x, z, dt):
+        if self.grab_clicks:
+            if not np.isnan(x):
+                self.grab_clicks.drag(x, z)
+            return
         if self.tool in self.owner:
             self.owner[self.tool].drag(x, z, dt)
             return
@@ -2410,6 +2483,9 @@ class MainWindow(QMainWindow, Saving):
             self.view.invalidate(name, *rect)
 
     def _release(self):
+        if self.grab_clicks:
+            self.grab_clicks.release()
+            return
         if self.tool in self.owner:
             self.owner[self.tool].release()
             return
@@ -2457,7 +2533,7 @@ class MainWindow(QMainWindow, Saving):
             if e.KEY in extra:
                 e.restore(extra[e.KEY][0 if undo else 1])
         if "fields" in extra:
-            self.fields = [fields.Field(n, c, dict(k)) for n, c, k in extra["fields"][0 if undo else 1]]
+            self.fields = [f.copy() for f in extra["fields"][0 if undo else 1]]
             self.fields_dirty = True
             self._refresh_fields()
         if "junctions" in extra:
@@ -3237,7 +3313,8 @@ class MainWindow(QMainWindow, Saving):
         if not self.avoid.isChecked():
             return None
         if kind not in self._block:
-            c = [np.array(list(f.clumps.values()), float).reshape(len(f.clumps), -1)[:, :2] for f in self.fields if f.clumps]
+            single = lambda f: f.crop in self.crops and self.crops[f.crop].single
+            c = [np.column_stack([f.array()[:, :2], np.full(len(f.clumps), .8 * f.step(self.crops[f.crop]) if single(f) else 3.5)]) for f in self.fields if f.clumps]
             self._block[kind] = growth.road_block(
                 self.lv, getattr(self.lv, kind), self.roads, self.templates, self.avoid_m.value(),
                 [s.outline for s in self._junction_shapes().values()], np.concatenate(c) if c else ())
@@ -3334,7 +3411,7 @@ class MainWindow(QMainWindow, Saving):
 
     # ---- pola ----
     def _snapshot(self):
-        return [(f.name, f.crop, dict(f.clumps)) for f in self.fields]
+        return [f.copy() for f in self.fields]
 
     def _field(self):
         i = self.field_list.currentRow()
@@ -3342,17 +3419,54 @@ class MainWindow(QMainWindow, Saving):
 
     def _need_field(self) -> bool:
         if not self.crops:
-            QMessageBox.warning(self, "No clumps", "No field clumps found. Choose the mod folder in the File menu.")
+            QMessageBox.warning(self, "No clumps", "No crops found. Choose the mod folder in the File menu.")
             return False
-        if self._field() is None or (self._field().crop != self.crop.currentText() and not self.invert):
+        if self._field() is None or (not self.crop.fits(self._field()) and not self.invert):
             self.add_field()
         return self._field() is not None
 
     def add_field(self):
         if self.lv is None or not self.crops:
             return
-        self.fields.append(fields.Field(fields.unique_name(self.lv.name, self.fields), self.crop.currentText()))
+        self.fields.append(self.crop.new_field(fields.unique_name(self.lv.name, self.fields)))
         self._refresh_fields(len(self.fields) - 1)
+
+    def _field_picked(self, *_):
+        f = self._field()
+        if f:
+            self.crop.show_field(f)
+        self._clumps()
+
+    def _crop_changed(self):
+        f = self._field()
+        self.crop.b_apply.setEnabled(bool(f and f.clumps and f.crop in self.crops and self.crop.key() in self.crops and not self.crop.fits(f)
+                                          and self.crops[self.crop.key()].single))
+        self.crop.b_all.setVisible(any(f.clumps and f.crop in self.crops and not self.crops[f.crop].single and self.crop.like(f.crop, True) for f in self.fields))
+
+    def _replant(self, todo: dict, said: str):
+        """todo: number of a field -> the empty field to take its place."""
+        st, before = edit.Stroke(self.lv), self._snapshot()
+        for i, new in todo.items():
+            fields.remake(new, self.crops[new.crop], self.fields[i], self.crops[self.fields[i].crop])
+            self.fields[i] = new
+        st.extra = {"fields": (before, self._snapshot())}
+        self.history.push(st)
+        self.fields_dirty = True
+        self._refresh_fields()
+        self._title()
+        self.statusBar().showMessage(said + ". Ctrl+Z takes it back.")
+
+    def restyle_field(self):
+        f = self._field()
+        if f and f.clumps:
+            self._replant({self.field_list.currentRow(): self.crop.new_field(f.name)}, "The field was planted again")
+
+    def all_single(self):
+        todo = {i: fields.Field(f.name, k) for i, f in enumerate(self.fields)
+                if f.clumps and f.crop in self.crops and not self.crops[f.crop].single and (k := self.crop.like(f.crop, True))}
+        if todo:
+            self._replant(todo, f"{len(todo)} fields changed from clumps to single plants")
+            self._field_picked()
 
     def del_field(self):
         f = self._field()
@@ -3370,7 +3484,8 @@ class MainWindow(QMainWindow, Saving):
         self.field_list.blockSignals(True)
         self.field_list.clear()
         for f in self.fields:
-            self.field_list.addItem("Field {0}  ·  {1}  ·  {2} clumps".format(f.name.rsplit('_', 1)[-1], f.crop.replace('_clump', ''), len(f.clumps)))
+            self.field_list.addItem("Field {0}  ·  {1}  ·  {2} {3}".format(f.name.rsplit('_', 1)[-1], nice(f.crop.replace('_clump', '')), len(f.clumps),
+                                                                           "plants" if f.crop.endswith(fields.PLANT) else "clumps"))
             self.field_list.item(self.field_list.count() - 1).setToolTip(f.name)
         self.field_list.setCurrentRow(min(max(row, 0), len(self.fields) - 1))
         self.field_list.blockSignals(False)
@@ -3388,12 +3503,14 @@ class MainWindow(QMainWindow, Saving):
             c = self.crops[cur.crop]
             v = len(cur.clumps) * c.verts
             x, _, z = fields.pivot(self.lv, cur)
-            t = ("{0} clumps, approx. {1:.2f} ha, {2:.0f} k vertices, {3:.1f} MB.\nCentre on vertex x {4:g}, z {5:g}.".format(len(cur.clumps), len(cur.clumps) * c.spacing**2 * .866 / 10000, v / 1000, v * 72 / 1e6, x, z))
+            t = ("{0} {6}, approx. {1:.2f} ha, {2:.0f} k vertices, {3:.1f} MB.\nCentre on vertex x {4:g}, z {5:g}.".format(
+                len(cur.clumps), cur.area(c), v / 1000, v * 72 / 1e6, x, z, "plants" if c.single else "clumps"))
             if v > 300_000:
-                t += "\nLarge field: split it or choose a crop with fewer vertices."
+                t += "\nLarge field: split it" + (" or make the spacing bigger." if c.single else " or change it to single plants.")
             self.field_info.setText(t)
         else:
             self.field_info.setText("Choose a crop, then paint or outline a field.")
+        self._crop_changed()
 
     def _goto_field(self, *_):
         f = self._field()
@@ -3443,7 +3560,7 @@ class MainWindow(QMainWindow, Saving):
         self.fields_dirty = True
         self._refresh_fields()
         self._title()
-        self.statusBar().showMessage("{0}: {1} clumps. Saving will merge them into one object.".format(f.name, n))
+        self.statusBar().showMessage("{0}: {1} {2}. Saving will merge them into one object.".format(f.name, n, "plants" if self.crops[f.crop].single else "clumps"))
 
     def export_fields(self):
         if self.lv and any(f.clumps for f in self.fields):
@@ -3460,6 +3577,9 @@ class MainWindow(QMainWindow, Saving):
         if k != e.key():                                    # the tools know only the default keys
             e = QKeyEvent(e.type(), int(k), e.modifiers(), e.text(), e.isAutoRepeat(), e.count())
         done = e.key() in (Qt.Key_Return, Qt.Key_Enter)
+        if self.grab_clicks and e.key() == Qt.Key_Escape:
+            self.pictures.release()
+            return
         if self.tool in self.owner and self.lv:
             if not self.owner[self.tool].key(e):
                 super().keyPressEvent(e)

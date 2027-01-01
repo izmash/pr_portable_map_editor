@@ -250,8 +250,14 @@ float H(vec2 w){
   int n = textureSize(hmap, 0).x; vec2 g = clamp((w + half_size) / scale, 0.0, float(n - 1)); ivec2 i = min(ivec2(g), ivec2(n - 2)); vec2 f = g - vec2(i);
   return mix(mix(texelFetch(hmap, i, 0).r, texelFetch(hmap, i + ivec2(1, 0), 0).r, f.x), mix(texelFetch(hmap, i + ivec2(0, 1), 0).r, texelFetch(hmap, i + ivec2(1, 1), 0).r, f.x), f.y);
 }
+float T(vec2 w){                                        // on the two triangles of a cell, which throw the shadows. H lies under them in twisted cells
+  int n = textureSize(hmap, 0).x; vec2 g = clamp((w + half_size) / scale, 0.0, float(n - 1)); ivec2 i = min(ivec2(g), ivec2(n - 2)); vec2 f = g - vec2(i);
+  float b = texelFetch(hmap, i + ivec2(1, 0), 0).r, c = texelFetch(hmap, i + ivec2(0, 1), 0).r;
+  if (f.x + f.y < 1.0){ float a = texelFetch(hmap, i, 0).r; return a + f.x * (b - a) + f.y * (c - a); }
+  float d = texelFetch(hmap, i + ivec2(1, 1), 0).r; return d + (1.0 - f.x) * (c - d) + (1.0 - f.y) * (b - d);
+}
 void main(){
-  vec2 w = corner + gl_FragCoord.xy * pixel; float h = H(w), s = scale * 0.5; bool wet = h < sea;
+  vec2 w = corner + gl_FragCoord.xy * pixel; float h = T(w), s = scale * 0.5; bool wet = h < sea;
   N = vec4(wet ? vec3(0, 1, 0) : normalize(vec3(H(w - vec2(s, 0)) - H(w + vec2(s, 0)), 2.0 * s, H(w - vec2(0, s)) - H(w + vec2(0, s)))), wet ? min((sea - h) / clear, 1.0) : 0.0);
   P = vec4(w.x, max(h, sea) + 0.03, w.y, 1);
 }"""
@@ -301,6 +307,25 @@ def pad(a: np.ndarray, on: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         k = (W[i] <= 0) & (w > 0)
         A[i][k], W[i][k] = up[k], 1
     return A[0], W[0] > 0
+
+
+def unbury(a: np.ndarray, ambient: float) -> None:
+    """Ground inside walls sees next to no sky. The game blends neighbouring pixels, so it would show as a dark line beside thin walls:
+    such pixels take the light of the ones next to them, two deep. a: (height, width, 3). Ground at the foot of a wall sees about half of the sky."""
+    dark, near = (255 * (ambient + q * (1 - ambient)) for q in (.3, .4))
+    for _ in range(2):
+        r, c = np.nonzero(a[..., 2] < dark)
+        if not len(r) or len(r) == a.shape[0] * a.shape[1]:
+            return
+        total, count = np.zeros((len(r), 2), np.float32), np.zeros(len(r), np.float32)
+        for y in (-1, 0, 1):
+            for x in (-1, 0, 1):
+                q = a[np.clip(r + y, 0, a.shape[0] - 1), np.clip(c + x, 0, a.shape[1] - 1), 1:]
+                lit = q[:, 1] >= near
+                total += q * lit[:, None]
+                count += lit
+        k = count > 0
+        a[r[k], c[k], 1:] = np.rint(total[k] / count[k, None])
 
 
 def cone(d: np.ndarray, degrees: float, n: int) -> np.ndarray:
@@ -699,6 +724,8 @@ class Baker:
                     self.say(f"Baking: {100 * done // max(total, 1)} %, " + ("wrecks" if key == "wrecks" else "objects of single modes"))
                     self._pieces(S, res, k, q, sun, sky, "" if key == "wrecks" else key[1])
                 S.release()
+        if res.ground is not None:
+            unbury(res.ground, o.ambient)
         return res
 
     def _ground_piece(self, S, res, r, c, n, side, sun, sky):
