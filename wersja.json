@@ -1,6 +1,25 @@
 {
  "historia": [
   {
+   "wersja": "2.13.0",
+   "pl": [
+    "Bake shadows: koniec z czarnymi plamami na skarpach i ciemną kreską przy cienkich murach. Żeby zniknęły z mapy, wypal jej cienie od nowa.",
+    "Ground > Overlay pictures: do trzech starych map lub zdjęć nałożonych na teren, wyrównywanych kliknięciem dwóch punktów. To tylko pomoc w edytorze, gra ich nie pokazuje.",
+    "Nowa mapa z prawdziwego miejsca zachowuje zdjęcie satelitarne w Editor/tmp jako kopię.",
+    "Paint detail: teksturę detalu i koloru slotów 1-6 wybierasz z list z obrazkami. Slot może też dostać ustawienia, których używają z nimi mapy PR.",
+    "Pola można malować pojedynczymi roślinami: równy brzeg, własny odstęp i rzędy. Kukurydza i konopie mają ok. 3 razy mniej wierzchołków. Stare pola z kęp zamienisz jednym przyciskiem.",
+    "Nie sprawdzano tego w grze ani w BF2Editorze, więc pracuj na kopii mapy."
+   ],
+   "en": [
+    "Bake shadows: no more black spots on slopes, nor a dark line beside thin walls. Bake the shadows of your map again to get rid of them.",
+    "Ground > Overlay pictures: up to three old maps or photos laid over the terrain, aligned by clicking two points. Only a help in the editor, the game does not show them.",
+    "A new map from a real place keeps its satellite imagery in Editor/tmp as a backup.",
+    "Paint detail: choose the detail and colour texture of slots 1 to 6 from lists with pictures. The slot can also get the settings PR maps use with them.",
+    "Fields can be painted with single plants: an even edge, your own spacing, and rows. Corn and cannabis need about a third of the vertices. Old fields of clumps can be changed with one button.",
+    "None of this was tested in the game or BF2Editor, so work on a copy of the map."
+   ]
+  },
+  {
    "wersja": "2.12.0",
    "pl": [
     "Ground > Apply an image to the surroundings: własny obraz całego obszaru albo powtarzana tekstura staje się kolorem terenu wokół mapy.",

@@ -1,6 +1,17 @@
 {
  "history": [
   {
+   "version": "2.13.0",
+   "changes": [
+    "Bake shadows: no more black spots on slopes, nor a dark line beside thin walls. Bake the shadows of your map again to get rid of them.",
+    "Ground > Overlay pictures: up to three old maps or photos laid over the terrain, aligned by clicking two points. Only a help in the editor, the game does not show them.",
+    "A new map from a real place keeps its satellite imagery in Editor/tmp as a backup.",
+    "Paint detail: choose the detail and colour texture of slots 1 to 6 from lists with pictures. The slot can also get the settings PR maps use with them.",
+    "Fields can be painted with single plants: an even edge, your own spacing, and rows. Corn and cannabis need about a third of the vertices. Old fields of clumps can be changed with one button.",
+    "None of this was tested in the game or BF2Editor, so work on a copy of the map."
+   ]
+  },
+  {
    "version": "2.12.0",
    "changes": [
     "Ground > Apply an image to the surroundings: your own picture of the whole area, or a texture that repeats, becomes the colour of the terrain around the map.",
